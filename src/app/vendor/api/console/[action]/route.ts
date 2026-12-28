@@ -13,7 +13,7 @@ import { acceptMemberWithNewAccount, cancelMemberInvite, confirmMemberAccess, in
 import { setChecklistItem } from "../../../../../modules/vendor/checklist/checklist";
 import { addDemoApplication, clearDemoApplication, followDemoApplication, setDemoApplication, tellDemoApplication } from "../../../../../modules/vendor/demo/demo";
 import {
-  cancelBilling, cancelDecision, decideBilling, decideDecision, decideSlip, decideTransfer, issueBilling, noteAttempt, recordTaxInvoice, recordTransfer, requestBilling, requestDecision,
+  cancelBilling, cancelDecision, decideBilling, decideDecision, decideSlip, decideTransfer, issueBilling, noteAttempt, recordTaxInvoice, recordTransfer, requestBilling, requestDecision, setReview,
 } from "../../../../../modules/vendor/billing/console";
 import { exportVendorActionsCsv } from "../../../../../modules/vendor/console/audit.export";
 import {
@@ -254,6 +254,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     case "billing-note":
       r = await noteAttempt(db, c, uuid(body.attemptId), str(body.evidenceRef, 120), str(body.reason, 500));
       break;
+    case "billing-review-set": {
+      const close = typeof body.close === "boolean" ? body.close : null; // null: the database refuses it, after the rights and with a line in the vendor log
+      const seen = int(body.seen);
+      r = await setReview(db, c, uuid(body.id), close, seen >= 0 && seen <= INT4 ? seen : null, str(body.reason, 500));
+      break;
+    }
     // 0331 Pajak & Rekening: one of the six billing values, asked by one person and put in force by another platform owner.
     case "billing-decision-request": {
       const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload) && JSON.stringify(body.payload).length <= 1000 ? body.payload : null;

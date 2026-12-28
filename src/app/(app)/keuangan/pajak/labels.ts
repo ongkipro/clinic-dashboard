@@ -33,7 +33,7 @@ export const EXPORT_REFUSAL: Record<string, string> = {
   data: "Ekspor tidak dibuat. Data tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
   batas: LIMIT_REACHED,
 };
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export { rp } from "../../kasir/labels"; // may be negative: Selisih of the two months, a month with more taken back than billed
 export const masa = (p: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${p}-01T00:00:00Z`));
 export const when = (iso: string) => momentAt(iso, "Asia/Jakarta"); // an office page: Jakarta time, and it says WIB
 // "2026-12-01" → "1 Des 2026"

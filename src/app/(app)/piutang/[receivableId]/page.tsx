@@ -1,4 +1,4 @@
-// Piutang detail (UX-14), beside the list from t4 (../layout.tsx is its <main>): the patient with the amounts, the tagihan it came from beside Terima Pembayaran, collection history, the reminder
+// Piutang detail (UX-14), beside the list from t4 (../layout.tsx is its <main>): the patient with the amounts, the tagihan it came from (Asal utang) beside Terima Pembayaran, the visit's other tagihan, collection history, the reminder
 // schedule (PR-96), then Ajukan Hapus Buku (FO/finance) or Hapus Buku (owner). Kirim Tagihan for a receivable is not built (wave 2).
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -17,6 +17,15 @@ import { CollectForm, WriteOffForm } from "../forms";
 import { date, link, METHOD, muted, NotOkState, pair, Pane, RECEIVABLE_STATE, rp, when } from "../frame";
 
 export const metadata: Metadata = { title: "Piutang" };
+
+function Bills({ bills, tz }: { bills: { id: string; number: string | null; issued_at: string | null }[]; tz: string }) {
+  return bills.map((i) => (
+    <div key={i.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <ItemCell name={i.number ?? "Tagihan"} code={i.issued_at ? when(i.issued_at, tz) : undefined} href={`/kasir/${i.id}`} />
+      <Link href={`/kasir/${i.id}`} aria-label={`Lihat tagihan ${i.number ?? ""}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Lihat Tagihan</Link>
+    </div>
+  ));
+}
 
 const rows = "m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm";
 
@@ -61,19 +70,17 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
             )}
           </>
         )}>
-        <FormSection title="Tagihan kunjungan" stacked>
-          {d.invoices.map((i) => (
-            <div key={i.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <ItemCell name={i.number ?? "Tagihan"} code={i.issued_at ? when(i.issued_at, tz) : undefined} href={`/kasir/${i.id}`} />
-              <Link href={`/kasir/${i.id}`} aria-label={`Lihat tagihan ${i.number ?? ""}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Lihat Tagihan</Link>
-            </div>
-          ))}
-          {d.invoices.length === 0 && (r.visit_id === null ? <p className={muted}>Piutang ini berasal dari data awal klinik, jadi tidak ada tagihannya di sini.</p>
-            : <p className={muted}>Tagihannya sudah lama selesai dan tidak tampil di sini. Cari di <Link href="/kasir#cari-tagihan" prefetch={false} className={link}>Tagihan selesai</Link>.</p>)}
+        <FormSection title="Asal utang" stacked>
+          <Bills bills={d.source.bills} tz={tz} />
+          {!d.source.known && (r.visit_id === null ? <p className={muted}>Piutang ini berasal dari data awal klinik, jadi tidak ada tagihannya di sini.</p>
+            : <p className={muted}>Tagihan asalnya tidak tercatat. Cari di <Link href="/kasir#cari-tagihan" prefetch={false} className={link}>Tagihan selesai</Link>.</p>)}
           {d.lines.length > 0 && (
             <ul className={`${rows} border-t border-border pt-3`}>{d.lines.map((l, i) => <li key={i} className={`${pair} py-2.5 tabular-nums`}><span className="min-w-0 [overflow-wrap:anywhere]">{l.name}</span><span className="font-medium">{rp(l.amount)}</span></li>)}</ul>
           )}
         </FormSection>
+        {d.invoices.length > 0 && (
+          <FormSection title={d.source.known ? "Tagihan lain di kunjungan ini" : "Tagihan kunjungan"} stacked><Bills bills={d.invoices} tz={tz} /></FormSection>
+        )}
         {d.collections.length > 0 && (
           <FormSection title="Riwayat pembayaran" stacked>
             <ul className={rows}>

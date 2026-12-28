@@ -47,6 +47,7 @@ const REASON: Record<string, string> = {
   session_moved: "Sesi paket ini baru saja dipesan di layar lain, jadi belum dicatat. Lihat dulu apakah sesinya sudah cukup.",
   match_details: "Isi nama, nomor HP dan jumlah DP seperti di daftar DP lama.",
   match_manager: "Nama, nomor HP atau jumlahnya tidak sama dengan data pasien. Minta manajer cabang yang memasangkan.",
+  match_limit: "DP ini sudah tiga kali dicoba dengan data yang tidak cocok. Sekarang hanya manajer cabang atau Owner yang bisa memasangkan.",
   session_in_treatment: "Sesi sedang dipakai di ruang tindakan.",
   session_not_reserved: "Sesi ini tidak lagi dipesan. Muat ulang halaman.",
   package_closed: "Paket sudah ditutup.",
@@ -249,7 +250,7 @@ export async function attachOpeningDepositAction(p: PaketState, f: FormData): Pr
   const amount = money(str(f, "match_amount")); // "500.00" is refused, never 50000
   const check = f.has("match_name") ? { name: str(f, "match_name"), phone: str(f, "match_phone"), amount: Number(amount) } : undefined;
   if (check && (!check.name || !check.phone || !MONEY.test(amount))) return stay(p, { error: REASON.match_details });
-  return run(p, f, (db, key) => attachOpeningDeposit(db, key, deposit, appointment, check), () => ({ ok: "DP dipasangkan ke janji ini." }));
+  return run(p, f, (db, key) => attachOpeningDeposit(db, key, deposit, appointment, check), (r) => (r.refused ? { error: REASON[r.refused] } : { ok: "DP dipasangkan ke janji ini." }));
 }
 
 // ── Penerima Manfaat (T-082, PR-93): owner, manager, FO/cashier name a family member who may reserve the package's sessions. ──

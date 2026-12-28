@@ -1,12 +1,13 @@
 "use client";
-// Sisa Bahan form (PLAN rank 25): return to the pharmacist or discard in the room, the quantity per material filled in with what is left. The
-// values live in state: a refusal keeps the form (n unchanged) and React's form reset after an action must not undo what was typed. The form
+// Sisa Bahan form (PLAN rank 25): one submit. Per material Kembalikan (with its condition), Buang (one reason for all of those) or Belum, the
+// quantity filled in with what is left. With more than one material "Semua bahan" sets them all, so the usual case takes no more presses. The values live in state: a refusal keeps the form (n unchanged) and React's form reset after an action must not undo what was typed. The form
 // stays mounted when nothing is left, so the answer to the last entry still shows.
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Key } from "../../../../components/ui/form-key";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormInput } from "../../../../components/ui/form-input";
+import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL, FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
@@ -16,28 +17,26 @@ import { ConfirmSubmit } from "../../kasir/confirm";
 import { Section } from "../../pemeriksaan/section";
 import { CLINICAL_CONTROL } from "../labels";
 import { leftoverAction, type LeftoverFormState } from "./actions";
-import { amount, CONDITION_LABEL, CONDITION_NOTE, day } from "./labels";
+import { amount, CONDITION_LABEL, CONDITION_NOTE, day, discardQuestion } from "./labels";
 
 export type LeftoverLine = { item: string; name: string; unit: string; left: number; vial: number | null; batches: { id: string; no: string; expiry: string; free: number }[] };
-type To = "return" | "waste";
+type To = "later" | "return" | "waste";
 type Condition = keyof typeof CONDITION_LABEL;
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
-const option = (on: boolean) => `grid min-h-[64px] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-md border px-4 py-2.5 transition-colors ${on ? "border-primary bg-tint-select" : "border-border bg-background hover:bg-accent"}`;
-
-function Choice({ name, value, on, title, note, pick }: { name: string; value: string; on: boolean; title: string; note: string; pick: () => void }) {
-  return (
-    <label className={option(on)}>
-      <input type="radio" name={name} value={value} defaultChecked={on} onChange={pick} className="row-span-2 size-5 accent-primary" />
-      <span className="text-sm font-medium text-foreground">{title}</span>
-      <span className={hint}>{note}</span>
-    </label>
-  );
-}
+const WHERE = [{ value: "return", label: "Kembalikan" }, { value: "waste", label: "Buang" }, { value: "later", label: "Belum" }];
+const WHERE_NOTE: Record<To, string> = {
+  return: "Apoteker memeriksa, lalu menerimanya ke stok atau membuangnya. Pilih kondisinya.",
+  waste: "Untuk sisa vial terbuka, tumpah, atau kotor. Stok langsung berkurang.",
+  later: "Tetap di ruang. Bisa dicatat nanti.",
+};
+const CONDITIONS = Object.entries(CONDITION_LABEL).map(([value, label]) => ({ value, label }));
+/** The one value all of them share, or "" (no segment pressed). */
+const shared = <T extends string>(all: T[]): T | "" => (all.length > 0 && all.every((x) => x === all[0]) ? all[0] : "");
 
 export function LeftoverForm({ ctx, request, lines, done }: { ctx: RenderedContext; request: string; lines: LeftoverLine[]; done: string | null }) {
   const [s, act, pending] = useActionState<LeftoverFormState, FormData>(leftoverAction, {});
   return (
-    <Section id="catat" title="Catat sisa" description={lines.length > 0 ? "Pilih mau diapakan, lalu periksa jumlahnya." : undefined}>
+    <Section id="catat" title="Catat sisa" description={lines.length > 0 ? "Pilih mau diapakan, lalu periksa jumlahnya. Semua pilihan dikirim sekaligus." : undefined}>
       {(s.ok || lines.length === 0) && <FormNotice answer={s} />}
       {lines.length === 0
         ? <p className="m-0 text-sm text-muted-foreground">{done}</p>
@@ -51,70 +50,81 @@ export function LeftoverForm({ ctx, request, lines, done }: { ctx: RenderedConte
 }
 
 function Fields({ ctx, request, lines, s, pending }: { ctx: RenderedContext; request: string; lines: LeftoverLine[]; s: LeftoverFormState; pending: boolean }) {
-  const [to, setTo] = useState<To | "">("");
-  const [condition, setCondition] = useState<Condition | "">("");
+  const [to, setTo] = useState<Record<string, To>>({});
+  const [condition, setCondition] = useState<Record<string, Condition>>({});
   const [reason, setReason] = useState("");
   const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.item, formatQtyId(l.left)])));
   const [batch, setBatch] = useState<Record<string, string>>({});
   const id = useId();
-  // Discarding takes the material out of stock at once: it asks first, naming what (UI-5). Nothing filled in: the server's refusal says so.
+  const where = (l: LeftoverLine): To => to[l.item] ?? "later";
+  const back = lines.filter((l) => where(l) === "return");
+  const waste = lines.filter((l) => where(l) === "waste");
+  const setAll = <T,>(ls: LeftoverLine[], v: T) => Object.fromEntries(ls.map((l) => [l.item, v]));
+  // Discarding takes the material out of stock at once: it asks first, naming what is discarded and what goes back (UI-5). With something
+  // missing it asks nothing: the field or the server's refusal says what.
   const ask = (f: FormData) => {
-    const what = lines.flatMap((l) => { const q = String(f.get(`q:${l.item}`) ?? "").trim(); return q && q !== "0" ? [`${l.name} ${q} ${l.unit}`] : []; });
-    return what.length ? `Buang ${what.join(", ")}? Stok berkurang dan tidak dapat dikembalikan.` : null;
+    const asked = (l: LeftoverLine) => ({ name: l.name, unit: l.unit, typed: String(f.get(`q:${l.item}`) ?? ""), condition: condition[l.item] });
+    return discardQuestion(waste.map(asked), back.map(asked));
   };
   return (
     <div className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="request" value={request} />
-      <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0 @container">
-        <legend className="mb-1 text-sm font-medium text-foreground">Sisa ini diapakan?</legend>
-        <Choice name="to" value="return" on={to === "return"} title="Kembalikan ke apoteker" note="Apoteker memeriksa, lalu menerimanya ke stok atau membuangnya." pick={() => setTo("return")} />
-        <Choice name="to" value="waste" on={to === "waste"} title="Buang di ruang" note="Untuk sisa vial terbuka, tumpah, atau kotor. Stok langsung berkurang." pick={() => setTo("waste")} />
-      </fieldset>
-      {to === "return" && (
-        <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0 @container">
-          <legend className="mb-1 text-sm font-medium text-foreground">Kondisi bahan</legend>
-          {(Object.keys(CONDITION_LABEL) as Condition[]).map((c) => (
-            <Choice key={c} name="condition" value={c} on={condition === c} title={CONDITION_LABEL[c]} note={CONDITION_NOTE[c]} pick={() => setCondition(c)} />
-          ))}
-        </fieldset>
+      {lines.length > 1 && (
+        <div role="group" aria-labelledby={`${id}-all`} className="grid min-w-0 gap-2 rounded-lg border border-border p-3">
+          <p id={`${id}-all`} className={`${FIELD_LABEL} m-0`}>Semua bahan</p>
+          <FormSegmented aria-label="Semua bahan diapakan" clinical value={shared(lines.map(where))} options={WHERE} onValueChange={(v) => setTo(setAll(lines, v as To))} />
+          {back.length > 0 && <FormSegmented aria-label="Kondisi semua yang dikembalikan" clinical value={shared(back.map((l) => condition[l.item] ?? ""))} options={CONDITIONS} onValueChange={(v) => setCondition({ ...condition, ...setAll(back, v as Condition) })} />}
+        </div>
       )}
-      {to === "waste" && (
+      <ul className="m-0 grid min-w-0 list-none gap-0 p-0">
+        {lines.map((l) => {
+          const w = where(l);
+          const c = condition[l.item];
+          return (
+            <li key={l.item} className="@container min-w-0 border-t border-border py-4 first:border-t-0 first:pt-0 last:pb-0">
+              <div role="group" aria-labelledby={`${id}-n-${l.item}`} className="grid min-w-0 gap-2">
+                <div className="grid min-w-0 gap-2 @min-[34em]:grid-cols-2 @min-[34em]:items-center">
+                  <div className="grid min-w-0">
+                    <p id={`${id}-n-${l.item}`} className={`${FIELD_LABEL} m-0 [overflow-wrap:anywhere]`}>{l.name}</p>
+                    <span className={hint}>{`Sisa ${amount(l.left, l.unit)}${l.vial ? `, isi vial ${amount(l.vial, l.unit)}` : ""}`}</span>
+                  </div>
+                  <FormSegmented name={`t:${l.item}`} aria-label={`${l.name} diapakan`} aria-describedby={`${id}-h-${l.item}`} clinical value={w} options={WHERE} onValueChange={(v) => setTo({ ...to, [l.item]: v as To })} />
+                </div>
+                {w === "return" && <FormSegmented name={`c:${l.item}`} aria-label={`Kondisi ${l.name}`} aria-describedby={`${id}-h-${l.item}`} required clinical value={c ?? ""} options={CONDITIONS} onValueChange={(v) => setCondition({ ...condition, [l.item]: v as Condition })} />}
+                <p id={`${id}-h-${l.item}`} className={hint}>{w === "return" && c ? CONDITION_NOTE[c] : WHERE_NOTE[w]}</p>
+                {w !== "later" && (
+                  <div className="grid min-w-0 gap-2 @min-[34em]:grid-cols-[9rem_minmax(0,1fr)] @min-[34em]:items-center">
+                    <FormInput aria-label={`Jumlah ${l.name}`} lock="none" inputMode="decimal" name={`q:${l.item}`} value={qty[l.item] ?? ""} onChange={(e) => setQty({ ...qty, [l.item]: e.target.value })} aria-invalid={s.fields?.[`q:${l.item}`] ? true : undefined} className={FIELD_INPUT_CLINICAL} />
+                    {l.batches.length > 1
+                      ? (
+                        <FormSelect name={`b:${l.item}`} aria-label={`Batch ${l.name}`} value={batch[l.item] ?? ""} onValueChange={(v) => setBatch({ ...batch, [l.item]: v })} clinical>
+                          <option value="">Batch: kedaluwarsa terdekat dulu</option>
+                          {l.batches.map((b) => <option key={b.id} value={b.id}>{`Batch ${b.no}, sisa ${amount(b.free, l.unit)}, kedaluwarsa ${day(b.expiry)}`}</option>)}
+                        </FormSelect>
+                      )
+                      : (
+                        <p className={hint}>
+                          <input type="hidden" name={`b:${l.item}`} value={l.batches[0].id} />{`Batch ${l.batches[0].no}, kedaluwarsa ${day(l.batches[0].expiry)}`}
+                        </p>
+                      )}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {waste.length > 0 && (
         <div className="grid min-w-0 content-start gap-1">
           <label htmlFor={`${id}-r`} className={FIELD_LABEL}>Alasan dibuang</label>
           <input id={`${id}-r`} name="reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: sisa vial terbuka" className={FIELD_INPUT_CLINICAL} />
+          {waste.length > 1 && <p className={hint}>Satu alasan untuk semua bahan yang dibuang.</p>}
         </div>
       )}
-      <div className="grid min-w-0 gap-3">
-        <p className="m-0 text-sm font-medium">Jumlah</p>
-        <p className={hint}>Sudah terisi sisa yang tercatat. Kosongkan bahan yang belum dicatat sekarang, atau yang kondisinya berbeda.</p>
-        {lines.map((l) => (
-          <div key={l.item} className="@container min-w-0">
-            <div className="grid min-w-0 gap-2 @min-[34em]:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)] @min-[34em]:items-start">
-              <div className="grid min-w-0 content-center @min-[34em]:min-h-[var(--target-clinical)]">
-                <label htmlFor={`${id}-${l.item}`} className={`${FIELD_LABEL} [overflow-wrap:anywhere]`}>{l.name}</label>
-                <span className={hint}>{`Sisa ${amount(l.left, l.unit)}${l.vial ? `, isi vial ${amount(l.vial, l.unit)}` : ""}`}</span>
-              </div>
-              <FormInput id={`${id}-${l.item}`} lock="none" inputMode="decimal" name={`q:${l.item}`} value={qty[l.item] ?? ""} onChange={(e) => setQty({ ...qty, [l.item]: e.target.value })} className={FIELD_INPUT_CLINICAL} />
-              {l.batches.length > 1
-                ? (
-                  <FormSelect name={`b:${l.item}`} aria-label={`Batch ${l.name}`} value={batch[l.item] ?? ""} onValueChange={(v) => setBatch({ ...batch, [l.item]: v })} clinical>
-                    <option value="">Batch: kedaluwarsa terdekat dulu</option>
-                    {l.batches.map((b) => <option key={b.id} value={b.id}>{`Batch ${b.no}, sisa ${amount(b.free, l.unit)}, kedaluwarsa ${day(b.expiry)}`}</option>)}
-                  </FormSelect>
-                )
-                : (
-                  <p className={`${hint} self-center`}>
-                    <input type="hidden" name={`b:${l.item}`} value={l.batches[0].id} />{`Batch ${l.batches[0].no}, kedaluwarsa ${day(l.batches[0].expiry)}`}
-                  </p>
-                )}
-            </div>
-          </div>
-        ))}
-      </div>
       {/* Beside the button: above the form it would be out of view on a phone. */}
       {s.error && <FormNotice answer={s} />}
-      {to === "waste"
-        ? <div className="grid min-w-0 border-t border-border pt-4 [&>button]:justify-self-end [&_button]:min-h-[var(--target-clinical)]"><ConfirmSubmit label="Catat Dibuang" ask={ask} pending={pending} /></div>
+      {waste.length > 0
+        ? <div className="grid min-w-0 border-t border-border pt-4 [&>button]:justify-self-end [&_button]:min-h-[var(--target-clinical)]"><ConfirmSubmit label={back.length > 0 ? "Catat Sisa" : "Catat Dibuang"} ask={ask} pending={pending} /></div>
         : (
           <SubmitButton size="lg" pendingLabel="Mengirim…" className={`${CLINICAL_CONTROL} justify-self-end sm:w-auto`}>Kirim ke Apoteker</SubmitButton>
         )}

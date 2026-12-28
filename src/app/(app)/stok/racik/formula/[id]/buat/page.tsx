@@ -55,7 +55,7 @@ async function Body({ params, searchParams }: Props) {
                 ]} />
                 </div>
               ))}
-              {extras.length > 0 && <p className={muted}>{`Tidak dari stok: ${extras.map((i) => `${i.name} ${qty(Math.round((Number(i.quantity) * n / Number(formula.yield)) * 10_000) / 10_000, i.unit)}`).join(", ")}.`}</p>}
+              {extras.length > 0 && <p className={muted}>{`Tidak dari stok: ${extras.map((i) => `${i.name} · ${qty(Math.round((Number(i.quantity) * n / Number(formula.yield)) * 10_000) / 10_000, i.unit)}`).join(", ")}.`}</p>}
             </div>
           </Section>
           <Section id="langkah" title="Langkah pembuatan"><p className="m-0 max-w-[75ch] whitespace-pre-line text-sm [overflow-wrap:anywhere]">{formula.steps}</p></Section>

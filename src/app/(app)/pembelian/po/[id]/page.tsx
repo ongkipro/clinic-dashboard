@@ -92,7 +92,7 @@ async function Body({ params, searchParams }: Props) {
           <PoApprovalPanel ctx={d.ctx} po={po} a={d.approval} role={d.p.role} />
         </div>
       </DetailPage>
-      {d.p.can_po && po.state === "partially_received" && !d.facts.draft && <div className={FOOT_CARD}><PoClose ctx={d.ctx} po={po.id} rest={rest.map((l) => `${l.name} ${qty(Number(l.ordered) - Number(l.received))} ${l.unit}`).join(", ")} /></div>}
+      {d.p.can_po && po.state === "partially_received" && !d.facts.draft && <div className={FOOT_CARD}><PoClose ctx={d.ctx} po={po.id} rest={rest.map((l) => `${l.name} · ${qty(Number(l.ordered) - Number(l.received))} ${l.unit}`).join(", ")} /></div>}
       {d.p.can_po && ["draft", "sent"].includes(po.state) && <div className={FOOT_CARD}><PoCancel ctx={d.ctx} po={po.id} /></div>}
     </>
   );

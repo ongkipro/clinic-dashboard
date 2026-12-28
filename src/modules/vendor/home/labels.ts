@@ -54,6 +54,7 @@ export const MATTER: Record<string, Def> = {
   evidence: { page: "/vendor/profil", short: "Bukti kepatuhan", title: () => "Bukti kepatuhan KlinikMu perlu diputuskan", act: "Periksa", waitsFor: PO },
   profile: { page: "/vendor/profil", short: "Profil belum lengkap", title: (m) => `Profil perusahaan: ${many(m.n)} hal belum lengkap`, act: "Lengkapi" },
   approvers: { page: "/vendor/tim", short: "Penyetuju kurang", title: () => "Belum ada dua Pemilik Platform dengan autentikator", act: "Buka Tim" },
+  finance_missing: { page: "/vendor/tim", short: "Belum ada Keuangan", title: () => "Belum ada Keuangan aktif dengan autentikator", act: "Buka Tim" },
   recovery_wanted: { page: "/vendor/pemulihan", short: "Klinik minta pemulihan akses", title: () => "Klinik meminta pemulihan akses untuk stafnya", act: "Periksa" },
   recovery: { page: "/vendor/pemulihan", short: "Pemulihan akses", title: () => "Pemulihan akses menunggu persetujuan", act: "Periksa", waitsFor: PO },
   recovery_used: { page: "/vendor/pemulihan", short: "Pemulihan perlu ditinjau", title: () => "Pemulihan akses sudah dipakai, tinjau", act: "Tinjau" },
@@ -71,6 +72,7 @@ const WHY: Record<string, string> = {
   little_used: "Tanyakan kendalanya, lalu tulis di Catatan.",
   profile: "Klinik baru belum bisa mulai beroperasi sebelum ini lengkap.",
   access_review: "Akses setiap orang diperiksa tiap 90 hari.",
+  finance_missing: "Transfer bank dan faktur pajak belum bisa dicatat.",
   approvers: "Setiap persetujuan perlu dua orang yang berbeda.",
 };
 

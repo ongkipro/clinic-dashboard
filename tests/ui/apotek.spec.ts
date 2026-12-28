@@ -157,7 +157,7 @@ try {
   await ph.p.getByRole("region", { name: "Produk Serum Vitamin C" }).filter({ hasText: "2 btl" }).waitFor({ state: "detached" });
   await ph.p.getByRole("form", { name: "Siapkan Krim Hidrokortison" }).getByRole("button", { name: "Siapkan" }).click();
   await ph.p.getByRole("region", { name: "Produk Krim Hidrokortison" }).waitFor({ state: "detached" });
-  await ok(ph.p, "Disiapkan, menunggu diserahkan: Krim Hidrokortison");
+  await ok(ph.p, "Disiapkan, menunggu diserahkan: Krim Hidrokortison · ");
   // Serahkan list.
   await ph.p.goto(`${BASE}/apotek/serahkan`);
   await ph.p.getByRole("heading", { name: "Serahkan", level: 1 }).waitFor(); await loaded(ph.p);

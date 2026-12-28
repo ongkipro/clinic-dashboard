@@ -504,7 +504,7 @@ describe("6e: applied on arrival", () => {
       }
     };
     const id = await opening();
-    expect((await as(FO, (db) => openingDeposits(db, pt))).map((d) => [d.id, Number(d.amount), d.appointments.map((x) => x.id)])).toEqual([[id, 150_000, [apt]]]);
+    expect((await as(FO, (db) => openingDeposits(db, pt))).map((d) => [d.id, d.amount, d.appointments.map((x) => x.id)])).toEqual([[id, null, [apt]]]); // front office types the amount (0659)
     expect(await as(FO2, (db) => openingDeposits(db, pt))).toEqual([]);
     expect(await code(as(FO2, (db) => attachOpeningDeposit(db, key(), id, apt)))).toBe("ERR_FORBIDDEN");
     await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', '+628123456001')`, [A.tenantId, pt]);

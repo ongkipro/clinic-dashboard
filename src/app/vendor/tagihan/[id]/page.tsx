@@ -7,15 +7,15 @@ import { notFound, redirect } from "next/navigation";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import { billingDetail, type ConsoleInvoice, type PlannedBill } from "../../../../modules/vendor/billing/console";
+import { billingDetail, type BillingReview, type ConsoleInvoice, type PlannedBill } from "../../../../modules/vendor/billing/console";
 import { clinicNames } from "../../../../modules/vendor/tenants/names";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantViews } from "../../_lib/shell";
 import s from "../../_lib/console.module.css";
 import { STATE, type State } from "../../tenant/tenant-list";
-import { FeeChangeForm, IssueButton, MoneyDecision, NoteForm, RequestActions, TaxInvoiceForm, TransferForm, WaiverForm } from "../billing-actions";
+import { FeeChangeForm, IssueButton, MoneyDecision, NoteForm, RequestActions, ReviewForm, TaxInvoiceForm, TransferForm, WaiverForm } from "../billing-actions";
 import { SETTINGS_HREF } from "../pengaturan/labels";
-import { ADVICE, applied, ATTEMPT, CREDIT, day, DEFAULT_MONTHLY_FEE, INVOICE, notApplied, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, SLIP, TRANSFER, when } from "../labels";
+import { ADVICE, applied, ATTEMPT, CREDIT, day, DEFAULT_MONTHLY_FEE, INVOICE, notApplied, period, REMINDER, REQUEST, REQUEST_STATE, REVIEW, rupiah, SLIP, STANDS, TRANSFER, when } from "../labels";
 
 export const metadata: Metadata = { title: "Tagihan Klinik" };
 
@@ -27,7 +27,7 @@ const HELD = "\\d+ tagihan tertahan: keputusan pajak belum lengkap\\.";
 const ISSUE = new RegExp(`^(\\d+ tagihan diterbitkan\\.( ${HELD})?|${HELD}|Tidak ada tagihan yang jatuh waktu terbit\\.)$`);
 const DONE = new Set(["Pengajuan perubahan biaya dikirim.", "Pengajuan pembebasan dikirim.", "Pengajuan disetujui.", "Pengajuan ditolak.", "Pengajuan dibatalkan.",
   "Referensi dukungan dicatat.", "Transfer dicatat. Menunggu konfirmasi Pemilik Platform.", "Transfer dikonfirmasi.", "Transfer ditolak.", "Faktur pajak dicatat.",
-  "Bukti potong diterima.", "Bukti potong ditolak."]);
+  "Bukti potong diterima.", "Bukti potong ditolak.", "Tinjauan ditutup.", "Tinjauan dibuka lagi."]);
 const percent = (bp: number) => `${(bp / 100).toLocaleString("id-ID")}%`;
 // "Desember 2026, 8 dari 31 hari, Rp258.065 + PPN Rp28.387": what Terbitkan Tagihan would make for one month.
 const planned = (b: PlannedBill) => `${period(b.period)}, ${b.days === b.days_in_month ? "sebulan penuh" : `${b.days} dari ${b.days_in_month} hari`}, ${rupiah(b.amount)}${
@@ -167,7 +167,24 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
   };
   // What a review is about: the payment attempt and its bill. A review about tax names its month instead.
   const attempts = new Map(d.invoices.flatMap((i) => i.attempts.map((a) => [a.id, { i, a }] as const)));
-  const reviewed = new Set(d.reviews.map((v) => v.subject_id && attempts.get(v.subject_id)?.i.id));
+  const toReview = d.reviews.filter((v) => v.step % 2 === 0);
+  const reviewDone = d.reviews.filter((v) => v.step % 2 === 1);
+  const reviewCard = (v: BillingReview) => {
+    const at = v.subject_id ? attempts.get(v.subject_id) : undefined;
+    const isOpen = v.step % 2 === 0;
+    return (
+      <li key={v.id} className={s.card} data-review={isOpen ? "open" : "closed"}><p className={s.cardTitle}>{REVIEW[v.kind] ?? v.kind}</p>
+        {at && <a className={`${s.rowLink} justify-self-start`} href={`#tagihan-${at.i.id}`}>{`${at.i.number} · ${at.a.reff_id}`}</a>}
+        <p className={s.boxMuted}>{v.period ? `Periode ${period(v.period)}` : `Sejak ${when(v.created_at)}${at ? `. Pembayaran sekarang: ${(ATTEMPT[at.a.state] ?? at.a.state).toLowerCase()}` : ""}`}</p>
+        {v.events.map((e, i) => (
+          <p key={i} className={s.boxMuted}>{`${e.action === "close" ? "Ditutup" : "Dibuka lagi"} ${e.by ? `oleh ${e.by}` : "otomatis"}, ${when(e.at)}: ${e.reason ?? "masalahnya muncul lagi"}`}</p>
+        ))}
+        {isOpen && v.stands && <p className={s.boxMuted}>{STANDS[v.stands]}</p>}
+        {finance && !(isOpen && v.stands) && <ReviewForm key={v.step} reviewId={v.id} step={v.step} about={at ? at.i.number : v.period ? period(v.period) : (REVIEW[v.kind] ?? v.kind)} />}
+      </li>
+    );
+  };
+  const reviewed = new Set(toReview.map((v) => v.subject_id && attempts.get(v.subject_id)?.i.id));
   // A bill with nothing left to do folds away; a paid one with a transfer or a slip that still waits, or named under Perlu ditinjau, stays in sight.
   const waits = (i: ConsoleInvoice) => i.state === "issued" || reviewed.has(i.id) || i.transfers.some((t) => t.state === "recorded") || (i.withholding !== null && i.withholding.slip?.state !== "accepted") || (i.vat_status === "pkp" && !i.tax_invoice);
   const current = d.invoices.filter(waits);
@@ -184,17 +201,13 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
         <div className={s.stack}>
         {d.reviews.length > 0 && (
           <section className={s.section} aria-labelledby="tinjauan">
-            <h2 id="tinjauan" className={s.sectionTitle}>Perlu ditinjau</h2>
-            <ul className={`${s.cards} ${s.cardsAlways}`}>
-              {d.reviews.map((v, k) => {
-                const at = v.subject_id ? attempts.get(v.subject_id) : undefined;
-                return (
-                  <li key={k} className={s.card}><p className={s.cardTitle}>{REVIEW[v.kind] ?? v.kind}</p>
-                    {at && <a className={`${s.rowLink} justify-self-start`} href={`#tagihan-${at.i.id}`}>{`${at.i.number} · ${at.a.reff_id}`}</a>}
-                    <p className={s.boxMuted}>{v.period ? `Periode ${period(v.period)}` : `Sejak ${when(v.created_at)}${at ? `. Pembayaran sekarang: ${(ATTEMPT[at.a.state] ?? at.a.state).toLowerCase()}` : ""}`}</p></li>
-                );
-              })}
-            </ul>
+            <h2 id="tinjauan" className={s.sectionTitle}>{toReview.length > 0 ? "Perlu ditinjau" : "Tinjauan"}</h2>
+            {toReview.length > 0 && <ul className={`${s.cards} ${s.cardsAlways}`}>{toReview.map(reviewCard)}</ul>}
+            {reviewDone.length > 0 && (
+              <Disclosure summary={`${reviewDone.length} tinjauan ditutup`}>
+                <ul className={`${s.cards} ${s.cardsAlways}`}>{reviewDone.map(reviewCard)}</ul>
+              </Disclosure>
+            )}
           </section>
         )}
 

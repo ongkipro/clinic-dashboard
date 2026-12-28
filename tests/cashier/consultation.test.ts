@@ -23,7 +23,7 @@ import { assignBranch, assignRole, createMembership, resolveContext } from "../.
 import { enableMockPort } from "../../src/modules/payments/payments";
 import { flagComplaint, resolveComplaint, takeComplaint } from "../../src/modules/clinical/complaints/complaints";
 import { confirmSelection } from "../../src/modules/pharmacy/pharmacy";
-import { payRefund, requestRefund } from "../../src/modules/cashier/receivables/receivables";
+import { convertToReceivable, receivableSource, payRefund, requestRefund } from "../../src/modules/cashier/receivables/receivables";
 import { cancelPackage, interruptedToBalance, reserveSession, setPackageContents } from "../../src/modules/packages/packages";
 import { chargeConsultationFee, exemptConsultationFee, getConsultationFee, listControls, scheduleControl } from "../../src/modules/cashier/consultation/consultation";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -302,6 +302,11 @@ describe("money scenario 4a and 4b: consultation only; no retroactive waiver", (
     const ch = await as(FO, (db) => chargeConsultationFee(db, key(), c.v));
     expect(ch.amount).toBe(150_000);
     expect(await close(c.v)).toBe("ERR_VERSION_CONFLICT:unpaid_bill");
+    // 0659: left unpaid it becomes a debt, and the debt names this bill (another visit, so 4a goes on)
+    const d = await consultVisit("Pasien Konsultasi Berutang");
+    const owed = await as(FO, (db) => chargeConsultationFee(db, key(), d.v));
+    const debt = await as(FO, (db) => convertToReceivable(db, key(), d.v));
+    expect(await as(FO, (db) => receivableSource(db, debt.receivable_id))).toMatchObject({ known: true, bills: [{ id: owed.invoice_id }] });
     await as(FO, (db) => receivePayment(db, key(), ch.invoice_id, [{ method: "cash", amount: 150_000, cashTendered: 150_000 }]));
     expect(await close(c.v)).toBe("ok");
     const f = await fee(c.v);

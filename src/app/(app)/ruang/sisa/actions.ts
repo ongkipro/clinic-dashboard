@@ -1,17 +1,16 @@
 "use server";
-// Sisa Bahan action (PR-16, PR-17; PLAN rank 25): what is left of an issued request goes back to the pharmacist (returnLeftovers) or is discarded
-// in the room with a reason (wasteMaterials). It refuses a form rendered in another context first (HYG-009 B2-1), carries the form's
-// idempotency key (rotated after a known answer: n; kept after an unknown outcome and after a refusal before the database call) and lets the
-// database decide authority, quantities and batches.
+// Sisa Bahan action (PR-16, PR-17; PLAN rank 25): one submit for what is left of an issued request. Per material: back to the pharmacist in a
+// condition, discarded in the room (one reason for all of those), or not yet; everything chosen is recorded, or nothing (settleLeftovers). It refuses
+// a form rendered in another context first (HYG-009 B2-1), carries the form's idempotency key (rotated after a known answer: n; kept after an
+// unknown outcome and after a refusal before the database call) and lets the database decide authority, quantities and batches.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../../db/rls/context";
-import { CommandError, lockClinic } from "../../../../lib/command";
-import { str, UUID } from "../../../../lib/form";
+import { CommandError } from "../../../../lib/command";
+import { refusedFields, str, UUID } from "../../../../lib/form";
 import { CLINIC_CLOSED, SENT_BEFORE } from "../../../../lib/refusal-text";
 import { unsure } from "../../../../lib/unsure";
-import { getLeftover } from "../../../../modules/inventory/materials/leftovers";
-import { MaterialError, returnLeftovers, type UseLine, wasteMaterials } from "../../../../modules/inventory/materials/materials";
+import { type SettleLine, settleLeftovers } from "../../../../modules/inventory/materials/leftovers";
 import { QTY_HINT, qtyField } from "../../../../modules/import/sheet";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
@@ -20,7 +19,7 @@ import { known } from "../../kasir/retry";
 import { CONDITION_LABEL } from "./labels";
 
 // n counts the known answers (a new idempotency key), saved the entries stored (a cleared form): a refusal keeps what was filled in.
-export type LeftoverFormState = { error?: string; ok?: string; n?: number; saved?: number };
+export type LeftoverFormState = { error?: string; fields?: Record<string, string>; ok?: string; n?: number; saved?: number };
 
 const QTY = /^\d{1,10}(\.\d{1,4})?$/;
 const COPY: Record<string, string> = {
@@ -49,24 +48,28 @@ const message = (e: unknown) => {
 
 export async function leftoverAction(p: LeftoverFormState, f: FormData): Promise<LeftoverFormState> {
   const request = str(f, "request");
-  const to = str(f, "to");
-  const condition = str(f, "condition") as keyof typeof CONDITION_LABEL;
   const reason = str(f, "reason");
   if (!UUID.test(request)) return stay(p, { error: COPY.ERR_NOT_FOUND });
-  if (to !== "return" && to !== "waste") return stay(p, { error: "Pilih kembalikan ke apoteker atau buang di ruang." });
-  if (to === "return" && !Object.hasOwn(CONDITION_LABEL, condition)) return stay(p, { error: "Pilih kondisi bahan." });
-  if (to === "waste" && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan dibuang (minimal 3 huruf)." });
-  const lines: UseLine[] = [];
-  for (const [k, v] of f.entries()) {
-    const m = /^q:([0-9a-f-]{36})$/i.exec(k);
-    if (!m || typeof v !== "string" || v.trim() === "") continue;
-    const quantity = qtyField(v);
-    if (!QTY.test(quantity)) return stay(p, { error: `Jumlah sisa belum benar. ${QTY_HINT}` });
-    if (Number(quantity) === 0) continue; // this material stays as it is
-    const batch = str(f, `b:${m[1]}`);
-    lines.push({ itemId: m[1], quantity, batchId: UUID.test(batch) ? batch : null });
+  const lines: SettleLine[] = [];
+  const wrong: Record<string, string> = {};
+  for (const [k, to] of f.entries()) {
+    const item = /^t:([0-9a-f-]{36})$/i.exec(k)?.[1];
+    if (!item || to === "later") continue; // not yet: this material stays as it is
+    const condition = str(f, `c:${item}`);
+    if (to !== "return" && to !== "waste") return stay(p, { error: COPY.ERR_INVALID_INPUT });
+    if (to === "return" && !Object.hasOwn(CONDITION_LABEL, condition)) return stay(p, { error: "Pilih kondisi setiap bahan yang dikembalikan." });
+    const quantity = qtyField(str(f, `q:${item}`));
+    if (!QTY.test(quantity) && quantity !== "") wrong[`q:${item}`] = `Jumlah sisa belum benar. ${QTY_HINT}`;
+    else if (Number(quantity) === 0) wrong[`q:${item}`] = "Isi jumlahnya, atau pilih Belum untuk bahan ini.";
+    const batch = str(f, `b:${item}`);
+    lines.push({ itemId: item, quantity, batchId: UUID.test(batch) ? batch : null, to: to === "waste" ? "waste" : (condition as keyof typeof CONDITION_LABEL) });
   }
-  if (lines.length === 0) return stay(p, { error: "Isi jumlah sisa paling sedikit satu bahan." });
+  if (lines.length === 0) return stay(p, { error: "Pilih Kembalikan atau Buang untuk paling sedikit satu bahan." });
+  const refused = refusedFields(wrong);
+  if (refused) return stay(p, refused);
+  const waste = lines.some((l) => l.to === "waste");
+  const back = lines.some((l) => l.to !== "waste");
+  if (waste && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan dibuang (minimal 3 huruf)." });
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
@@ -74,16 +77,11 @@ export async function leftoverAction(p: LeftoverFormState, f: FormData): Promise
   if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   try {
-    await withTenantContext(await appPool(), rc.active.context, async (db) => {
-      await lockClinic(db);
-      const r = await getLeftover(db, request);
-      if (!r.ready) throw new MaterialError("ERR_VERSION_CONFLICT", "not_ready");
-      if (to === "waste") return wasteMaterials(db, key, request, { reason, lines });
-      return returnLeftovers(db, key, request, { condition, lines });
-    });
+    await withTenantContext(await appPool(), rc.active.context, (db) => settleLeftovers(db, key, request, { reason, lines }));
   } catch (e) {
-    return known(e) ? next(p, { error: message(e) }) : stay(p, { error: message(e) });
+    if (!known(e)) return stay(p, { error: message(e) });
+    return next(p, { error: lines.length > 1 ? `${message(e)} Semua isian ini belum dicatat.` : message(e) }); // one refused line holds back the others
   }
   revalidatePath("/ruang", "layout");
-  return next(p, { saved: (p.saved ?? 0) + 1, ok: to === "waste" ? "Sisa bahan dicatat dibuang." : "Sisa bahan dikirim ke apoteker." });
+  return next(p, { saved: (p.saved ?? 0) + 1, ok: !waste ? "Sisa bahan dikirim ke apoteker." : !back ? "Sisa bahan dicatat dibuang." : "Sisa bahan dicatat: sebagian dikirim ke apoteker, sebagian dibuang." });
 }

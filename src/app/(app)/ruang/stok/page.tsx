@@ -73,14 +73,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </div>}
         figures={r && (
           <Section id="permintaan" title="Menunggu apoteker" description={`Diminta ${r.by ?? "staf ruang"}, ${momentAt(r.requested_at, tz)}`}>
-            <p className="m-0 text-sm [overflow-wrap:anywhere]">{r.lines.map((l) => `${l.name} ${amount(l.quantity, l.unit)}`).join(", ")}</p>
+            <p className="m-0 text-sm [overflow-wrap:anywhere]">{r.lines.map((l) => `${l.name} · ${amount(l.quantity, l.unit)}`).join(", ")}</p>
             {r.note && <p className={muted}>{r.note}</p>}
             {works && <WithdrawRefill ctx={d.ctx} refill={r.id} />}
           </Section>
         )}>
         {room.count_waits && <p role="status" className={muted}>Hitungan ruang ini menunggu keputusan manajer.</p>}
         {!r && last && Date.parse(last.closed_at!) > Date.parse(d.stock.today) - 2 * 86_400_000 && (
-          <p role="status" className={muted}>{last.state === "refused" ? `Permintaan terakhir ditolak: ${last.reason}` : `Terakhir diisi ${momentAt(last.closed_at!, tz)}: ${last.lines.map((l) => `${l.name} ${amount(l.issued ?? 0, l.unit)}${(l.issued ?? 0) < l.quantity ? ` dari ${amount(l.quantity, l.unit)}` : ""}`).join(", ")}`}</p>
+          <p role="status" className={muted}>{last.state === "refused" ? `Permintaan terakhir ditolak: ${last.reason}` : `Terakhir diisi ${momentAt(last.closed_at!, tz)}: ${last.lines.map((l) => `${l.name} · ${amount(l.issued ?? 0, l.unit)}${(l.issued ?? 0) < l.quantity ? ` dari ${amount(l.quantity, l.unit)}` : ""}`).join(", ")}`}</p>
         )}
         <TableOrRows label={`Barang di ${room.name}`} rows={room.items} rowKey={(i) => i.item_id}
             columns={[

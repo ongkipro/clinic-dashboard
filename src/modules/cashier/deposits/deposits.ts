@@ -44,16 +44,18 @@ export async function cancelAppointmentByClinic(db: pg.ClientBase, key: string, 
 }
 // An imported opening deposit has no appointment (DEC-133): the patient's own appointments it may be attached to, then the one-time attach.
 // From there it is an ordinary held deposit (applied on arrival, moved or forfeited by the patient's change).
-export type OpeningDeposit = { id: string; branch_id: string; amount: number; received_at: string; appointments: { id: string; starts_at: string; service: string }[] };
+export type OpeningDeposit = { id: string; branch_id: string; /** null for front office, who types it (rulebook 14, 0659) */ amount: number | null; received_at: string; appointments: { id: string; starts_at: string; service: string }[] };
 export const openingDeposits = (db: pg.ClientBase, patientId: string) =>
   call(async () => (await db.query(`select import_opening_deposit_options($1) as r`, [patientId])).rows[0].r as OpeningDeposit[]);
 // P07 (rulebook 14): front office types name, phone and amount as they stand on the old list; anything that does not match is the manager's or the owner's.
 export type OpeningCheck = { name: string; phone: string; amount: number };
+// Its wrong tries are counted per DP (0659), so that refusal is an answer (`refused`), not an error: an error would roll the count back. Do not throw on it inside the transaction.
+export type OpeningRefusal = "match_manager" | "match_limit";
 export async function attachOpeningDeposit(db: pg.ClientBase, key: string, depositId: string, appointmentId: string, check?: OpeningCheck) {
-  const out = await command<{ depositId: string; appointmentId: string; catalogVersionId: string }>(db, "import_opening_deposit_match", key,
+  const out = await command<{ depositId: string; appointmentId: string; catalogVersionId: string } | { refused: OpeningRefusal }>(db, "import_opening_deposit_match", key,
     { deposit_id: depositId, appointment_id: appointmentId, ...(check ? { check } : {}) }, `select import_opening_deposit_match($1, $2, $3::jsonb) as r`,
     [depositId, appointmentId, check ? JSON.stringify(check) : null]);
-  return { ...out.result, replayed: out.replayed };
+  return { refused: undefined, ...out.result, replayed: out.replayed };
 }
 export type DepositRefund = { method: "cash" | "edc" | "transfer"; reason: string; details?: { bank?: string; reference?: string }; cause?: "clinic" | "doctor" }; // cause absent: clinic (0235)
 export async function refundDepositForClinic(db: pg.ClientBase, key: string, depositId: string, r: DepositRefund) {

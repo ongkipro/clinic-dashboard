@@ -657,6 +657,75 @@ describe("a DP from the old system (rulebook 14)", () => {
     });
     return { pid, d };
   }
+  /** What the database itself tells this role about the DP, past the server code: the readers, the row, and every table it may select from. */
+  const atDatabase = (p: P, a: { pid: string; d: string }) => w.as(p, async (db) => {
+    const one = async (sql: string, args: unknown[] = []) => (await db.query(sql, args)).rows;
+    const tables = (await one(`select c.oid::regclass::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','m','p') and has_table_privilege(c.oid, 'select') order by 1`)).map((r) => r.t as string);
+    const found: string[] = [];
+    let shut = 0;
+    for (const t of tables) {
+      await one("savepoint t");
+      try { if ((await one(`select 1 from ${t} x where to_jsonb(x)::text ~ '[^0-9]319000[^0-9]' limit 1`)).length) found.push(t); }
+      catch (e) { if ((e as { code?: string }).code !== "42501") throw e; shut++; await one("rollback to savepoint t"); } // a policy that refuses instead of hiding
+    }
+    const desk = (await one(`select deposit_desk(null) r`))[0].r as { deposits: { id: string; amount: number | null }[] };
+    const options = p.role === "finance" || p.role === "auditor" ? [] : (await one(`select import_opening_deposit_options($1) r`, [a.pid]))[0].r as { id: string; amount: number | null }[];
+    return {
+      tables: tables.length - shut, found, rows: (await one(`select amount::int a from booking_deposits where id = $1`, [a.d])).map((r) => r.a as number),
+      desk: desk.deposits.filter((x) => x.id === a.d).map((x) => x.amount), options: options.filter((x) => x.id === a.d).map((x) => x.amount), text: JSON.stringify([desk, options]),
+    };
+  });
+  it("0659: the database itself does not tell front office the amount before the match; every other reader still gets it", async () => {
+    const a = await imported("Siti Aminah", 319_000); // an amount no other row has
+    const fo = await atDatabase(w.FO, a);
+    expect(fo.tables).toBeGreaterThan(100);
+    expect([fo.rows, fo.desk, fo.options, fo.found, fo.text.includes("319000")]).toEqual([[], [null], [null], [], false]);
+    for (const p of [w.OWN, w.MGR, w.FIN, w.AU]) {
+      const seen = await atDatabase(p, a);
+      expect([seen.rows, seen.desk, seen.options, seen.found.includes("booking_deposits")], p.role).toEqual([[319_000], [319_000], ["owner", "manager"].includes(p.role) ? [319_000] : [], true]);
+    }
+    // another branch and another clinic see nothing at all, as before
+    for (const p of [w.FO2, BFO]) expect((await w.as(p, (db) => db.query(`select 1 from booking_deposits where id = $1`, [a.d]))).rowCount, p.tenantId).toBe(0);
+    // a reversed import comes back with the same amount, so its row stays shut too
+    await guardOff("booking_deposits", () => q(`update booking_deposits set state = 'opening_reversed', decided_at = received_at, decided_by = $2, decided_as = 'owner', decision_code = 'opening_import_reversed' where id = $1`, [a.d, w.OWN.staffId]));
+    expect([(await atDatabase(w.FO, a)).rows, (await atDatabase(w.MGR, a)).rows]).toEqual([[], [319_000]]);
+  });
+  it("the server code blanks it as well, should the database ever answer it again", async () => {
+    const answer = (role: string) => ({ query: async () => ({ rows: [{ r: { role, staff_id: "x", deposits: [{ group: "imported", amount: 319_000 }, { group: "arrived", amount: 5 }], forfeited: [], corrections: [] } }] }) }) as never;
+    const amounts = async (role: string) => (await depositDesk(answer(role), null)).deposits.map((x) => x.amount);
+    expect([await amounts("fo_cashier"), await amounts("manager")]).toEqual([[null, 5], [319_000, 5]]);
+  });
+  it("0659: an ordinary DP, and an imported one that went to the balance, stay readable for front office", async () => {
+    const [a, b] = [await arrived("Pasien DP Biasa"), await imported("Siti Aminah", 321_000)];
+    await w.as(w.MGR, (db) => settleDeposit(db, key(), b.d, "balance"));
+    expect([(await atDatabase(w.FO, a)).rows, (await atDatabase(w.FO, a)).desk, (await atDatabase(w.FO, b)).rows]).toEqual([[DP], [DP], [321_000]]);
+  });
+  it("0659: three wrong tries on one DP, by whoever of front office, then only the manager or the owner; each stands in Log Audit without the amount", async () => {
+    const a = await imported("Siti Aminah", 323_000), other = await imported("Siti Aminah", 323_000);
+    const { apt } = await booking(a.pid, 0, { dep: false }), { apt: apt2 } = await booking(other.pid, 0, { dep: false });
+    const FO1B = await w.person(w.A, "fo_cashier", w.A.b1);
+    const right = { name: "Siti Aminah", phone: "081234567890", amount: 323_000 };
+    const link = (p: P, c?: Partial<typeof right>, k = key(), d = a.d, at = apt) => w.as(p, (db) => attachOpeningDeposit(db, k, d, at, c && { ...right, ...c }));
+    const tries = async () => (await q(`select action, outcome, staff_id, branch_id, reason from audit_events where object_id = $1 and reason_code = 'opening_deposit_refused' order by seq`, [a.d]));
+    // a form that is not complete is no try, another branch and another clinic do not count against this DP
+    expect(await why(link(w.FO, { phone: "" }))).toBe("ERR_INVALID_INPUT:match_details");
+    expect([await code(link(w.FO2, { amount: 1 })), await code(link(BFO, { amount: 1 }))]).toEqual(["ERR_FORBIDDEN", "ERR_NOT_FOUND"]);
+    expect(await tries()).toEqual([]);
+    // one answer, whichever of the three differs
+    const k = key();
+    expect(await link(w.FO, { amount: 322_000 }, k)).toEqual({ refused: "match_manager", replayed: false });
+    expect(await link(w.FO, { amount: 322_000 }, k)).toEqual({ refused: "match_manager", replayed: true }); // sent twice: one try
+    expect(await link(w.FO, { name: "Siti Amina" })).toEqual({ refused: "match_manager", replayed: false });
+    expect(await tries()).toHaveLength(2);
+    expect(await link(FO1B, { phone: "081234567891" })).toEqual({ refused: "match_manager", replayed: false });
+    for (const p of [w.FO, FO1B]) expect(await link(p, {}), p.staffId).toEqual({ refused: "match_limit", replayed: false }); // the right answer
+    const row = { action: "access_denied", outcome: "denied", branch_id: w.A.b1, reason: null };
+    expect(await tries()).toEqual([{ ...row, staff_id: w.FO.staffId }, { ...row, staff_id: w.FO.staffId }, { ...row, staff_id: FO1B.staffId }]);
+    expect((await q(`select appointment_id from booking_deposits where id = $1`, [a.d]))[0].appointment_id).toBeNull();
+    // the count is of this DP only, and the manager is not held by it
+    expect(await link(w.FO, { name: " siti  aminah ", phone: "0812-3456-7890" }, key(), other.d, apt2)).toMatchObject({ depositId: other.d, appointmentId: apt2 });
+    expect(await link(w.MGR)).toMatchObject({ depositId: a.d, appointmentId: apt });
+  });
   it("the owner or the manager moves it to the balance; front office does not; it is never forfeited", async () => {
     const a = await imported();
     expect(await desk(w.MGR, "imported")).toContain(a.d);
@@ -671,7 +740,7 @@ describe("a DP from the old system (rulebook 14)", () => {
     const link = (p: P, c?: Parameters<typeof attachOpeningDeposit>[4]) => w.as(p, (db) => attachOpeningDeposit(db, key(), a.d, apt, c));
     expect(await why(link(w.FO))).toBe("ERR_INVALID_INPUT:match_details");
     for (const c of [{ name: "Siti Aminah", phone: "081234567891", amount: 317_000 }, { name: "Siti Amina", phone: "081234567890", amount: 317_000 }, { name: "Siti Aminah", phone: "081234567890", amount: 250_000 }])
-      expect(await why(link(w.FO, c))).toBe("ERR_FORBIDDEN:match_manager");
+      expect(await link(w.FO, c)).toMatchObject({ refused: "match_manager" });
     // what the desk has to type never reaches its browser before the match: not in the data, not on the page, not in DP Perlu Diputuskan
     const seen = async (by: P) => {
       const context = await resolveContext(w.app, by.acc, { tenantId: by.tenantId, actingRole: by.role, activeBranchId: by.branch });
@@ -693,9 +762,12 @@ describe("a DP from the old system (rulebook 14)", () => {
     expect(blind.html).toContain("Jumlah DP di daftar DP lama");
     expect(blind.html).not.toContain("Belum ada DP booking");
     expect([shown.test(lead.data), shown.test(lead.html), Number(lead.desk?.amount)]).toEqual([true, true, 317_000]);
-    await link(w.FO, { name: " siti  aminah ", phone: "0812-3456-7890", amount: 317_000 });
+    // three wrong tries were made above, so front office is out, with the right answer too
+    expect(await link(w.FO, { name: "Siti Aminah", phone: "081234567890", amount: 317_000 })).toMatchObject({ refused: "match_limit" });
+    await link(w.MGR);
     const after = await seen(w.FO);
     expect([shown.test(after.data), shown.test(after.html)]).toEqual([true, true]);
+    expect((await atDatabase(w.FO, a)).rows).toEqual([317_000]); // attached: front office reads the row again
     await guardOff("appointments", () => w.h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '1 minute' where id = $1`, [apt]));
     await w.as(w.FO, (db) => markNoShow(db, key(), apt));
     expect([await dep(a.d), await w.balance(a.pid)]).toMatchObject([{ state: "moved_to_balance", code: "no_show_opening" }, 317_000]);

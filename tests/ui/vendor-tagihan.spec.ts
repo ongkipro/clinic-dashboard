@@ -149,6 +149,23 @@ try {
   await fin.p.getByText("Referensi dukungan dicatat.").first().waitFor();
   const d1 = await fin.p.locator("main:visible").innerText();
   flow.push(["the support note is recorded and the attempt stays unknown (no status change)", /Referensi dukungan CS-AL-2026-0042/.test(d1) && /Hasil belum pasti/.test(d1)]);
+  // 0660: the review of an attempt that still holds its bill says what to do and has no form
+  const holding = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Hasil pembuatan pembayaran belum pasti" });
+  flow.push(["the review of the unknown attempt cannot be closed yet and says how", /minta klinik membayar lewat transfer bank/.test(await holding.innerText()) && (await holding.getByRole("form").count()) === 0]);
+  // Keuangan closes the other review with its result, it leaves Perlu ditinjau with its history, and opens again
+  const reviewing = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Tagihan tertahan: keputusan pajak belum lengkap" });
+  const tut = reviewing.getByRole("form", { name: /^Tutup Tinjauan: / });
+  await tut.getByLabel("Hasil pemeriksaan").fill("Status PKP disetujui dan tagihannya sudah terbit");
+  await tut.getByRole("button", { name: "Tutup Tinjauan" }).click();
+  await fin.p.getByText("Tinjauan ditutup.").first().waitFor();
+  const gone = (await reviewing.count()) === 0;
+  await fin.p.locator("main:visible summary").filter({ hasText: /tinjauan ditutup$/ }).first().click();
+  const shut = fin.p.locator('main:visible [data-review="closed"]').filter({ hasText: "Status PKP disetujui dan tagihannya sudah terbit" });
+  flow.push(["a review is closed with its result, kept with who and when", gone && /Ditutup oleh /.test(await shut.innerText())]);
+  await shut.getByLabel("Alasan dibuka lagi").fill("Nilai PPN tagihan ini perlu diperiksa lagi");
+  await shut.getByRole("button", { name: "Buka Lagi" }).click();
+  await fin.p.getByText("Tinjauan dibuka lagi.").first().waitFor();
+  flow.push(["the review stands under Perlu ditinjau again", (await reviewing.count()) === 1 && /Dibuka lagi oleh /.test(await reviewing.innerText())]);
   // keyboard: fee change (amount, month, reason, Enter)
   const fee = fin.p.getByRole("form", { name: "Ajukan perubahan biaya" });
   await fee.getByLabel("Biaya baru (Rp, tanpa PPN)").focus();

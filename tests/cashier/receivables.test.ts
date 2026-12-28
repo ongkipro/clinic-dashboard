@@ -33,7 +33,7 @@ import { enableMockPort } from "../../src/modules/payments/payments";
 import { addPrescriptionItem, confirmSelection, createPrescription, prepareDispensing, signPrescription, type SelectionItem } from "../../src/modules/pharmacy/pharmacy";
 import { handOver } from "../support/hand-over";
 import { correctionSheet, correctMethod } from "../../src/modules/cashier/corrections/corrections";
-import { collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
+import { collectReceivable, convertToReceivable, payRefund, piutang, receivableSource, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { blockersOf, finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
@@ -458,17 +458,56 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
       const { default: Page } = await import("../../src/app/(app)/piutang/[receivableId]/page");
       const body = (Page({ params: Promise.resolve({ receivableId: rc.receivable_id }) } as never) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>).props.children.props.children;
       const html = renderToStaticMarkup(await (body.type as (x: unknown) => Promise<ReactElement>)(body.props));
-      return { bills: [s.invoiceId, inv].filter((id) => html.includes(`href="/kasir/${id}"`)), html };
+      // the bills in the order they stand, and the part of the page each heading opens
+      const part = (title: string) => (html.split(/(?=<section)/).find((x) => x.includes(`>${title}</h`)) ?? "");
+      const bills = (x: string) => [...new Set([...x.matchAll(/href="\/kasir\/([0-9a-f-]{36})"/g)].map((m) => m[1]))];
+      return { bills: bills(html), source: bills(part("Asal utang")), others: bills(part("Tagihan lain di kunjungan ini")), html };
     };
     const MGR12 = await person(A, "manager", A.b1, A.b2);
     const readers: [P, string?][] = [[OWN], [MGR], [FIN], [FO], [AU], [OWN, A.b2], [FIN, A.b2], [MGR12]];
-    for (const [p, b] of readers) expect((await page(p, b)).bills, `${p.role} ${b ?? ""}`).toEqual([s.invoiceId, inv]);
+    for (const [p, b] of readers) expect((await page(p, b)).bills, `${p.role} ${b ?? ""}`).toEqual([inv, s.invoiceId]);
     await h.admin.query("alter table invoices disable trigger invoices_guard"); // an issued bill is frozen
     try { await h.admin.query(`update invoices set issued_at = issued_at - interval '40 days' where visit_id = $1`, [s.v]); } finally { await h.admin.query("alter table invoices enable always trigger invoices_guard"); }
     expect((await as(FO, (db) => kasirQueue(db))).recent.some((x) => x.id === s.invoiceId)).toBe(false);
-    for (const [p, b] of readers) expect((await page(p, b)).bills, `${p.role} ${b ?? ""}, old`).toContain(s.invoiceId);
+    for (const [p, b] of readers) expect(await page(p, b), `${p.role} ${b ?? ""}, old`).toMatchObject({ bills: [inv, s.invoiceId], source: [inv], others: [s.invoiceId] });
     // a manager who stands at another branch, and front office of that branch, do not open it
     for (const [p, b] of [[MGR12, A.b2], [FOB2, A.b2]] as [P, string][]) expect((await page(p, b)).html, p.role).not.toContain("Pasien Asal Tagihan");
+  });
+  it("0659: receivable_source names every bill the debt came from and no other of the visit; same readers and branch as the page; where the data does not say it, unknown", async () => {
+    const s = await visitReady({ name: "Pasien Dua Asal" });
+    const [one, two] = [await addition(s), await addition(s)];
+    const bills: string[] = [];
+    for (const x of [one, two]) { await release(FO, x.itemId, MGR.staffId); await finish((await start(s.v, x.itemId)).executionId); bills.push(await billAddition(s, x.itemId)); }
+    const rc = (await as(FO, (db) => convertToReceivable(db, key(), s.v))).receivable_id;
+    const source = (p: P, id = rc) => as(p, (db) => receivableSource(db, id));
+    const numbers = (await h.admin.query(`select id, number from invoices where id = any($1::uuid[]) order by issued_at, id`, [bills])).rows;
+    const MGR2B = await person(A, "manager", A.b2), BOWN = await person(B, "owner");
+    for (const p of [OWN, MGR, FIN, FO, AU]) {
+      const x = await source(p);
+      expect([x.known, x.bills.map(({ id, number }) => ({ id, number }))], p.role).toEqual([true, numbers]); // the paid first bill of the visit is not among them
+      expect(Object.keys(x.bills[0]).sort(), p.role).toEqual(["id", "issued_at", "number"]); // no patient, no amount
+    }
+    for (const p of [FOB2, MGR2B, BFO, BOWN]) expect(await code(source(p)), `${p.role} of ${p.branch}`).toBe("ERR_NOT_FOUND");
+    for (const p of [DOC, NUR, BC, PH, AP, RO]) expect(await code(source(p)), p.role).toBe("ERR_FORBIDDEN");
+    // written off or collected, it is still the same bill
+    await as(OWN, (db) => writeOffAsOwner(db, key(), rc, "Tidak tertagih"));
+    expect((await source(FO)).bills.map((b) => b.id)).toEqual(numbers.map((b) => b.id));
+    // a debt without its lines (the shape of an imported one), and one whose lines do not add up to it
+    const bare = async (visit: string | null, amount: number, copy: boolean) => {
+      await h.admin.query("begin");
+      try {
+        await h.admin.query("set local session_replication_role = replica");
+        for (const t of ["receivables", "receivable_lines"]) await h.admin.query(`alter table ${t} disable trigger user`);
+        const id = (await h.admin.query(`insert into receivables (tenant_id, branch_id, patient_id, visit_id, amount, command_key, created_by, created_as, is_opening, opening_batch_id)
+          values ($1, $2, $3, $4, $5, $6, $7, 'owner', $8, $9) returning id`, [A.tenantId, A.b1, s.pid, visit, amount, `bare:${key()}`, OWN.staffId, visit === null, visit === null ? key() : null])).rows[0].id as string;
+        if (copy) await h.admin.query(`update receivable_lines set receivable_id = $1 where receivable_id = $2 and invoice_line_id in (select id from invoice_lines where invoice_id = $3)`, [id, rc, bills[0]]);
+        for (const t of ["receivables", "receivable_lines"]) for (const r of (await h.admin.query(`select tgname from pg_trigger where tgrelid = $1::regclass and not tgisinternal`, [t])).rows) await h.admin.query(`alter table ${t} enable always trigger ${r.tgname}`);
+        await h.admin.query("commit");
+        return id;
+      } catch (e) { await h.admin.query("rollback"); throw e; }
+    };
+    expect(await source(FO, await bare(null, 75_000, false))).toEqual({ known: false, bills: [] });
+    expect(await source(FO, await bare(s.v, 75_000, true))).toEqual({ known: false, bills: [] });
   });
   it("converts the delivered unpaid remainder, the visit closes, the next visit collects it; a void after conversion is refused", async () => {
     const s = await visitReady({ name: "Pasien Piutang" });

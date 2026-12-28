@@ -7,7 +7,7 @@ import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { stockAlerts, stockOverview } from "../../../src/modules/inventory/alerts/alerts";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
-import { getLeftover, leftoverList, returnList } from "../../../src/modules/inventory/materials/leftovers";
+import { getLeftover, leftoverList, returnList, settleLeftovers } from "../../../src/modules/inventory/materials/leftovers";
 import { consumeMaterials, decideReturn, issueMaterials, proposeReturn, requestMaterials, returnLeftovers, wasteMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem, setLevel } from "../../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
@@ -107,6 +107,7 @@ export default defineCases(
       const v = await victim(env);
       const attempts = {
         giveBack: await outcome(asMine(env, "nurse", (db) => returnLeftovers(db as never, k(), v.requestId, { condition: "unopened", lines: [{ itemId: v.item, quantity: "1" }] }))),
+        both: await outcome(asMine(env, "nurse", (db) => settleLeftovers(db as never, k(), v.requestId, { reason: "Coba lintas", lines: [{ itemId: v.item, quantity: "1", to: "unopened" }] }))),
         discard: await outcome(asMine(env, "nurse", (db) => wasteMaterials(db as never, k(), v.requestId, { reason: "Coba lintas", lines: [{ itemId: v.item, quantity: "1" }] }))),
       };
       const read = await asMine(env, "nurse", (db) => getLeftover(db as never, v.requestId).then((x) => x.patient_name, () => null));

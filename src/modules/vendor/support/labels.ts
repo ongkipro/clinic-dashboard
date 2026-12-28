@@ -108,7 +108,7 @@ export const SUPPORT_KIND_LABEL: Record<string, string> = {
   payout_batch_branches: "Pembayaran komisi per cabang", staff_debt_entries: "Keputusan utang staf",
   clinical_values_adopted: "Angka awal klinis yang dipakai", cosmetic_handover_choices: "Petugas yang menyerahkan kosmetik", filler_rescue_answers: "Kesiapan penanganan darurat filler",
   stock_disposal_notices: "Surat pemberitahuan pemusnahan", stock_recall_letters: "Surat penarikan produk", treatment_pair_rules: "Aturan tindakan berdekatan",
-  vendor_bank_transfers: "Transfer bank untuk tagihan server", vendor_billing_decisions: "Nilai penagihan KlinikMu", vendor_tax_invoices: "Faktur pajak tagihan server",
+  vendor_bank_transfers: "Transfer bank untuk tagihan server", vendor_billing_decisions: "Nilai penagihan KlinikMu", vendor_tax_invoices: "Faktur pajak tagihan server", vendor_billing_review_events: "Riwayat tinjauan tagihan server",
   vendor_withholdings: "Potongan PPh 23 tagihan server", vendor_withholding_slips: "Bukti potong PPh 23 tagihan server",
   platform_recovery_requests: "Permintaan pemulihan akses", platform_notices: "Gangguan dan pengumuman KlinikMu", platform_notice_clinics: "Klinik yang menerima pengumuman", platform_notice_updates: "Kabar lanjutan KlinikMu", vendor_access_reviews: "Pemeriksaan akses tim KlinikMu",
   vendor_clinic_contacts: "Kontak klinik di KlinikMu", vendor_clinic_notes: "Catatan KlinikMu tentang klinik", tenant_name_changes: "Riwayat nama badan usaha",

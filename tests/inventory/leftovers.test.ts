@@ -3,7 +3,7 @@
 // twice (a disposed vial, a transfer, a pending return), replays and races, leftovers only after the use is recorded or the visit is closed, bulk lines, roles,
 // branches, tenants, replays and the audit trail. Synthetic data on a local database (MIG-2).
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -12,7 +12,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { createDepot, openVialIn, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
 import { receiveCosted } from "../../src/modules/inventory/costing/costing";
-import { getLeftover, type Leftover, leftoverList, leftOf, lineSums, returnList } from "../../src/modules/inventory/materials/leftovers";
+import { getLeftover, type Leftover, leftoverList, leftOf, lineSums, returnList, type SettleLine, settleLeftovers } from "../../src/modules/inventory/materials/leftovers";
 import { consumeMaterials, decideReturn, issueMaterials, proposeReturn, requestMaterials, returnLeftovers, setItemClass, wasteMaterials } from "../../src/modules/inventory/materials/materials";
 import { disposeBatch, disposeVial, holdBatch, receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -21,6 +21,13 @@ import { createHarness, type Harness, testPool } from "../rls/harness";
 import { wibDay } from "../support/dates";
 
 process.env.DEPLOY_ENV = "local";
+
+// The form's action runs for real against the test database; only the signed-in person is given.
+const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 
 let h: Harness;
 let app: pg.Pool;
@@ -566,6 +573,180 @@ describe("outside review: use and return of issued material", () => {
     expect(await reason(as(PH, (db) => decideReturn(db, key(), returnId, "waste", null)))).toBe("own_return");
     const other = await person(A, "pharmacist", A.b1);
     await as(other, (db) => decideReturn(db, key(), returnId, "waste", null));
+    await invariant();
+  });
+});
+
+// One submit for the whole rest: some lines back to the pharmacist, the others discarded (settleLeftovers and leftoverAction).
+describe("part back, part discarded, in one submit", () => {
+  type Rest = { id: string; serum: string; tube: string; cream: string; tox: string; batch: Record<string, string> };
+  let k3 = 0;
+  /** A treated request of four materials of its own: serum 10 (4 used), tube 5 (1 used), cream 8 (none used), one vial of 100 U (40 used: opened). */
+  async function rest(use = true): Promise<Rest> {
+    const at = ++k3;
+    const make = async (name: string, quantity: string, vial?: string) => {
+      const cat = (await as(OWN, (db) => publish(db, { kind: "material", code: `SEK-${name.slice(0, 3).toUpperCase()}${at}` }, { name: `${name} ${at}`, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Barang baru"))).itemId;
+      const itemId = (await as(PH, (db) => saveItem(db, key(), null, { catalogItemId: cat, unit: vial ? "U" : "ml", ...(vial ? { vialSize: vial, openedUseHours: 24 } : {}), storage: "ruang", highValue: false, active: true }))).itemId;
+      return { itemId, batch: await receive(itemId, `${name.slice(0, 3).toUpperCase()}-${at}`, quantity) };
+    };
+    const [s, t, c, x] = [await make("Serum", "50"), await make("Tube", "50"), await make("Cream", "50"), await make("Vial", "100", "100")];
+    const id = await issued(await visit(A), [{ itemId: s.itemId, quantity: "10" }, { itemId: t.itemId, quantity: "5" }, { itemId: c.itemId, quantity: "8" }, { itemId: x.itemId, quantity: "100" }]);
+    if (use) await as(NUR, (db) => consumeMaterials(db, key(), id, [{ itemId: s.itemId, quantity: "4" }, { itemId: t.itemId, quantity: "1" }, { itemId: c.itemId, quantity: "0" }, { itemId: x.itemId, quantity: "40" }]));
+    return { id, serum: s.itemId, tube: t.itemId, cream: c.itemId, tox: x.itemId, batch: { serum: s.batch, tube: t.batch, cream: c.batch, tox: x.batch } };
+  }
+  const settle = (p: P, k: string, id: string, lines: SettleLine[], why = "Sisa di mangkuk") => as(p, (db) => settleLeftovers(db, k, id, { reason: why, lines }));
+  const line = (itemId: string, quantity: string, to: SettleLine["to"]): SettleLine => ({ itemId, quantity, to });
+  const moves = async (id: string) => (await as(NUR, (db) => getLeftover(db, id))).moves.map((m) => `${m.kind}:${m.condition ?? "-"}:${m.lines.map((l) => l.quantity).join("+")}`).sort();
+  /** Every row a submit can write for this request, and the keys it left. */
+  const written = async (r: Rest) => (await h.admin.query(
+    `select (select count(*)::int from material_returns where request_id = $1) as returns, (select count(*)::int from material_wastes where request_id = $1) as wastes,
+            (select count(*)::int from stock_movements where batch_id = any($2::uuid[]) and kind = 'waste') as waste_moves,
+            (select count(*)::int from domain_events where aggregate_id = $1 and type = 'StockWasted') as events,
+            (select sum(quantity)::float from batch_holdings where depot_id = $3 and batch_id = any($2::uuid[])) as held`, [r.id, Object.values(r.batch), ROOM])).rows[0];
+  const keys = async (k: string) => (await h.admin.query(`select command, key from idempotency_records where key like $1 || '%' order by 1, 2`, [k])).rows.length;
+
+  it("each condition is its own return, the discards one discard with one reason; a line not chosen stays", async () => {
+    const r = await rest();
+    const out = await settle(NUR, key(), r.id, [line(r.serum, "6", "unopened"), line(r.tube, "4", "opened"), line(r.tox, "60", "waste")]);
+    expect([out.returnIds.length, typeof out.wasteId, out.replayed]).toEqual([2, "string", false]);
+    expect(await moves(r.id)).toEqual(["return:opened:4", "return:unopened:6", "waste:-:60"]);
+    const l = (await as(NUR, (db) => leftoverList(db))).requests.find((x) => x.id === r.id)!;
+    expect([lefts(l), l.moves.find((m) => m.kind === "waste")!.reason]).toEqual([[8], "Sisa di mangkuk"]); // the cream
+    expect([await held(ROOM, r.batch.tox), await held(ROOM, r.batch.serum)]).toEqual([0, 6]); // a return leaves the room when the pharmacist decides
+    // The opened tube never goes back to stock; the pharmacist can only discard it.
+    const back = (await as(PH, (db) => returnList(db))).returns.filter((x) => x.request_id === r.id);
+    const tube = back.find((x) => x.condition === "opened")!;
+    expect([tube.blocked, await code(as(PH, (db) => decideReturn(db, key(), tube.id, "usable", G1)))]).toEqual(["opened", "ERR_INVALID_INPUT"]);
+    await as(PH, (db) => decideReturn(db, key(), tube.id, "waste", null));
+    await as(PH, (db) => decideReturn(db, key(), back.find((x) => x.condition === "unopened")!.id, "usable", G1));
+    await settle(DOC, key(), r.id, [line(r.cream, "8", "waste")]);
+    expect((await as(NUR, (db) => getLeftover(db, r.id))).state).toBe("reconciled");
+    await balanced(r.id);
+    await invariant();
+  });
+
+  it("everything or nothing: a refusal in any part leaves no row, no movement and no key", async () => {
+    const r = await rest();
+    const before = await written(r);
+    const cases: [SettleLine[], string, string][] = [
+      [[line(r.serum, "6", "unopened"), line(r.tube, "5", "waste")], "ERR_STOCK_INSUFFICIENT", "the discard, after a good return"],
+      [[line(r.serum, "6", "unopened"), line(r.cream, "9", "damaged"), line(r.tube, "4", "waste")], "ERR_STOCK_INSUFFICIENT", "the second return"],
+      [[line(r.tox, "60", "unopened"), line(r.tube, "4", "waste")], "ERR_INVALID_INPUT", "an opened vial said to be unopened"],
+      [[line(r.serum, "6", "unopened"), line(gel, "1", "waste")], "ERR_INVALID_INPUT", "a material of another request"],
+    ];
+    for (const [lines, want, what] of cases) {
+      const k = key();
+      expect(await code(settle(NUR, k, r.id, lines)), what).toBe(want);
+      expect(await written(r), what).toEqual(before);
+      expect(await keys(k), what).toBe(0);
+    }
+    expect(await code(settle(NUR, key(), r.id, [line(r.serum, "6", "unopened"), line(r.tube, "4", "waste")], "x"))).toBe("ERR_INVALID_INPUT"); // no reason
+    expect(await code(settle(NUR, key(), r.id, []))).toBe("ERR_INVALID_INPUT");
+    expect(await written(r)).toEqual(before);
+    // A caller that catches the refusal and commits keeps no half of it either.
+    const kept = key();
+    await as(NUR, (db) => settleLeftovers(db, kept, r.id, { reason: "Tumpah", lines: [line(r.serum, "6", "unopened"), line(r.tube, "5", "waste")] }).catch(() => undefined));
+    expect(await written(r)).toEqual(before);
+    // Only the refusal under the form's own key stays; no key of a part (":return:unopened", ":waste") does.
+    expect((await h.admin.query(`select command, key, status, error_code from idempotency_records where key like $1 || '%'`, [kept])).rows)
+      .toEqual([{ command: "material_leftover_settle", key: kept, status: "failed", error_code: "ERR_STOCK_INSUFFICIENT" }]);
+  });
+
+  it("a double click and a later replay write once; the same key with any other content is refused", async () => {
+    const r = await rest();
+    const k = key();
+    const sent = [line(r.serum, "6", "unopened"), line(r.tube, "2", "waste")];
+    const [a, b] = await Promise.all([settle(NUR, k, r.id, sent), settle(NUR, k, r.id, sent)]);
+    expect([a.replayed, b.replayed].sort()).toEqual([false, true]);
+    expect([b.returnIds, b.wasteId]).toEqual([a.returnIds, a.wasteId]);
+    const once = await written(r);
+    expect(once).toMatchObject({ returns: 1, wastes: 1, waste_moves: 1, events: 1 });
+    expect((await settle(NUR, k, r.id, sent)).replayed).toBe(true);
+    const other: [string, SettleLine[], string?][] = [
+      ["another condition", [line(r.cream, "8", "damaged")]],
+      ["the return changed to another condition", [line(r.serum, "6", "opened"), line(r.tube, "2", "waste")]],
+      ["one line more", [...sent, line(r.cream, "8", "opened")]],
+      ["one line less", [sent[0]]],
+      ["another quantity", [sent[0], line(r.tube, "1", "waste")]],
+      ["another reason", sent, "Alasan lain"],
+    ];
+    for (const [what, lines, why] of other) expect(await code(settle(NUR, k, r.id, lines, why)), what).toBe("ERR_IDEMPOTENCY_CONFLICT");
+    expect(await code(settle(DOC, k, r.id, sent))).toBe("ERR_IDEMPOTENCY_CONFLICT"); // somebody else's key
+    expect(await written(r)).toEqual(once);
+    await balanced(r.id);
+  });
+
+  it("two people at once on the same rest: one wins whole, the other gets nothing; on different lines both are recorded", async () => {
+    const r = await rest();
+    const race = await Promise.allSettled([
+      settle(NUR, key(), r.id, [line(r.serum, "6", "unopened"), line(r.tube, "4", "waste")]),
+      settle(DOC, key(), r.id, [line(r.cream, "8", "damaged"), line(r.serum, "6", "waste")]),
+    ]);
+    expect(race.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(((race.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as CommandError).code).toBe("ERR_STOCK_INSUFFICIENT");
+    expect(await moves(r.id)).toEqual(race[0].status === "fulfilled" ? ["return:unopened:6", "waste:-:4"] : ["return:damaged:8", "waste:-:6"]);
+    const q = await rest();
+    await Promise.all([settle(NUR, key(), q.id, [line(q.serum, "6", "unopened"), line(q.tox, "60", "waste")]), settle(THR, key(), q.id, [line(q.cream, "8", "unopened"), line(q.tube, "4", "waste")])]);
+    expect(await moves(q.id)).toEqual(["return:unopened:6", "return:unopened:8", "waste:-:4", "waste:-:60"]);
+    for (const x of [r, q]) await balanced(x.id);
+    await invariant();
+  });
+
+  it("not while the visit is in treatment; the room roles of the branch only", async () => {
+    const r = await rest(false);
+    const all = [line(r.serum, "10", "unopened"), line(r.tube, "5", "waste")];
+    expect((await as(NUR, (db) => leftoverList(db))).requests.map((x) => x.id)).not.toContain(r.id);
+    const before = await written(r);
+    expect(await reason(settle(NUR, key(), r.id, all))).toBe("not_ready");
+    for (const p of [PH, MGR, FO, OWN, PU]) expect(await code(settle(p, key(), r.id, all)), p.role).toBe("ERR_FORBIDDEN");
+    for (const p of [NURB2, BNUR]) expect(await code(settle(p, key(), r.id, all))).toBe("ERR_NOT_FOUND");
+    expect(await written(r)).toEqual(before);
+    await as(NUR, (db) => consumeMaterials(db, key(), r.id, [{ itemId: r.serum, quantity: "0" }, { itemId: r.tube, quantity: "0" }, { itemId: r.cream, quantity: "0" }, { itemId: r.tox, quantity: "0" }]));
+    for (const p of [PH, MGR, FO, OWN, PU]) expect(await code(settle(p, key(), r.id, all)), p.role).toBe("ERR_FORBIDDEN");
+    for (const p of [NURB2, BNUR]) expect(await code(settle(p, key(), r.id, all))).toBe("ERR_NOT_FOUND");
+    expect(await written(r)).toEqual(before);
+    for (const p of [NUR, DOC, THR]) await settle(p, key(), r.id, [line(r.serum, "1", "unopened"), line(r.tube, "1", "waste")]);
+    expect(await moves(r.id)).toHaveLength(6);
+  });
+
+  it("the form's action: one press sends both halves; a refusal answers without clearing the form and draws a new key", async () => {
+    const { leftoverAction } = await import("../../src/app/(app)/ruang/sisa/actions");
+    const c = await resolveContext(app, NUR.acc, { tenantId: NUR.tenantId, actingRole: NUR.role, activeBranchId: NUR.branch });
+    io.pool = app;
+    io.rc = { kind: "ok", active: { context: c } };
+    const r = await rest();
+    const k = key();
+    const { renderedContext } = await import("../../src/modules/org/context/context");
+    const ctx = renderedContext(c);
+    const form = (o: Record<string, string>, kk = k) => {
+      const f = new FormData();
+      for (const [n1, v] of Object.entries({ ctx_t: ctx.t, ctx_r: ctx.r, ctx_b: ctx.b, ...o, request: r.id, key: kk })) if (v !== undefined) f.set(n1, v as string);
+      return f;
+    };
+    const before = await written(r);
+    const base = { [`t:${r.serum}`]: "return", [`c:${r.serum}`]: "unopened", [`q:${r.serum}`]: "6", [`t:${r.tube}`]: "waste", [`q:${r.tube}`]: "4", [`t:${r.cream}`]: "later", [`t:${r.tox}`]: "later", reason: "Sisa di mangkuk" };
+    // Refused before the database: the key stays (n unchanged), saved stays, so the form keeps what was chosen.
+    for (const [o, want] of [
+      [{ [`t:${r.serum}`]: "later", [`t:${r.tube}`]: "later" }, /Pilih Kembalikan atau Buang/], [{ [`c:${r.serum}`]: "" }, /Pilih kondisi/], [{ reason: "" }, /Tulis alasan/],
+      [{ [`q:${r.tube}`]: "" }, /Isi jumlahnya/], [{ [`q:${r.tube}`]: "0" }, /Isi jumlahnya/], [{ [`q:${r.tube}`]: "abc" }, /Jumlah sisa belum benar/], [{ [`t:${r.tube}`]: "jual" }, /Periksa kembali/],
+    ] as [Record<string, string>, RegExp][]) {
+      const s = await leftoverAction({ n: 3, saved: 1 }, form({ ...base, ...o }));
+      expect([s.error, s.n, s.saved, s.ok]).toEqual([expect.stringMatching(want), 3, 1, undefined]);
+    }
+    // Refused by the database in the second half: nothing recorded, and it says so; saved stays (the form is not cleared), n rises (a new key).
+    const no = await leftoverAction({ n: 3, saved: 1 }, form({ ...base, [`q:${r.tube}`]: "5" }));
+    expect(no).toEqual({ error: expect.stringMatching(/Jumlah melebihi sisa.*Semua isian ini belum dicatat\./), n: 4, saved: 1 });
+    expect(await written(r)).toEqual(before);
+    const k2 = key();
+    expect(await leftoverAction({ n: 4, saved: 1 }, form(base, k2))).toEqual({ ok: "Sisa bahan dicatat: sebagian dikirim ke apoteker, sebagian dibuang.", n: 5, saved: 2 });
+    expect(await moves(r.id)).toEqual(["return:unopened:6", "waste:-:4"]);
+    const once = await written(r);
+    expect((await leftoverAction({ n: 4, saved: 1 }, form(base, k2))).ok).toBeTruthy(); // the same press again
+    expect(await leftoverAction({ n: 4, saved: 1 }, form({ ...base, [`t:${r.cream}`]: "return", [`c:${r.cream}`]: "opened", [`q:${r.cream}`]: "8" }, k2))).toMatchObject({ error: expect.stringMatching(/sudah terkirim dengan isi lain/), n: 4, saved: 1 });
+    expect(await written(r)).toEqual(once);
+    expect((await leftoverAction({}, form({ [`t:${r.cream}`]: "return", [`c:${r.cream}`]: "unopened", [`q:${r.cream}`]: "8" }, key()))).ok).toBe("Sisa bahan dikirim ke apoteker.");
+    expect((await leftoverAction({}, form({ [`t:${r.tox}`]: "waste", [`q:${r.tox}`]: "60", reason: "Vial terbuka" }, key()))).ok).toBe("Sisa bahan dicatat dibuang.");
+    await balanced(r.id);
     await invariant();
   });
 });

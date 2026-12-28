@@ -60,6 +60,7 @@ describe("Scenario PR-33c shift summary: payments by cash and QRIS → totals pe
   it("shows one row per tender with its own total, cash first", () => {
     expect(rowOf(out, "cash")).toMatch(/Tunai 4 Rp1\.200\.000 Rp200\.000 Rp1\.000\.000/);
     expect(rowOf(out, "qris")).toMatch(/QRIS Online 3 Rp750\.000 Rp0 Rp750\.000/);
+    expect(rowOf(html(ready(data({ tenders: block(tender("cash", v(100_000), v(150_000))) }))), "cash")).toContain("\u2212Rp50.000"); // more paid out than received
     expect(out.indexOf('data-row="cash"')).toBeLessThan(out.indexOf('data-row="qris"'));
   });
   it("money in = net of real tenders (1.000.000 + 750.000)", () => {

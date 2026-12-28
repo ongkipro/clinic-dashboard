@@ -4,6 +4,7 @@
 // display name, and links. A figure the reader could not produce is `unavailable` with a reason, never 0 (Rp0 is real).
 // "Saldo" (patient balance) is shown per tender but is never new money (K1: balance usage is not new cash).
 import type { ListState } from "../../../../components/templates/templates";
+import { rp } from "../../kasir/labels";
 import { TENDER } from "../../kasir/tutup/labels";
 
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
@@ -39,7 +40,7 @@ export const BAD_VALUE = "Data belum bisa dibaca";
 export const NOT_RECONCILED = "Total per metode tidak cocok dengan ringkasan kasir";
 
 const nf = new Intl.NumberFormat("id-ID");
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export { rp }; // "Bersih" is negative when more was paid out than received
 export const money = (a: Amount) => (a.state === "value" ? rp(a.rp) : UNAVAILABLE);
 export const qty = (c: Count) => (c.state === "value" ? nf.format(c.n) : UNAVAILABLE);
 export const count = (n: number) => nf.format(n);

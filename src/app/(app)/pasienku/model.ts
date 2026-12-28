@@ -5,6 +5,7 @@
 // treatment, finding or note text. A figure the reader could not produce — or that no reader the BC may call carries — is `unavailable`
 // with a reason, never 0 (Rp0 and 0% are real values).
 import type { ListState } from "../../../components/templates/templates";
+import { rp } from "../kasir/labels";
 import type { PackageLeft } from "../../../modules/packages/sessions-left";
 
 export type Amount = { state: "value"; rp: number } | { state: "unavailable"; reason: string };
@@ -67,7 +68,7 @@ export const UNAVAILABLE = "Belum tersedia";
 
 const nf = new Intl.NumberFormat("id-ID");
 const pf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
-export const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "");
+export { rp }; // the own commission is negative when the adjustments of a month are more than what was earned
 export const money = (a: Amount) => (a.state === "value" ? rp(a.rp) : UNAVAILABLE);
 export const count = (n: number) => nf.format(n);
 

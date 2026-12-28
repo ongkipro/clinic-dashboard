@@ -145,6 +145,28 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
   );
 }
 
+// Tutup Tinjauan / Buka Lagi (0660, vendor finance). The reason is always needed; `step` is what this page showed, so a review that changed since is refused.
+export function ReviewForm({ reviewId, step, about }: { reviewId: string; step: number; about: string }) {
+  const go = useGo();
+  const [err, setErr] = useState<string>();
+  const busy = useState(false);
+  const close = step % 2 === 0;
+  const act = close ? "Tutup Tinjauan" : "Buka Lagi";
+  return (
+    <form method="post" className={s.form} aria-label={`${act}: ${about}`} onSubmit={(e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      void run(go, "billing-review-set", { id: reviewId, close, seen: step, reason: String(f.get("reason")) }, setErr, busy, close ? "Tinjauan ditutup." : "Tinjauan dibuka lagi.");
+    }}>
+      {err && <p className={s.alert} role="alert">{err}</p>}
+      <label className={s.field}><span className={s.label}>{close ? "Hasil pemeriksaan" : "Alasan dibuka lagi"}</span>
+        <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder={close ? "Tulis hasilnya dan dasarnya" : "Tulis apa yang muncul lagi"} /></label>
+      {close && <p className={s.help}>Tagihan dan status pembayaran tidak berubah.</p>}
+      <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>{act}</button></div>
+    </form>
+  );
+}
+
 // Bank transfer (0331, V2): vendor finance types the line of the bank statement; another person, a platform owner, compares it with the account
 // and confirms. The key makes a repeated press one transfer; it changes only after a success.
 export function TransferForm({ invoiceId, number, payable, today }: { invoiceId: string; number: string; payable: number; today: string }) {

@@ -336,6 +336,7 @@ describe("history and privileges", () => {
       "vendor_console_billing_issue(text, text, uuid)",
       "vendor_console_billing_request(text, text, uuid, text, jsonb, text)",
       // 0331 (DECIDED-q-vendor V2-V5): billing values, bank transfers, tax invoice numbers and PPh 23 slips.
+      "vendor_console_billing_review_set(text, text, uuid, boolean, integer, text)", // 0660: close a review or open it again
       "vendor_console_billing_settings(text, text)",
       "vendor_console_checklist(text, text, uuid)",
       "vendor_console_checklist_set(text, text, uuid, uuid, text, text, text, uuid)",
