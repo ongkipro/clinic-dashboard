@@ -149,11 +149,11 @@ function ActionRow({
           <Alerts error={b.error} />
           {children}
           <div className={s.rowActions}>
-            <button className={danger ? s.destructive : s.primary} type="submit" aria-disabled={b.busy}>
-              {b.busy ? busyLabel : label}
-            </button>
             <button className={s.secondaryButton} type="button" aria-disabled={b.busy} onClick={() => toggle(false)}>
               Batal
+            </button>
+            <button className={danger ? s.destructive : s.primary} type="submit" aria-disabled={b.busy}>
+              {b.busy ? busyLabel : label}
             </button>
           </div>
         </form>

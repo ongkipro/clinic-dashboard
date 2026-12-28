@@ -274,7 +274,7 @@ try {
   const cf = fo.p.getByRole("form", { name: "Terima pembayaran piutang" });
   await cf.getByLabel(/Jumlah/).fill("100000");
   await cf.getByLabel("Uang diterima").fill("150000");
-  await cf.getByRole("button", { name: "Terima Pembayaran" }).click();
+  await cf.getByRole("button", { name: "Terima Rp100.000" }).click();
   await ok(fo.p, /Pembayaran piutang diterima\. Struk KW-KMG-.*Kembalian Rp50\.000/);
   await fo.p.goto(`${BASE}/piutang/${seed.rcv}`);
   await fo.p.getByRole("region", { name: "Riwayat pembayaran" }).waitFor();
@@ -305,7 +305,7 @@ try {
   await own.p.getByRole("button", { name: "Hapus Buku Rp300.000" }).click(); // opens the confirm dialog, posts nothing
   const of = own.p.getByRole("alertdialog").getByRole("form", { name: "Hapus buku piutang" });
   await of.getByLabel(/Alasan/).fill("Hilang");
-  await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click(); // HYG-AUDIT-39 confirm step
+  await of.getByRole("button", { name: "Hapus Buku Rp300.000" }).click(); // HYG-AUDIT-39 confirm step
   await own.p.getByRole("alert").filter({ hasText: "Tulis alasan minimal 10 huruf." }).waitFor();
   const refused = true;
   // the refusal keeps the dialog open with the typed reason; closed and opened again it is still there
@@ -316,7 +316,7 @@ try {
   await of.getByLabel(/Alasan/).fill("Pasien tidak dapat dihubungi tiga bulan");
   await own.p.waitForTimeout(600); // one place pressed twice within 450 ms is one press (components/ui/layer-press.ts)
   await own.p.locator("[data-rest]").first().waitFor({ state: "detached" });
-  await of.getByRole("button", { name: "Ya, Hapus Buku Rp300.000" }).click();
+  await of.getByRole("button", { name: "Hapus Buku Rp300.000" }).click();
   await own.p.locator("main:visible").getByText("Dihapus buku", { exact: true }).filter({ visible: true }).first().waitFor();
   await own.p.goto(`${BASE}/piutang/${seed.rcv}`);
   await own.p.getByRole("heading", { name: /^Piutang Sari Wulandari/, level: 1 }).waitFor();

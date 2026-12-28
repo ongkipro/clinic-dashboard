@@ -68,7 +68,7 @@ export function ProductsAgain({ token, branches, today, last }: { token: string;
       )}
       <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Obat dan krim racikan tidak ada di daftar ini karena perlu dokter. Kulit sedang bereaksi terhadap produknya? Jangan dipakai dulu, tulis ke klinik.</p>
       <Say {...said} />
-      <Button type="submit" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : "Kirim Permintaan"}</Button>
+      <Button type="submit" variant="secondary" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : "Kirim Permintaan"}</Button>
     </form>
   );
 }

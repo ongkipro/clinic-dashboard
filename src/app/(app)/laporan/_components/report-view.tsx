@@ -127,8 +127,8 @@ function Table({ t }: { t: ReportTableData }) {
 // `id`: where the page links of a table under the main one land
 const Part = ({ t, id, className }: { t: ReportTableData; id?: string; className?: string }) => (
   <TablePart id={id} title={t.caption} className={className}>
-    <Table t={t} />
-    {t.pages && <Pager text={`Menampilkan ${t.rows.length} dari ${t.pages.total} baris`} pages={t.pages} />}
+    {t.rows.length > 0 ? <Table t={t} /> : <p className="m-0 text-sm text-muted-foreground">Tidak ada yang tercatat pada periode ini.</p>}
+    {t.pages && t.pages.total > 0 && <Pager text={`Menampilkan ${t.rows.length} dari ${t.pages.total} baris`} pages={t.pages} />}
     {t.note && <p className="m-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{t.note}</p>}
   </TablePart>
 );
@@ -151,7 +151,7 @@ export function ReportView({ props: p, state, notice }: { props: ReportProps; st
       // download: a plain link, never next/link (the CSV route writes an export audit row, so nothing may prefetch it)
       secondary={state.kind === "ok" && p.exportHref ? [{ label: "Unduh", href: p.exportHref, icon: <Download aria-hidden="true" />, download: true }] : []}
       toolbar={<ReportFilter {...p.filter} note={
-        <><span className="hidden print:inline">Periode {p.period.label}{p.generatedAt && " · "}</span>{p.generatedAt && <>Terakhir dibuat <time dateTime={p.generatedAt}>{at.format(new Date(p.generatedAt))}</time></>}</>
+        <><span className="hidden print:inline">Periode {p.period.label}{p.generatedAt && " · "}</span>{p.generatedAt && <>Terakhir dibuat <time dateTime={p.generatedAt}>{at.format(new Date(p.generatedAt))}{"\u00a0"}WIB</time></>}</>
       } />}
       state={listState(p, state)}
     >

@@ -303,7 +303,7 @@ export function HealthView({ state }: { state: ViewState }) {
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert">
-          <p className={s.boxText}>Data kesehatan belum dapat dimuat.</p>
+          <p className={s.boxText}>Data kesehatan belum bisa dimuat.</p>
           <Link prefetch={false} href="/vendor/kesehatan" className={s.plain}>Coba Lagi</Link>
         </div>
       </div>

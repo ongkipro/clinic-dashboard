@@ -92,7 +92,7 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
       <p className={hintCls}>NIK diisi lewat Lengkapi NIK atau Koreksi NIK. Nomor identitas lain dan wali tidak diubah di sini. Perubahan dicatat dengan nama Anda, waktu, dan alasannya.</p>
       <Field label="Nama lengkap">{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
       <div className="grid min-w-0 items-start gap-4 min-[700px]:grid-cols-2">
-        <Field label="Tanggal lahir">{(c) => <FormDatePicker {...c} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
+        <Field label="Tanggal lahir">{(c) => <FormDatePicker {...c} birth name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
         <Field label="Jenis kelamin">
           {(c) => (
             <FormSelect {...c} name="sex" defaultValue={val("sex")}>

@@ -100,7 +100,7 @@ export function RecordForm({ ctx, branches, fixedBranch, branch, categories, sup
         {funding === "unpaid" && (
           <div className={grid2}>
             <Field label="Pemasok" error={err.supplier}>{(c) => suppliers.length === 0
-              ? <p className={hint}>Belum ada pemasok aktif. Tambahkan di Pembelian › Pemasok.</p>
+              ? <p className={hint}>Belum ada pemasok aktif. Owner, Admin Pusat, atau Pembelian menambahkannya di Pembelian › Pemasok.</p>
               : <FormCombobox {...c} name="supplier" defaultValue={v.supplier ?? (suppliers.length === 1 ? suppliers[0].id : "")} required searchPlaceholder="Cari pemasok…">
                   <option value="">Pilih pemasok</option>
                   {suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}

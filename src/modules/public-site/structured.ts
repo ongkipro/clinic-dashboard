@@ -10,6 +10,8 @@ type Ld = Record<string, unknown>;
 const CONTEXT = "https://schema.org";
 // schema.org day names by EXTRACT(DOW) weekday (0 = Minggu)
 const DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+/** A branch that carries the clinic's name already is not given it twice. */
+const branchName = (dto: PublicSiteDto, b: PublicBranchDto) => (b.name.startsWith(dto.brand) ? b.name : `${dto.brand}, ${b.name}`);
 const clinicId = (url: Url) => `${url("/")}#klinik`;
 
 function crumbs(url: Url, trail: [string, string][]): Ld {
@@ -21,7 +23,7 @@ export function homeLd(dto: PublicSiteDto, url: Url): Ld {
     "@context": CONTEXT, "@type": "MedicalClinic", "@id": clinicId(url), name: dto.brand, url: url("/"), description: dto.oneLine ?? undefined,
     logo: dto.logo ? url(dto.logo) : undefined, image: dto.heroPhoto ? url(dto.heroPhoto) : undefined,
     // one place: its own facts; several: each branch has its entry on its own page
-    ...(dto.branches.length === 1 ? place(dto.branches[0]) : dto.sections.branches ? { subOrganization: dto.branches.map((b) => ({ "@type": "MedicalClinic", "@id": `${url(`/cabang/${b.slug}`)}#cabang`, name: `${dto.brand}, ${b.name}`, url: url(`/cabang/${b.slug}`), address: address(b) })) } : {}),
+    ...(dto.branches.length === 1 ? place(dto.branches[0]) : dto.sections.branches ? { subOrganization: dto.branches.map((b) => ({ "@type": "MedicalClinic", "@id": `${url(`/cabang/${b.slug}`)}#cabang`, name: branchName(dto, b), url: url(`/cabang/${b.slug}`), address: address(b) })) } : {}),
   };
 }
 
@@ -38,7 +40,7 @@ function place(b: PublicBranchDto): Ld {
 export function branchLd(dto: PublicSiteDto, b: PublicBranchDto, url: Url): Ld {
   const path = `/cabang/${b.slug}`;
   return { "@context": CONTEXT, "@graph": [
-    { "@type": "MedicalClinic", "@id": `${url(path)}#cabang`, name: `${dto.brand}, ${b.name}`, url: url(path), parentOrganization: { "@id": clinicId(url) }, ...place(b) },
+    { "@type": "MedicalClinic", "@id": `${url(path)}#cabang`, name: branchName(dto, b), url: url(path), parentOrganization: { "@id": clinicId(url) }, ...place(b) },
     crumbs(url, [["Beranda", "/"], ["Cabang", "/cabang"], [b.name, path]]),
   ] };
 }
@@ -53,7 +55,7 @@ export function doctorLd(dto: PublicSiteDto, d: PublicDoctorDto, url: Url): Ld {
   const path = `/dokter/${d.slug}`;
   return { "@context": CONTEXT, "@graph": [
     {
-      "@type": "Physician", name: d.name, url: url(path), ...(d.title ? { jobTitle: d.title } : {}), ...(d.focusAreas.length > 0 ? { medicalSpecialty: d.focusAreas } : {}),
+      "@type": "Physician", name: d.name, url: url(path), ...(d.title ? { jobTitle: d.title } : {}), // no medicalSpecialty: the focus is free Indonesian text, schema.org takes only its own list
       worksFor: { "@type": "MedicalClinic", "@id": clinicId(url), name: dto.brand },
     },
     crumbs(url, [["Beranda", "/"], ["Dokter", "/dokter"], [d.name, path]]),

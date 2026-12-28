@@ -258,7 +258,7 @@ describe("filters, roles and states", () => {
     expect(r(resolveView({ allowed: false, read: { ok: true, raw: raw() }, filter: parseFilter({}) }))).toContain("Anda tidak memiliki akses ke Kesehatan Sistem.");
     const err = resolveView({ allowed: true, read: { ok: false }, filter: parseFilter({}) });
     expect(err).toEqual({ kind: "error" });
-    expect(r(err)).toMatch(/role="alert".*Data kesehatan belum dapat dimuat\..*Coba Lagi/);
+    expect(r(err)).toMatch(/role="alert".*Data kesehatan belum bisa dimuat\..*Coba Lagi/);
     expect(ok(raw({ tenants: [] })).kind).toBe("empty");
     expect(r(ok(raw({ tenants: [] })))).toContain("Belum ada klinik.");
     const fe = resolveView({ allowed: true, read: { ok: true, raw: raw({ tenants: [{ id: B, name: "B", state: "live", providers: {} }] }) }, filter: parseFilter({ perlu: "1" }) });

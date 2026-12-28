@@ -361,6 +361,8 @@ describe("every matter leads somewhere", () => {
   it("an unknown kind stays visible without a link; every kind of the menu counts for a row of the menu", () => {
     expect(matterView({ kind: "baru_sekali", id: null, tenant_id: null, tenant: null, since: null, due: null, n: 1, detail: null, waits: false }, new Date())).toMatchObject({ title: "Hal lain yang menunggu", href: null });
     expect(bellLines({ baru_sekali: 2, transfer: 1 }).map((l) => [l.label, l.n, l.href])).toEqual([["Transfer bank", 1, "/vendor/tagihan"], ["Hal lain", 2, "/vendor"]]);
+    // The bell keeps the filter of a matter (A15-28); a place on Beranda itself is no address from another page.
+    expect(bellLines({ demo_new: 1, domain_step: 1, trouble: 1, notice: 1 }).map((l) => l.href).sort()).toEqual(["/vendor/domain?bagian=tindakan", "/vendor/gangguan", "/vendor/kesehatan", "/vendor/pengajuan-demo?status=baru"]);
     const pages = navFor(VENDOR_ROLES).map((p) => p.href);
     for (const d of Object.values(MATTER)) expect(pages).toContain(d.page);
   });

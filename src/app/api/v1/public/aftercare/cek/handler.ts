@@ -37,7 +37,7 @@ export async function handleCheckPost(request: NextRequest, db: pg.Pool, env: Re
   const token = text("token"), key = text("key"), rasa = text("rasa");
   const red = (f?.getAll("tanda") ?? []).filter((x): x is string => typeof x === "string");
   const files = (f?.getAll("foto") ?? []).filter((x): x is File => x instanceof File && x.size > 0);
-  if (!f || !TOKEN.test(token) || !KEY.test(key)) return say({ ok: false, error: "Permintaan tidak valid. Muat ulang halaman." }, 400);
+  if (!f || !TOKEN.test(token) || !KEY.test(key)) return say({ ok: false, error: "Halaman ini perlu dimuat ulang. Muat ulang, lalu coba lagi." }, 400);
   if (!(rasa in FEEL) || !text("keluhan") || !text("sejak") || red.some((x) => !(x in RED))) return say({ ok: false, error: "Isian belum lengkap. Periksa lagi." });
   if (files.length > 4) return say({ ok: false, error: REFUSED.check_photos });
   try {

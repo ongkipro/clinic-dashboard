@@ -157,7 +157,7 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert">
-          <p className={s.boxText}>Daftar sesi dukungan belum dapat dimuat.</p>
+          <p className={s.boxText}>Daftar sesi dukungan belum bisa dimuat.</p>
           <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
             Coba Lagi
           </Link>

@@ -6,7 +6,7 @@ import { CalendarIcon, ClockIcon } from "lucide-react";
 import { PickerSheet } from "./picker-sheet";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover";
 import { useIsPhone } from "./use-mobile";
-import { CalendarPanel, FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, formatDateId, intoCalendar, isWrong, pad2, parseIsoDate, parseUserDateInput, resolveLabelForInput, todayJakartaIso, useTypedText } from "./form-date";
+import { CalendarPanel, FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, formatDateId, intoCalendar, intoPanel, isWrong, nearest, pad2, parseIsoDate, parseUserDateInput, resolveLabelForInput, stepFocus, todayJakartaIso, useTypedText } from "./form-date";
 
 export function nowJakartaTime(withSeconds = false, timeZone = "Asia/Jakarta"): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -88,10 +88,10 @@ export function sanitizeTimeDraft(raw: string): string {
   return raw.replace(/[^0-9:.]+/g, "").slice(0, 5);
 }
 
-/** The form says this field is wrong (Field passes it when it has an error). */
 // ---------------------------------------------------------------------------
 // Shared 24-Hour GMT+7 (WIB) Hour + Full Minute Dropdown Panel
 // ---------------------------------------------------------------------------
+const WIB = "WIB · GMT+7";
 const ALL_MINUTES = Array.from({ length: 60 }, (_, i) => i);
 const QUICK_MINUTES = [0, 15, 30, 45] as const;
 
@@ -102,7 +102,7 @@ function TimeColumnsPanel({
   min,
   max,
   allowMidnightEnd = false,
-  tzLabel = "WIB · GMT+7",
+  tzLabel = WIB,
   timeZone,
   touchLarge = false,
   compactHeight = false,
@@ -170,6 +170,15 @@ function TimeColumnsPanel({
     return firstValid ?? 0;
   };
 
+  // One stop for Tab in each list: the chosen row, or the first that can be chosen. Arrow keys go up and down, and across to the other list.
+  const hourStop = hours.includes(hh) ? hh : hours[0];
+  const minuteStop = isMinuteDisabled(hh, mm) ? ALL_MINUTES.find((m) => !isMinuteDisabled(hh, m)) : mm;
+  const onListKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return stepFocus(e, 1);
+    e.preventDefault();
+    (e.key === "ArrowLeft" ? hourColRef : minColRef).current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+  };
+
   const colHeight = compactHeight ? "max-h-40" : touchLarge ? "max-h-56" : "max-h-48";
   const rowSize = touchLarge ? "min-h-11 text-base" : "min-h-8 text-sm";
 
@@ -235,7 +244,8 @@ function TimeColumnsPanel({
           <div
             ref={hourColRef}
             role="listbox"
-            aria-label="Pilih jam (format 24 jam WIB)"
+            aria-label={`Pilih jam (format 24 jam, ${tzLabel})`}
+            onKeyDown={onListKey}
             className={cn(
               colHeight,
               "relative grid gap-0.5 overflow-y-auto overscroll-contain rounded-md border border-border bg-muted/30 p-1",
@@ -250,6 +260,7 @@ function TimeColumnsPanel({
                   role="option"
                   aria-selected={active}
                   data-hour={h}
+                  tabIndex={h === hourStop ? 0 : -1}
                   onClick={() => onSelect(h, clampMinuteForHour(h, mm))}
                   className={cn(
                     rowSize,
@@ -274,6 +285,7 @@ function TimeColumnsPanel({
             ref={minColRef}
             role="listbox"
             aria-label="Pilih menit (00 sampai 59)"
+            onKeyDown={onListKey}
             className={cn(
               colHeight,
               "relative grid gap-0.5 overflow-y-auto overscroll-contain rounded-md border border-border bg-muted/30 p-1",
@@ -290,6 +302,7 @@ function TimeColumnsPanel({
                   aria-selected={active}
                   disabled={disabledM}
                   data-minute={m}
+                  tabIndex={m === minuteStop ? 0 : -1}
                   onClick={() => onSelect(hh === 24 ? 23 : hh, m)}
                   className={cn(
                     rowSize,
@@ -395,8 +408,9 @@ export function FormDateTimePicker({
   const withSeconds = step === 1;
   const isControlled = value !== undefined;
   const initialIso = parseIsoDateTime(defaultValue) ? defaultValue! : "";
-  const [internalIso, setInternalIso] = React.useState(initialIso);
-  const resolvedIso = isControlled ? value : internalIso;
+  // null follows the current defaultValue, and a form reset returns to null (the rule of FormDatePicker).
+  const [internalIso, setInternalIso] = React.useState<string | null>(null);
+  const resolvedIso = isControlled ? value : (internalIso ?? initialIso);
 
   const todayIso = React.useMemo(() => todayJakartaIso(), []);
   const parsed = parseIsoDateTime(resolvedIso);
@@ -421,13 +435,15 @@ export function FormDateTimePicker({
     required,
     disabled,
     says: { unreadable: "Tanggal dan jam tidak terbaca. Contoh: 23/12/2026 10.00.", missing: "Pilih tanggal dan waktu terlebih dahulu." },
+    onBack: () => { if (!isControlled) setInternalIso(null); },
   });
   const isInvalid = typed.invalid || isWrong(ariaInvalid);
   const { inputRef } = typed;
 
+  const startDate = parsed?.date ?? nearest(todayIso, min?.slice(0, 10), max?.slice(0, 10));
   const openPicker = (nextOpen: boolean) => {
     if (nextOpen) {
-      const p = parseIsoDate(parsed?.date) ?? parseIsoDate(todayIso);
+      const p = parseIsoDate(startDate);
       if (p) {
         setViewY(p.y);
         setViewM(p.m);
@@ -523,6 +539,13 @@ export function FormDateTimePicker({
         onChange={(e) => typed.onType(e.target.value)}
         onBlur={typed.onBlur}
         onClick={() => !disabled && openPicker(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (open) intoCalendar(startDate);
+            else openPicker(true);
+          } else if (e.key === "Escape" && open) setOpen(false);
+        }}
         className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none disabled:text-muted-foreground focus-visible:border-transparent focus-visible:shadow-none"
       />
       <button
@@ -532,7 +555,7 @@ export function FormDateTimePicker({
           e.preventDefault();
           e.stopPropagation();
           openPicker(!open);
-          if (e.detail === 0 && !open) intoCalendar(parsed?.date ?? todayIso);
+          if (e.detail === 0 && !open) intoCalendar(startDate);
         }}
         className={cn(FRAME_BUTTON, "self-stretch min-w-[var(--target)]")}
       >
@@ -621,7 +644,7 @@ export function FormTimePicker({
   max,
   allowMidnightEnd = false,
   compact = false,
-  tzLabel = "WIB · GMT+7",
+  tzLabel = WIB,
   timeZone,
   required = false,
   disabled = false,
@@ -661,13 +684,15 @@ export function FormTimePicker({
     parse: (raw) => parseUserTimeInput(raw, parseOpts),
     commit,
     filled: Boolean(resolvedVal),
+    required,
     disabled,
-    says: { unreadable: "Jam tidak terbaca. Contoh: 10.00." },
+    says: { unreadable: "Jam tidak terbaca. Contoh: 10.00.", missing: "Pilih jam terlebih dahulu." },
     onBack: () => { if (!isControlled) setInternalVal(null); },
   });
   const isInvalid = typed.invalid || isWrong(ariaInvalid);
   const { inputRef } = typed;
 
+  const intoHours = () => intoPanel('[data-hour][tabindex="0"]');
   const timePanel = (
     <TimeColumnsPanel
       hh={cur.hh}
@@ -682,10 +707,10 @@ export function FormTimePicker({
       onSelect={(h, m) => {
         typed.pick(`${pad2(h)}:${pad2(m)}`);
       }}
-      onNow={() => {
+      onNow={tzLabel === WIB || timeZone ? () => { // "Waktu cabang" without a zone: what time it is there is not known here
         typed.pick(nowJakartaTime(false, timeZone));
         setOpen(false);
-      }}
+      } : undefined}
       onClear={
         !required && Boolean(resolvedVal)
           ? () => {
@@ -725,9 +750,10 @@ export function FormTimePicker({
         onChange={(e) => typed.onType(sanitizeTimeDraft(e.target.value))}
         onBlur={typed.onBlur}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && !open) {
+          if (e.key === "ArrowDown") {
             e.preventDefault();
-            setOpen(true);
+            if (open) intoHours();
+            else setOpen(true);
           } else if (e.key === "Escape" && open) {
             setOpen(false);
           }
@@ -751,6 +777,7 @@ export function FormTimePicker({
           e.stopPropagation();
           if (isMobile && !sheetTitle) setAutoTitle(resolveLabelForInput(inputRef.current));
           setOpen(!open);
+          if (e.detail === 0 && !open) intoHours();
         }}
         className={cn(
           FRAME_BUTTON,

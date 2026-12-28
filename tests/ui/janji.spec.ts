@@ -283,8 +283,7 @@ try {
   await m.locator("main:visible #catat-cuti > summary").click(); // the leave form waits closed under "Catat cuti atau izin"
   const lf = form(m, "Catat ketidakhadiran");
   await pickOption(lf.getByLabel("Staf", { exact: true }), { label: "dr. Bima Pratama" });
-  await lf.getByLabel("Dari tanggal", { exact: true }).fill(seed.days[5]);
-  await lf.getByLabel("Sampai tanggal", { exact: true }).fill(seed.days[7]);
+  await lf.getByLabel("Tanggal", { exact: true }).fill(`${seed.days[5]} sampai ${seed.days[7]}`);
   await lf.getByLabel("Alasan", { exact: true }).fill("Cuti tahunan");
   await lf.getByRole("button", { name: "Catat" }).click();
   await m.getByText(/Staf ini masih punya janji pasien pada hari itu/).waitFor();
@@ -294,8 +293,7 @@ try {
   await m.getByRole("heading", { name: "Janji Terdampak" }).waitFor(); await loaded(m);
   const q = form(m, "Cari janji terdampak");
   await pickOption(q.getByLabel("Periksa janji petugas, ruang, atau alat", { exact: true }), { label: "dr. Bima Pratama" });
-  await q.getByLabel("Dari tanggal", { exact: true }).fill(seed.days[5]);
-  await q.getByLabel("Sampai tanggal", { exact: true }).fill(seed.days[7]);
+  await q.getByLabel("Periode", { exact: true }).fill(`${seed.days[5]} sampai ${seed.days[7]}`);
   await q.getByRole("button", { name: "Lihat Janji" }).click();
   await m.waitForURL(/sebab=tenaga/);
   const rows = m.getByRole("list", { name: "Janji yang masih berjalan" }); // no absence is recorded yet, so nothing is hit; the three stand in the plan

@@ -136,7 +136,7 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
                 {a.state !== "jadi_tenant" && (
                   <FollowForm id={a.id} on={a.follow_up_on} assigned={a.assigned_id ? { id: a.assigned_id, name: a.assigned_to ?? "Tidak dikenal" } : null} staff={staff} today={wib(now)} latest={wib(new Date(now.getTime() + 365 * 86_400_000))} />
                 )}
-                {!a.tenant_id && <StateForm id={a.id} state={a.state} />}
+                {!a.tenant_id && <StateForm id={a.id} state={a.state} quiet={a.state !== "baru" && a.state !== "ditolak"} />}
                 {a.state !== "jadi_tenant" && late && (a.told_at ? (
                   <section className={s.section}>
                     <p className={s.boxText}>{a.told_channel === "unreachable" ? `Dicatat tidak bisa dihubungi pada ${whenWib(a.told_at)}.` : `Sudah dikabari lewat ${TOLD_CHANNEL[a.told_channel ?? ""] ?? "pesan"} pada ${whenWib(a.told_at)}.`} Datanya dihapus sendiri, paling cepat 3 x 24 jam setelah dikabari. Kalau orangnya ingin tetap disimpan, ubah statusnya: masa simpannya dihitung lagi.</p>

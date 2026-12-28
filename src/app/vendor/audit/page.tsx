@@ -10,7 +10,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AT, UntilTier } from "../../../components/templates/data-table";
-import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { StatusBadge } from "../../../components/ui/status-badge";
@@ -102,7 +102,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className={s.page}>
         {head(false)}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Catatan aktivitas belum dapat dimuat.</p>
+          <p className={s.boxText}>Catatan aktivitas belum bisa dimuat.</p>
           <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
             Coba Lagi
           </Link>
@@ -172,14 +172,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           {tenantId && <input type="hidden" name="tenant" value={tenantId} />}
           {everything && <input type="hidden" name="lihat" value="semua" />}
           {outcome && <input type="hidden" name="hasil" value={one(q.hasil)} />}
-          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,34%)),1fr))] items-end gap-3 @min-[43.75rem]/console:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
-            <div className={s.field}>
-              <label className={s.label} htmlFor="audit-dari">Dari tanggal (WIB)</label>
-              <FormDatePicker id="audit-dari" name="dari" defaultValue={from ?? ""} aria-describedby="audit-bantu" />
-            </div>
-            <div className={s.field}>
-              <label className={s.label} htmlFor="audit-sampai">Sampai tanggal (WIB)</label>
-              <FormDatePicker id="audit-sampai" name="sampai" defaultValue={to ?? ""} aria-describedby="audit-bantu" />
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,34%)),1fr))] items-end gap-3 @min-[43.75rem]/console:grid-cols-[minmax(0,1.6fr)_repeat(2,minmax(0,1fr))_auto]">
+            <div className={`${s.field} col-span-full @min-[43.75rem]/console:col-span-1`}>
+              <label className={s.label} htmlFor="audit-periode">Periode (WIB)</label>
+              {/* openEnd: from a day until now, as an empty "sampai" always meant here */}
+              <FormDateRangePicker typed presets openEnd id="audit-periode" defaultFrom={from ?? ""} defaultTo={to ?? ""} aria-describedby="audit-bantu" />
             </div>
             <div className={s.field}>
               <label className={s.label} htmlFor="audit-peran">Peran</label>

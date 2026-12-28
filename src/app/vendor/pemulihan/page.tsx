@@ -10,7 +10,7 @@ import { PintuKhususScene } from "../_lib/scene";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import { ContactLine, WAY } from "./parts";
-import { ReviewButton, RowActions } from "./row-actions";
+import { RecoveryCard, ReviewButton } from "./row-actions";
 import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Pemulihan Akses" };
@@ -25,14 +25,7 @@ const PAIRS = `${s.pairs} @min-[43.75rem]/console:[&>div]:justify-start! @min-[4
 
 function Open({ r, owner, approvers }: { r: RecoveryRow; owner: boolean; approvers: number }) {
   return (
-    <li className={s.card} data-recovery={r.id} data-state={r.state}>
-      <div className={s.rowHead}>
-        <div>
-          <p className={s.cardTitle}>{who(r)}</p>
-          <p className={s.help}>{where(r)}</p>
-        </div>
-        <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>
-      </div>
+    <RecoveryCard id={r.id} state={r.state} person={who(r)} where={where(r)} vendor={!r.tenant_id} mine={r.mine} self={r.self} owner={owner} approvers={approvers}>
       <dl className={PAIRS}>
         {r.wanted_by && <div><dt>Diminta Owner klinik</dt><dd>{r.wanted_by}, {whenWib(r.created_at)}. {r.wanted_note}</dd></div>}
         {r.asked_by && <div><dt>Diperiksa oleh</dt><dd>{r.asked_by}, {whenWib(r.asked_at!)}</dd></div>}
@@ -40,15 +33,13 @@ function Open({ r, owner, approvers }: { r: RecoveryRow; owner: boolean; approve
         {r.note && <div><dt>Catatan</dt><dd>{r.note}</dd></div>}
         {r.contact && <div><dt>Kontak tercatat</dt><dd><ContactLine c={r.contact} /></dd></div>}
         {r.approved_by && <div><dt>Disetujui oleh</dt><dd>{r.approved_by}, {whenWib(r.approved_at!)}</dd></div>}
-        <div><dt>{r.state === "open" ? "Tautan berlaku sampai" : "Ditunggu sampai"}</dt><dd>{whenWib(r.expires_at)}</dd></div>
+        {/* The time to wait for an approval says nothing about the link that was just made. */}
+        <div className={r.state === "checked" ? "group-data-[state=open]/rec:hidden!" : undefined}><dt>{r.state === "open" ? "Tautan berlaku sampai" : "Ditunggu sampai"}</dt><dd>{whenWib(r.expires_at)}</dd></div>
       </dl>
       {r.contact?.recent && r.state !== "open" && (
         <p className={s.warnNotice}>Kontak klinik ini diubah {whenWib(r.contact.changed_at)}. Cocokkan nomor atau emailnya dengan kontrak yang ditandatangani, bukan dengan konsol.</p>
       )}
-      {r.self ? <p className={s.help}>Ini akun Anda sendiri. Orang lain yang mengurusnya.</p> : (
-        <RowActions id={r.id} state={r.state} person={who(r)} vendor={!r.tenant_id} mine={r.mine} owner={owner} approvers={approvers} />
-      )}
-    </li>
+    </RecoveryCard>
   );
 }
 

@@ -131,8 +131,8 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
               <FormSection id="persetujuan" title="Persetujuan" stacked>
                 <div className="grid min-w-0 gap-1">
                   <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{waitingOwner ? "Menunggu persetujuan Owner." : "Menunggu persetujuan manajer atau Owner."}</p>
-                  {waitingOwner && <p className={`${muted} tabular-nums`}>{`Selisih di atas ${rp(last.threshold)} diteruskan ke Owner.`}</p>}
-                  {r.role === "manager" && !d.manager_decides && <p className={muted}>Di atas batas Anda, diteruskan ke Owner.</p>}
+                  {r.role === "manager" && !d.manager_decides ? <p className={muted}>Di atas batas Anda, diteruskan ke Owner.</p>
+                    : waitingOwner && <p className={`${muted} tabular-nums`}>{`Selisih di atas ${rp(last.threshold)} diteruskan ke Owner.`}</p>}
                 </div>
                 {(r.role === "owner" || (r.role === "manager" && d.manager_decides)) && last?.approval && (
                   <Link href={`/persetujuan/${last.approval.id}`} className={`${buttonVariants({ variant: "default" })} w-full no-underline print:hidden`}>Buka di Persetujuan</Link>

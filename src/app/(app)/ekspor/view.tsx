@@ -74,7 +74,7 @@ export function EksporView({ model, ctx = null, role }: { model: EksporModel; ct
       subtitle={model.kind === "blocked" ? undefined : "Salin seluruh data klinik, semua cabang, ke satu berkas ZIP."}
       state={
         model.kind === "blocked" ? { kind: "permission", object: "ekspor data klinik", page: ROUTE, role }
-        : model.kind === "error" ? { kind: "error", message: "Daftar ekspor belum dapat ditampilkan. Tidak ada yang berubah.", retryHref: ROUTE }
+        : model.kind === "error" ? { kind: "error", message: "Daftar ekspor belum bisa dimuat. Tidak ada yang berubah.", retryHref: ROUTE }
         : { kind: "rows" }
       }
     >

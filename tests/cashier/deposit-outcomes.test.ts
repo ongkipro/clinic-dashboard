@@ -2,6 +2,8 @@
 // not billed, or costs less than the DP; the doctor or the clinic stops the visit; the clinic cancels or moves the date; she was here on another visit;
 // the forfeit was wrong; the DP comes from the old system. Every command: wrong role, other branch, other clinic, double click. Synthetic data (MIG-2).
 import { forfeitTerms } from "./dp-forfeit";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openAppPool } from "../../src/db/rls/pool";
 import { APP_GROUP_ROLE } from "../../src/db/rls/context";
@@ -35,7 +37,8 @@ import { resolveContext } from "../../src/modules/org/identity";
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
+vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 const { cancelAction } = await import("../../src/app/(app)/jadwal/actions");
 
@@ -642,14 +645,14 @@ describe("a wrong forfeit is corrected by a new entry (rulebook 8)", () => {
 });
 
 describe("a DP from the old system (rulebook 14)", () => {
-  async function imported(name = "Siti Aminah") {
+  async function imported(name = "Siti Aminah", amount = 300_000) {
     const pid = await w.patient(w.A, w.A.b1, name);
     await w.h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', '+6281234567890')`, [w.A.tenantId, pid]);
     const d = await guardOff("booking_deposits", async () => {
       await w.h.admin.query("set session_replication_role = replica");
       try {
         return (await q(`insert into booking_deposits (tenant_id, branch_id, patient_id, is_opening, opening_batch_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as)
-          values ($1, $2, $3, true, gen_random_uuid(), 'cash', 300000, 'exempt_medical', false, 300000, 0, 24, $4, $5, 'owner') returning id`, [w.A.tenantId, w.A.b1, pid, key(), w.OWN.staffId]))[0].id as string;
+          values ($1, $2, $3, true, gen_random_uuid(), 'cash', $6, 'exempt_medical', false, $6, 0, 24, $4, $5, 'owner') returning id`, [w.A.tenantId, w.A.b1, pid, key(), w.OWN.staffId, amount]))[0].id as string;
       } finally { await w.h.admin.query("set session_replication_role = origin"); }
     });
     return { pid, d };
@@ -663,16 +666,39 @@ describe("a DP from the old system (rulebook 14)", () => {
     expect([await w.balance(a.pid), (await dep(a.d)).code]).toEqual([300_000, "opening_to_balance"]);
   });
   it("front office links it only when name, phone and amount match the old list; a no-show then puts it in the balance", async () => {
-    const a = await imported();
+    const a = await imported("Siti Aminah", 317_000); // an amount no other row of this clinic has
     const { apt } = await booking(a.pid, 0, { dep: false });
     const link = (p: P, c?: Parameters<typeof attachOpeningDeposit>[4]) => w.as(p, (db) => attachOpeningDeposit(db, key(), a.d, apt, c));
     expect(await why(link(w.FO))).toBe("ERR_INVALID_INPUT:match_details");
-    for (const c of [{ name: "Siti Aminah", phone: "081234567891", amount: 300_000 }, { name: "Siti Amina", phone: "081234567890", amount: 300_000 }, { name: "Siti Aminah", phone: "081234567890", amount: 250_000 }])
+    for (const c of [{ name: "Siti Aminah", phone: "081234567891", amount: 317_000 }, { name: "Siti Amina", phone: "081234567890", amount: 317_000 }, { name: "Siti Aminah", phone: "081234567890", amount: 250_000 }])
       expect(await why(link(w.FO, c))).toBe("ERR_FORBIDDEN:match_manager");
-    await link(w.FO, { name: " siti  aminah ", phone: "0812-3456-7890", amount: 300_000 });
+    // what the desk has to type never reaches its browser before the match: not in the data, not on the page, not in DP Perlu Diputuskan
+    const seen = async (by: P) => {
+      const context = await resolveContext(w.app, by.acc, { tenantId: by.tenantId, actingRole: by.role, activeBranchId: by.branch });
+      io.pool = w.app; io.rc = { kind: "ok", active: { context, branches: [] } };
+      const { loadPatient } = await import("../../src/app/(app)/kasir/paket-saldo/data");
+      const { default: Page } = await import("../../src/app/(app)/kasir/paket-saldo/[patientId]/page");
+      const { loadDesk } = await import("../../src/app/(app)/kasir/dp/data");
+      const page = (Page({ params: Promise.resolve({ patientId: a.pid }), searchParams: Promise.resolve({}) }) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>).props.children.props.children;
+      const d = await loadDesk();
+      const { default: Desk } = await import("../../src/app/(app)/kasir/dp/page");
+      const body = (Desk() as ReactElement<{ children: ReactElement<{ children: ReactElement<{ children: ReactElement }> }> }>).props.children.props.children.props.children;
+      return { data: JSON.stringify(await loadPatient(a.pid)), html: renderToStaticMarkup(await (page.type as (p: unknown) => Promise<ReactElement>)(page.props)), whole: JSON.stringify(d), dp: renderToStaticMarkup(await (body.type as () => Promise<ReactElement>)()), paid: d.kind === "ok" && Array.isArray(d.paid), desk: d.kind === "ok" ? d.desk.deposits.find((x) => x.id === a.d) : null };
+    };
+    const shown = /317[.]?000/;
+    const blind = await seen(w.FO), lead = await seen(w.MGR);
+    expect([shown.test(blind.data), shown.test(blind.html), blind.desk?.amount]).toEqual([false, false, null]);
+    expect([blind.paid, shown.test(blind.whole), shown.test(blind.dp)]).toEqual([true, false, false]); // all that DP Perlu Diputuskan loads, the online payments too
+    expect([blind.dp.includes("Siti Aminah"), shown.test(lead.whole), shown.test(lead.dp)]).toEqual([true, true, true]);
+    expect(blind.html).toContain("Jumlah DP di daftar DP lama");
+    expect(blind.html).not.toContain("Belum ada DP booking");
+    expect([shown.test(lead.data), shown.test(lead.html), Number(lead.desk?.amount)]).toEqual([true, true, 317_000]);
+    await link(w.FO, { name: " siti  aminah ", phone: "0812-3456-7890", amount: 317_000 });
+    const after = await seen(w.FO);
+    expect([shown.test(after.data), shown.test(after.html)]).toEqual([true, true]);
     await guardOff("appointments", () => w.h.admin.query(`update appointments set starts_at = now() - interval '1 day', ends_at = now() - interval '1 day' + interval '1 minute' where id = $1`, [apt]));
     await w.as(w.FO, (db) => markNoShow(db, key(), apt));
-    expect([await dep(a.d), await w.balance(a.pid)]).toMatchObject([{ state: "moved_to_balance", code: "no_show_opening" }, 300_000]);
+    expect([await dep(a.d), await w.balance(a.pid)]).toMatchObject([{ state: "moved_to_balance", code: "no_show_opening" }, 317_000]);
   });
 });
 

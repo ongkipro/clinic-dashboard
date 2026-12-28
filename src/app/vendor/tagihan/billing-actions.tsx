@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormMonthPicker } from "../../../components/ui/form-month";
 import { FormInput } from "../../../components/ui/form-input";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { wholeOf } from "../../../lib/form";
@@ -49,8 +50,8 @@ export function FeeChangeForm({ tenantId, minMonth }: { tenantId: string; minMon
       <div className={s.row2}>
         <label className={s.field}><span className={s.label}>Biaya baru (Rp, tanpa PPN)</span>
           <FormInput unstyled lock="digits" className={s.input} name="amount" required maxLength={12} pattern="0*[1-9][0-9]*" title="Isi nominal rupiah bulat, lebih dari 0." placeholder="Contoh: 1500000" /></label>
-        <label className={s.field}><span className={s.label}>Berlaku mulai bulan</span>
-          <input className={s.input} name="month" type="month" min={minMonth} required /></label>
+        <div className={s.field}><label className={s.label} htmlFor="biaya-bulan">Berlaku mulai bulan</label>
+          <FormMonthPicker id="biaya-bulan" name="month" min={minMonth} required /></div>
       </div>
       <label className={s.field}><span className={s.label}>Alasan</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis alasan perubahan biaya" /></label>
@@ -134,12 +135,10 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
       void run(go, "billing-note", { attemptId, evidenceRef: String(f.get("ref")), reason: String(f.get("reason")) }, setErr, busy, "Referensi dukungan dicatat.");
     }}>
       {err && <p className={s.alert} role="alert">{err}</p>}
-      <div className={s.row2}>
-        <label className={s.field}><span className={s.label}>Nomor tiket dukungan AutoLaris</span>
-          <input className={s.input} name="ref" required minLength={3} maxLength={120} placeholder="Contoh: TKT-2026-001" /></label>
-        <label className={s.field}><span className={s.label}>Ringkasan jawaban</span>
-          <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis ringkasan jawaban dukungan" /></label>
-      </div>
+      <label className={s.field}><span className={s.label}>Nomor tiket dukungan AutoLaris</span>
+        <input className={s.input} name="ref" required minLength={3} maxLength={120} placeholder="Contoh: TKT-2026-001" /></label>
+      <label className={s.field}><span className={s.label}>Ringkasan jawaban</span>
+        <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis ringkasan jawaban dukungan" /></label>
       <p className={s.help}>Catatan hanya bukti. Status pembayaran tidak berubah dan pembayaran baru tetap menunggu keputusan pemilik.</p>
       <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Catat Referensi</button></div>
     </form>

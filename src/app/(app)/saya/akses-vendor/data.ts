@@ -3,6 +3,7 @@
 // the onboarding grant is the Owner's (onboarding_grant_status refuses Admin Pusat).
 import "server-only";
 import { withTenantContext } from "../../../../db/rls/context";
+import { listBranches } from "../../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { grantStatus, type GrantStatus } from "../../../../modules/vendor/onboarding/onboarding";
@@ -12,6 +13,20 @@ import { type OwnerSession, sessionLog, type SessionLog, sessionsForOwner } from
 export const READERS = ["owner", "admin_pusat", "auditor"] as const;
 export const LOG_PAGE = 50;
 
+// The log as the page shows it: a branch by its name (the list the reader has anyway), everything else by its kind. The id of a record says nothing to
+// a person and stays here.
+type Shown<E> = E extends { kind: "read" } ? Omit<E, "id"> & { name?: string } : E;
+export type ShownLog = Omit<SessionLog, "events"> & { events: Shown<SessionLog["events"][number]>[] };
+const isBranch = (kind: string) => /^(public\.)?branches$/.test(kind);
+export function shownLog(log: SessionLog, branches: { id: string; name: string }[]): ShownLog {
+  return { ...log, events: log.events.map((e) => {
+    if (e.kind !== "read") return e;
+    const { id, ...rest } = e;
+    const name = isBranch(e.object_kind) ? branches.find((b) => b.id === id)?.name : undefined;
+    return name ? { ...rest, name } : rest;
+  }) };
+}
+
 export type AksesVendorPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
@@ -19,7 +34,7 @@ export type AksesVendorPage =
       kind: "ok";
       isOwner: boolean;
       sessions: OwnerSession[];
-      log: { sessionId: string; offset: number; data: SessionLog } | null; // the opened session's log page
+      log: { sessionId: string; offset: number; data: ShownLog } | null; // the opened session's log page
       dual: DualIdentity[];
       grant: GrantStatus | null; // Owner only
       ctx: RenderedContext;
@@ -64,10 +79,12 @@ export async function loadAksesVendor(q: { sesi?: string; dari?: string; result?
   const offset = Math.max(0, Math.min(1_000_000, Number.parseInt(q.dari ?? "0", 10) || 0));
   return withTenantContext(await appPool(), rc.active.context, async (db) => {
     const sessions = await sessionsForOwner(db);
-    let log: { sessionId: string; offset: number; data: SessionLog } | null = null;
+    let log: { sessionId: string; offset: number; data: ShownLog } | null = null;
     // Only a session of this tenant's list opens (another id reads as not found and is ignored).
     if (q.sesi && UUID.test(q.sesi) && sessions.some((s) => s.id === q.sesi)) {
-      log = { sessionId: q.sesi, offset, data: await sessionLog(db, q.sesi, { offset, limit: LOG_PAGE }) };
+      const data = await sessionLog(db, q.sesi, { offset, limit: LOG_PAGE });
+      const named = data.events.some((e) => e.kind === "read" && e.id && isBranch(e.object_kind));
+      log = { sessionId: q.sesi, offset, data: shownLog(data, named ? await listBranches(db) : []) };
     }
     const dual = await vendorDualIdentities(db);
     // Owner only (the function refuses other roles; it is never called for them).

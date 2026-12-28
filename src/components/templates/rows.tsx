@@ -73,7 +73,7 @@ export function WorkRow({ id, here = false, work, ownStep = false, name, href, p
   const box = { "data-work": children ? "track" : "line", className: cn("grid min-w-0 px-[16px]", mid ? STRETCH : "gap-2 py-3", id && "scroll-mt-24", here && "bg-tint-select", PICKED) };
   const body = (
     <>
-      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", mid && "@[46rem]/row:grid @[46rem]/row:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_12rem]", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_14em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", mid && "@[46rem]/row:grid @[46rem]/row:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_12rem]", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_21em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
         <div className={cn("flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1", mid && "basis-full")}>
           {lead && <span className="tabular shrink-0 text-sm font-medium text-foreground">{lead}</span>}
           {/* 9rem: with large text the time goes above the name, so a word or badge never breaks in two */}

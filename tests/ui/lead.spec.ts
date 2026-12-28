@@ -42,7 +42,7 @@ function totp(secret: string): string {
   return String((((m[o] & 0x7f) << 24) | (m[o + 1] << 16) | (m[o + 2] << 8) | m[o + 3]) % 1e6).padStart(6, "0");
 }
 type Locator = {
-  first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
+  first(): Locator; focus(): Promise<void>; press(k: string): Promise<void>; evaluate<T>(f: (e: HTMLElement) => T): Promise<T>; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>; getAttribute(n: string): Promise<string | null>;
   selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator; inputValue(): Promise<string>;
 };
@@ -163,20 +163,19 @@ try {
   const r2 = await main(bc.p);
   flow.push(["Cocokkan Pasien matches the lead; booking now waits for an appointment", /Rina Pasien Sintetis/.test(r2) && /Belum ada janji temu untuk pasien ini/.test(r2)
     && (await bc.p.getByRole("region", { name: "Cocokkan Pasien" }).count()) === 0]);
-  await stageForm(bc.p).getByRole("button", { name: "Tandai Booking" }).click();
-  await bc.p.getByRole("alert").filter({ hasText: "Belum ada janji temu" }).first().waitFor();
-  flow.push(["Tandai Booking without an appointment is refused", (await bc.p.getByRole("alert").filter({ hasText: "Belum ada janji temu" }).count()) >= 1]);
+  const notYet = async (name: string) => { const b = stageForm(bc.p).getByRole("button", { name }); await b.focus(); await b.press("Enter"); return b.evaluate((e) => ({ off: e.getAttribute("aria-disabled"), focused: document.activeElement === e, why: document.getElementById(e.getAttribute("aria-describedby") ?? "")?.textContent ?? "" })); };
+  const book = await notYet("Tandai Booking");
+  flow.push(["Tandai Booking without an appointment stays in reach, says why and sends nothing", book.off === "true" && book.focused && /Belum ada janji temu/.test(book.why) && (await stageForm(bc.p).getByRole("alert").count()) === 0]);
   await bc.p.goto(`${BASE}/lead/${L.citra}`);
   await stageForm(bc.p).waitFor();
   const c0 = await main(bc.p);
   flow.push(["Scenario PR-29: arrived with an unpaid invoice shows Pasien ini belum membayar", /Datang/.test(c0) && /Pasien ini belum membayar, jadi lead belum bisa ditandai bayar/.test(c0)
     && /Citra Pasien Sintetis/.test(c0) && /No\. RM\s*RM-/.test(c0)]);
   await layouts(bc.p, `/lead/${L.citra}`, "detail-unpaid");
-  await stageForm(bc.p).getByRole("button", { name: "Tandai Bayar" }).click();
-  await bc.p.getByRole("alert").filter({ hasText: "Pasien ini belum membayar" }).first().waitFor();
+  const pay = await notYet("Tandai Bayar");
   await bc.p.reload();
   await stageForm(bc.p).waitFor();
-  flow.push(["Scenario PR-29: Tandai Bayar refused; the lead stays Datang", /Datang/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);
+  flow.push(["Scenario PR-29: Tandai Bayar waits for the payment and says so; the lead stays Datang", pay.off === "true" && /Pasien ini belum membayar/.test(pay.why) && /Datang/.test(await main(bc.p)) && (await stageForm(bc.p).count()) === 1]);
   await bc.p.goto(`${BASE}/lead/${L.dewi}`);
   await stageForm(bc.p).getByRole("button", { name: "Tandai Bayar" }).click();
   await bc.p.getByText("Lead ditandai bayar.").first().waitFor();

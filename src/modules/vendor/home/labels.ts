@@ -102,9 +102,12 @@ export function matterView(m: Matter, now: Date, owner = false): MatterView {
 
 /** What the bell lists: one line per kind, only what this person can act on. */
 export function bellLines(todo: Record<string, number>): { kind: string; label: string; n: number; page: string; href: string }[] {
-  const lines = Object.keys(MATTER).filter((k) => (todo[k] ?? 0) > 0).map((k) => ({
-    kind: k, label: MATTER[k].short, n: todo[k], page: MATTER[k].page, href: k === "demo_new" ? "/vendor/pengajuan-demo?status=baru" : MATTER[k].page,
-  }));
+  const lines = Object.keys(MATTER).filter((k) => (todo[k] ?? 0) > 0).map((k) => {
+    const d = MATTER[k];
+    // The address of the kind with its filter, for no single clinic; a place on Beranda itself ("#gangguan") is the page of its menu row here.
+    const to = d.href?.({ kind: k, id: null, tenant_id: null, tenant: null, since: null, due: null, n: todo[k], detail: null, waits: false });
+    return { kind: k, label: d.short, n: todo[k], page: d.page, href: to?.startsWith("/") ? to : d.page };
+  });
   const other = Object.entries(todo).reduce((sum, [k, n]) => sum + (Object.hasOwn(MATTER, k) ? 0 : n), 0); // unknown kinds, as on Beranda
   return other > 0 ? [...lines, { kind: "other", label: "Hal lain", n: other, page: "/vendor", href: "/vendor" }] : lines;
 }

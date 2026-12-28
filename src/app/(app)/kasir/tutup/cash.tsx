@@ -55,7 +55,7 @@ export function HandOverForm({ ctx, shift, counted, second, receivers }: { ctx: 
         {left === null ? "Hitung dulu semua uang di laci." : left < 0 ? `Melebihi uang yang dihitung sebesar ${rp(-left)}` : `Tetap di laci untuk shift berikutnya ${rp(left)}`}
       </p>
       <FormNotice answer={s} />
-      <SubmitButton pendingLabel="Memproses…" className="w-full">Simpan Pembagian Uang</SubmitButton>
+      <SubmitButton pendingLabel="Memproses…" aria-disabled={left === null || left < 0} className="w-full">Simpan Pembagian Uang</SubmitButton>
     </form>
   );
 }

@@ -119,7 +119,7 @@ export default async function SiteDesignPage() {
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Desain situs belum dapat dimuat.</p>
+          <p className={s.boxText}>Desain situs belum bisa dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>Coba Lagi</Link>
         </div>
       </div>,

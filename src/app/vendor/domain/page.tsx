@@ -19,7 +19,7 @@ import { nextStep, SLOTS } from "./words";
 const HREF = "/vendor/domain";
 export const metadata: Metadata = { title: "Situs Klinik" };
 const TABS = [
-  { key: "tindakan", label: "Perlu tindakan", has: (d: ConsoleDomain) => d.step !== null },
+  { key: "tindakan", label: "Perlu ditangani", has: (d: ConsoleDomain) => d.step !== null },
   { key: "berjalan", label: "Sedang dipasang", has: (d: ConsoleDomain) => d.step === null && (d.state === "waiting" || d.state === "checking") },
   { key: "aktif", label: "Aktif", has: (d: ConsoleDomain) => d.state === "active" },
   { key: "lainnya", label: "Berhenti", has: (d: ConsoleDomain) => d.step === null && (d.state === "failed" || d.state === "removed") },

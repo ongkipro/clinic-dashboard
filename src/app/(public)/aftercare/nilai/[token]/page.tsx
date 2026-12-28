@@ -16,7 +16,7 @@ import { ScoreForm } from "./form";
 
 export const metadata: Metadata = { title: "Nilai Kunjungan", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-const shell = "min-h-dvh bg-[var(--bg-grouped)] px-4 pb-10 pt-[max(env(safe-area-inset-top),32px)] text-[var(--label)] min-[700px]:px-5";
+const shell = "min-h-dvh bg-[var(--bg-grouped)] px-[min(1rem,4.5vw)] pb-10 pt-[max(env(safe-area-inset-top),32px)] text-[var(--label)] min-[700px]:px-5";
 const panel = "mx-auto grid w-full max-w-[640px] grid-cols-[minmax(0,1fr)] gap-6 [overflow-wrap:anywhere]";
 
 async function Content({ params }: { params: Promise<{ token: string }> }) {
@@ -36,7 +36,7 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
           <ClinicLine name={p.clinic_name} branch={p.branch_name} logo={logo} />
           <h1 className="m-0 text-[min(2rem,11vw)] font-bold leading-tight">{p.state === "answered" ? "Terima Kasih" : "Bagaimana Kunjungan Anda?"}</h1>
         </header>
-        <section aria-label="Nilai kunjungan" className="grid min-w-0 content-start gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+        <section aria-label="Nilai kunjungan" className="grid min-w-0 content-start gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-[min(1rem,4.5vw)]">
           {p.state === "answered" ? <p role="status" className="m-0">Nilai untuk kunjungan ini sudah kami terima.</p> : <ScoreForm token={token} />}
         </section>
         {wa && <a href={`https://wa.me/${wa}`} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-[var(--target)] items-center gap-2 justify-self-start text-tint-ink underline-offset-4 hover:underline"><MessageCircle aria-hidden className="size-4" />Ada yang ingin disampaikan? Hubungi klinik</a>}

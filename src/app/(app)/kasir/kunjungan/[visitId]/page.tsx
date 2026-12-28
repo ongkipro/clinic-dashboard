@@ -55,7 +55,10 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const patient = v.patient?.id ?? null;
   // A package can pay this now: that comes first, and the bill without it stands folded under it.
   const usable = d.uses.some((u) => u.kind === "sell" || (u.kind === "reserve" && u.need === 0));
-  const bill = <IssueForm tz={tz} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} touchUps={d.touchUps} label="Buat tagihan kunjungan" initial={first} products />;
+  // the treatments that Tindakan yang dipilih below can take back
+  const undo = d.made && !d.made.fixed ? d.made.items.filter((i) => i.kind === "service" && i.state === "chosen").map((i) => i.name) : [];
+  const bill = <IssueForm tz={tz} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} visit={v.visit_id} patient={patient} touchUps={d.touchUps} label="Buat tagihan kunjungan" initial={first} products
+    undo={undo} packaged={Object.fromEntries(d.uses.flatMap((u) => (u.kind === "times" ? [[u.service, u.package]] : [])))} />;
   // nothing left to bill here: the bill stands beside the patient and the next step, not in one card under the other
   const quiet = (!!d.issued || settled || v.closed || !!d.covered || !PAYERS.has(d.role)) && waiting.length === 0 && more.length === 0 && rebill.length === 0;
   const next = d.next && PAYERS.has(d.role) && <VisitNextCard ctx={d.ctx} next={d.next} />;

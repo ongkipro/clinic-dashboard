@@ -87,7 +87,7 @@ export function DecideCredential({ id, staffId, ctx }: { id: string; staffId: st
       ) : (
         <><CheckStr /><div className="flex flex-wrap gap-2">
           <Button type="submit" name="verdict" value="verified" aria-disabled={pending}>Verifikasi</Button>
-          <Button type="button" variant="ghost" autoFocus={rejecting === false} onClick={() => setRejecting(true)}>Tolak</Button>
+          <Button type="button" variant="outline" autoFocus={rejecting === false} onClick={() => setRejecting(true)}>Tolak</Button>
         </div></>
       )}
       <FormNotice answer={state} />
@@ -102,9 +102,9 @@ export function EndCredential({ id, staffId, canSuspend, ctx }: { id: string; st
   if (!open) {
     return (
       <div className="grid gap-2">
-        <div className="-ml-4 flex flex-wrap gap-1">
-          {canSuspend && <Button type="button" variant="ghost" autoFocus={last === "suspended"} onClick={() => setOpen("suspended")}>Tangguhkan</Button>}
-          <Button type="button" variant="ghost" className="text-destructive" autoFocus={last === "revoked"} onClick={() => setOpen("revoked")}>Cabut</Button>
+        <div className="flex flex-wrap gap-2">
+          {canSuspend && <Button type="button" variant="outline" autoFocus={last === "suspended"} onClick={() => setOpen("suspended")}>Tangguhkan</Button>}
+          <Button type="button" variant="outline" className="text-destructive" autoFocus={last === "revoked"} onClick={() => setOpen("revoked")}>Cabut</Button>
         </div>
         <FormNotice answer={state} />
       </div>

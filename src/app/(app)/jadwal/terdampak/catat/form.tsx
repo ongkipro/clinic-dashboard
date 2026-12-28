@@ -50,10 +50,10 @@ export function RecordForm({ ctx, branch, today, sebab, keeper, options, back }:
         </Field>
         <FormRow label="Mulai"><FormSegmented name="mulai" aria-label="Mulai" value={start} onValueChange={setStart} options={[{ value: "sekarang", label: "Sekarang" }, { value: "nanti", label: "Waktu lain" }]} /></FormRow>
         {start === "nanti" && <Field label="Tanggal mulai" error={e.mulai_tanggal}>{(c) => <FormDatePicker {...c} name="mulai_tanggal" min={today} defaultValue={today} />}</Field>}
-        {start === "nanti" && until !== "lama" && <Field label="Jam mulai" error={e.mulai_jam}>{(c) => <FormTimePicker {...c} name="mulai_jam" />}</Field>}
+        {start === "nanti" && until !== "lama" && <Field label="Jam mulai" error={e.mulai_jam}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="mulai_jam" />}</Field>}
         <FormRow label="Sampai" help={staff && !keeper ? "Lebih dari sehari dicatat manajer cabang." : undefined}><FormSegmented name="sampai" aria-label="Sampai" value={until} onValueChange={setEnd} options={ends} /></FormRow>
         {(until === "tanggal" || until === "lama") && <Field label="Tanggal selesai" help={until === "lama" ? "Hari terakhir tidak masuk." : undefined} error={e.sampai_tanggal}>{(c) => <FormDatePicker {...c} name="sampai_tanggal" min={today} />}</Field>}
-        {(until === "jam" || until === "tanggal") && <Field label="Jam selesai" error={e.sampai_jam}>{(c) => <FormTimePicker {...c} name="sampai_jam" />}</Field>}
+        {(until === "jam" || until === "tanggal") && <Field label="Jam selesai" error={e.sampai_jam}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="sampai_jam" />}</Field>}
         {until === "lama" && <FormRow label="Jenis"><FormSegmented name="jenis" aria-label="Jenis" defaultValue="sick" options={[...LONGER]} /></FormRow>}
         {until === "lama"
           ? <Field label="Alasan" help="Singkat saja. Jangan tulis keterangan kesehatan." error={e.alasan}>{(c) => <input {...c} name="alasan" maxLength={200} placeholder="Contoh: tidak bisa masuk" className={FIELD_INPUT} autoComplete="off" />}</Field>
@@ -81,7 +81,7 @@ export function ChangeForm({ ctx, branch, id, sebab, staff, day, today, until, b
       <FormSection title="Sampai kapan">
         <FormRow label="Sampai"><FormSegmented name="sampai" aria-label="Sampai" value={end} onValueChange={setEnd} options={staff ? [{ value: "hari", label: "Akhir hari" }, { value: "jam", label: "Jam tertentu" }] : [{ value: "kabar", label: "Sampai dikabari lagi" }, { value: "tanggal", label: "Tanggal tertentu" }]} /></FormRow>
         {end === "tanggal" && <Field label="Tanggal selesai" error={e.sampai_tanggal}>{(c) => <FormDatePicker {...c} name="sampai_tanggal" min={today} defaultValue={until?.date ?? today} />}</Field>}
-        {(end === "jam" || end === "tanggal") && <Field label="Jam selesai" error={e.sampai_jam}>{(c) => <FormTimePicker {...c} name="sampai_jam" defaultValue={midnight ? "" : until?.time ?? ""} />}</Field>}
+        {(end === "jam" || end === "tanggal") && <Field label="Jam selesai" error={e.sampai_jam}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="sampai_jam" defaultValue={midnight ? "" : until?.time ?? ""} />}</Field>}
       </FormSection>
       <FormNotice answer={s} />
       <FormFoot>

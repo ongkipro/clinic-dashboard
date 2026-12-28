@@ -13,6 +13,6 @@ export const rupiah = (n: number) => new Intl.NumberFormat("id-ID", { style: "cu
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 const fmtT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 export const day = (s: string) => fmt.format(new Date(s));
-export const when = (s: string) => fmtT.format(new Date(s));
+export const when = (s: string) => `${fmtT.format(new Date(s))}\u00a0WIB`;
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 export const period = (p: string) => `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;

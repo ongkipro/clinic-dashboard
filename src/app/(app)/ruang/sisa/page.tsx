@@ -27,13 +27,13 @@ async function Body() {
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "sisa bahan", page: "/ruang/sisa", role: d.role }} />;
   if (d.kind === "no-branch") return <NoBranch title={TITLE} />;
   type Request = (typeof d.requests)[number];
-  const left = (r: Request) => r.lines.filter((l) => leftOf(r, l.id) > 0).map((l) => `${l.name} ${amount(leftOf(r, l.id), l.unit)}`);
+  const left = (r: Request) => r.lines.filter((l) => leftOf(r, l.id) > 0).map((l) => `${l.name} · ${amount(leftOf(r, l.id), l.unit)}`);
   const href = (r: Request) => `/ruang/sisa/${r.id}`;
   const status = (r: Request) => (left(r).length > 0 ? <StatusBadge tone="warning">Perlu dicatat</StatusBadge> : <StatusBadge tone="neutral">Menunggu apoteker</StatusBadge>);
   const rest = (r: Request) => (left(r).length > 0 ? left(r).join(", ") : "Semua sisa sudah dikembalikan");
   const next = (r: Request) => <RowLink href={href(r)} name={r.patient_name} step={left(r).length > 0 ? "Catat Sisa" : undefined} className={`${CLINICAL_CONTROL} px-5`} />;
   return (
-    <ListPage as="section" title={TITLE} subtitle="Bahan yang tersisa setelah tindakan: kembalikan atau buang."
+    <ListPage as="section" title={TITLE} noun="tindakan" subtitle="Bahan yang tersisa setelah tindakan: kembalikan atau buang."
       state={d.requests.length === 0 ? { kind: "empty", message: "Tidak ada sisa bahan. Sisa muncul di sini setelah hasil tindakan disimpan.", art: <BeresScene /> } : { kind: "rows" }}>
       <TableOrRows label={TITLE} rows={d.requests} rowKey={(r) => r.id}
         columns={[

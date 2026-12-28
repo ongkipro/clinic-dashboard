@@ -115,7 +115,7 @@ export function FormSegmented({
         data-slot="form-segmented"
         className={cn(
           clinical ? "min-h-[var(--target-clinical)]" : "min-h-[var(--target)]",
-          "chip-track inline-flex w-full min-w-0 flex-wrap items-stretch rounded-lg bg-muted p-[3px] text-muted-foreground",
+          "chip-track inline-flex w-full min-w-0 flex-wrap items-stretch rounded-lg bg-muted px-[3px] text-muted-foreground [--chip-gap:3px]",
           requiredInvalid && "ring-1 ring-inset ring-destructive",
           className,
         )}
@@ -126,8 +126,8 @@ export function FormSegmented({
             value={o.value}
             disabled={o.disabled}
             data-option-value={o.value}
-            // Compact (< 768 px, the --target breakpoint) and coarse pointers: each segment is itself a 44 px target, not the 36 px inside the padded track; a clinical segment is a 52 px cell (DESIGN.md).
-            className={cn(clinical ? "min-h-[var(--target-clinical)]" : "max-md:min-h-[var(--target)] pointer-coarse:min-h-[var(--target)]", "chip-item flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-md px-2.5 py-1 text-center text-[length:var(--control-text)] leading-5 font-medium transition-[background-color,color] duration-[var(--dur-press)] active:duration-0 select-none hover:text-foreground data-[state=off]:active:bg-pressed focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground")}
+            // Each segment is itself the whole target (36 px on a fine pointer, 44 by touch, 52 clinical, DESIGN.md); the chip and the pressed fill stand 3 px inside it, as in link-tabs.tsx, and so does the focus ring.
+            className={cn(clinical ? "min-h-[var(--target-clinical)]" : "min-h-[var(--target)]", "chip-item flex min-w-0 flex-1 basis-24 cursor-pointer items-center justify-center rounded-md px-2.5 py-1.5 text-center text-[length:var(--control-text)] leading-5 font-medium transition-[background-color,color] duration-[var(--dur-press)] active:duration-0 select-none hover:text-foreground before:absolute before:inset-x-0 before:inset-y-[3px] before:-z-10 before:rounded-[7px] data-[state=off]:active:before:bg-pressed focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:text-muted-foreground")}
           >
             <span className="break-words">{o.label}</span>
           </ToggleGroupPrimitive.Item>

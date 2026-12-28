@@ -41,11 +41,13 @@ export const BLOCKER_LABEL: Record<string, string> = {
 // Beside payment_unpaid when the patient has a package: a session pays only after the cashier set it aside for the visit, and it pays one time (0638).
 /** How many of the plan line this visit gives (0641), for the person who starts it; nothing for one of one. */
 export const timesToday = (i: { kind: string; qty: number; today?: number }) => (i.kind !== "service" || !i.today || Math.max(i.qty, i.today) <= 1 ? null
-  : i.today >= i.qty ? `Dihitung ${i.today} sekaligus di kunjungan ini.` : `Dihitung ${i.today} dari ${i.qty} kali di kunjungan ini.`);
+  : i.today >= i.qty ? `Di kunjungan ini: ${i.today} kali tindakan sekaligus.` : `Di kunjungan ini: ${i.today} dari ${i.qty} kali tindakan.`);
 export const PACKAGE_UNUSED = "Bila memakai paket, minta kasir memesan satu sesi untuk kunjungan ini. Satu sesi hanya untuk pilihan 1 kali.";
 export const STATE_LABEL = { started: "Berjalan", paused: "Dijeda", finished: "Selesai" } as const;
 // Blockers the room staff can work on from another clinical page (the consent is captured by doctor or nurse).
 export const CLINICAL_LINK: Record<string, true> = { consent_missing: true, consent_mismatch: true, consent_refused: true };
+/** Whether the consent can be asked now: until the doctor signed the examination there is nothing to agree to. */
+export const consentOpen = (blockers: readonly string[]) => !blockers.includes("examination_unsigned") && blockers.some((b) => CLINICAL_LINK[b]);
 // Every button and link of the room keeps the 52 px clinical target (DESIGN.md "clinical-room controls … 52 px",
 // UI-4) at every width; the shared Button sizes stop at 36–40 px from 768 px up.
 export const CLINICAL_CONTROL = "min-h-[var(--target-clinical)] max-md:min-h-[var(--target-clinical)]";

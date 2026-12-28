@@ -154,8 +154,7 @@ try {
   await fee.getByLabel("Biaya baru (Rp, tanpa PPN)").focus();
   await fin.p.keyboard.type("1250000");
   await fin.p.keyboard.press("Tab");
-  const min = await fee.getByLabel("Berlaku mulai bulan").getAttribute("min");
-  await fee.getByLabel("Berlaku mulai bulan").fill(min!);
+  await fee.getByLabel("Berlaku mulai bulan").fill(new Date(Date.now() + 62 * 86_400_000).toISOString().slice(0, 7)); // after this month, whatever the day
   await fee.getByLabel("Alasan").focus();
   await fin.p.keyboard.type("Penyesuaian biaya server sesuai kontrak");
   await fin.p.keyboard.press("Enter");

@@ -6,6 +6,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
+import { FormTimePicker } from "../../../components/ui/form-time";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import { Key } from "../../../components/ui/form-key";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -13,6 +14,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { useTyped } from "../keluhan/typed";
 import { PaperSheet } from "../pelimpahan/forms";
 import type { PaperState } from "../pelimpahan/run";
+import { ZONE } from "./labels";
 import { againAction, arriveLateAction, endHoldAction, lateMoneyAction, noRoomAction, proofAction, releaseAction, waiveAction } from "./hold-actions";
 
 type Base = { ctx: RenderedContext; id: string };
@@ -62,7 +64,7 @@ export function LateMoneyForm({ ctx, id, tz, today, amount, rebooked }: Base & {
           <Field label="Jumlah (Rp)">{(c) => <FormInput {...c} lock="rupiah" name="amount" required defaultValue={typed("amount", amount)} className="tabular-nums" />}</Field>
           <Ref typed={typed} />
           <Field label="Tanggal kirim">{(c) => <FormDatePicker {...c} name="sent_on" required max={today} defaultValue={typed("sent_on", today)} />}</Field>
-          <Field label="Jam kirim">{(c) => <input {...c} type="time" name="sent_time" required defaultValue={typed("sent_time")} className={FIELD_INPUT} />}</Field>
+          <Field label="Jam kirim">{(c) => <FormTimePicker {...c} name="sent_time" required timeZone={tz} tzLabel={ZONE[tz] ?? "Waktu cabang"} placeholder="Pilih jam" defaultValue={typed("sent_time")} />}</Field>
         </div>
         <Field label="Pilihan pasien">{(c) => (
           <FormSelect {...c} name="outcome" required defaultValue={typed("outcome")}>

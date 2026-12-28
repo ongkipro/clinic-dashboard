@@ -224,7 +224,7 @@ export function MatchPatient({ ctx, conversation }: { ctx: RenderedContext; conv
         <ContextFields ctx={ctx} />
         <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Cocokkan dengan pasien</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={`${id}-q`} name="q" type="search" defaultValue={f.q ?? ""} minLength={2} maxLength={80} autoComplete="off" placeholder="Nama, No. RM atau nomor HP" className={`${input} flex-[1_1_10rem]`} />
+          <input id={`${id}-q`} name="q" type="search" defaultValue={f.q ?? ""} minLength={2} maxLength={80} autoComplete="off" placeholder="Nama, No. RM, HP" className={`${input} flex-[1_1_10rem]`} />
           <Button type="submit" variant="outline" aria-disabled={finding}>Cari</Button>
         </div>
       </form>

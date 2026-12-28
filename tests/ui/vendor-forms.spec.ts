@@ -77,8 +77,7 @@ async function run() {
       po.page.on("request", (req: { url(): string; method(): string }) => {
         if (req.url().includes("/vendor/api/console/audit-export") && req.method() === "POST") exportPosts += 1;
       });
-      await po.page.locator("#audit-dari").fill("2026-11-27");
-      await po.page.locator("#audit-sampai").fill("2026-11-26");
+      await po.page.locator("#audit-periode").fill("2026-11-27 sampai 2026-11-26");
       await po.page.getByRole("button", { name: "Terapkan" }).click();
       await po.page.waitForURL(/dari=2026-11-27&sampai=2026-11-26/);
       await po.page.getByRole("button", { name: "Unduh CSV" }).click();

@@ -8,6 +8,7 @@ import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import { FileInput } from "../../../components/ui/file-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker, periodError } from "../../../components/ui/form-date-range";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -117,8 +118,7 @@ export function DelegationForm({ ctx, today, staff, count }: { ctx: RenderedCont
 }
 function DelegationFields({ s, act, ctx, today, staff }: { s: BuyFormState; act: (f: FormData) => void; ctx: RenderedContext; today: string; staff: { id: string; name: string }[] }) {
   const [who, setWho] = useState("");
-  const [from, setFrom] = useState(today);
-  const [until, setUntil] = useState("");
+  const [valid, setValid] = useState({ from: today, to: "" });
   const err = s.fields ?? {};
   return (
     <form action={act} onReset={stay} aria-label="Catat surat pelimpahan" className="grid min-w-0 gap-4">
@@ -128,8 +128,7 @@ function DelegationFields({ s, act, ctx, today, staff }: { s: BuyFormState; act:
           <FormSelect {...c} name="staff" required value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Pilih petugas</option>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</FormSelect>
         )}</Field>
         <Field label="Nomor surat" error={err.ref}>{(c) => <input {...c} name="ref" required maxLength={120} placeholder="Contoh: SPD/01/2027" className={FIELD_INPUT} />}</Field>
-        <Field label="Mulai" error={err.from}>{(c) => <FormDatePicker {...c} name="from" required value={from} onValueChange={setFrom} />}</Field>
-        <Field label="Sampai" error={err.until} help="Paling lama setahun.">{(c) => <FormDatePicker {...c} name="until" required value={until} onValueChange={setUntil} />}</Field>
+        <Field label="Masa berlaku surat" error={periodError(err.from, err.until)} help="Paling lama setahun.">{(c) => <FormDateRangePicker {...c} typed fromName="from" toName="until" required value={valid} onValueChange={setValid} />}</Field>
         <Field label="Foto atau PDF surat yang ditandatangani" error={err.file} help="PDF, PNG, atau JPEG, paling besar 5 MB.">{(c) => <FileInput {...c} name="file" accept="application/pdf,image/png,image/jpeg" />}</Field>
       </div>
       <FormNotice answer={s} />

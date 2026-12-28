@@ -26,7 +26,7 @@ export function OwnerGrants({ grants, ctx }: { grants: { id: string; grantedBy: 
             <Button type="submit" name="answer" value="terima" aria-disabled={pending}>
               Terima Peran Owner
             </Button>
-            <Button type="submit" name="answer" value="tolak" variant="ghost" aria-disabled={pending}>
+            <Button type="submit" name="answer" value="tolak" variant="outline" aria-disabled={pending}>
               Tolak
             </Button>
           </div>

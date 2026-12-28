@@ -35,7 +35,8 @@ export const cancelLines = (r: Pick<Receipt, "cancel">, tz: string): string[] =>
 export const tenderName = (m: string) => TENDER[m as TenderMethod] ?? m;
 
 /** Cash handed over and given back. The frozen text has the amount paid only, and "Kembalian" beside it does not add up without the cash received. */
-export const changeLines = (r: Pick<Receipt, "payments">): string[] => {
+export const changeLines = (r: Pick<Receipt, "payments"> & { is_simulated?: boolean }): string[] => {
+  if (r.is_simulated) return []; // no cash was taken
   const cash = r.payments.filter((x) => x.method === "cash" && (x.change ?? 0) > 0), change = cash.reduce((t, x) => t + x.change!, 0);
   return change === 0 ? [] : ["", `Uang diterima ${rp(cash.reduce((t, x) => t + x.amount, 0) + change)}`, `Kembalian ${rp(change)}`];
 };

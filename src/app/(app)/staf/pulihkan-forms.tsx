@@ -2,9 +2,10 @@
 // Pulihkan Akses (IAM-15) on the staff detail, Owner only: issue a one-time recovery link after an in-person identity check and a TOTP
 // step-up, or cancel the open one. The link shows once, in this answer; it is handed over in person.
 import { KeyRound, LifeBuoy } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
+import { CopyText } from "../../../components/ui/copy-text";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
 import { SheetButtons } from "../../../components/ui/form-sheet";
@@ -19,7 +20,6 @@ const field = "grid min-w-0 gap-1.5";
 
 export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: string; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<RecoveryState, FormData>(issueRecoveryAction, {});
-  const [copied, setCopied] = useState(false);
   return (
     <Drawer>
       <DrawerTrigger asChild>
@@ -44,9 +44,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
                 Berikan tautan ini langsung kepada {name}, misalnya dibuka di perangkatnya saat bertemu. Jangan dikirim ke grup.
               </p>
               <input className={`${FIELD_INPUT} font-mono pointer-fine:text-[0.82rem]`} readOnly value={state.link} aria-label="Tautan pemulihan" />
-              <Button type="button" variant="outline" onClick={async () => { await navigator.clipboard.writeText(state.link!); setCopied(true); }}>
-                {copied ? "Tautan disalin" : "Salin Tautan"}
-              </Button>
+              <CopyText key={state.link} text={state.link} name="Tautan pemulihan" label="Salin Tautan" />
             </div>
           ) : (
             <>

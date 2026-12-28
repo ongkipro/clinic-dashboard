@@ -94,7 +94,7 @@ async function Body({ params, searchParams }: Props) {
         ...(amount !== null ? [["Nilai", amount] as [string, string]] : []),
       ]}
       sections={[
-        ...(p.catalog || (p.correction && !p.subject) ? [] : [{ id: "data", label: "Yang diputuskan", content: <SubjectSection v={p.subject} /> }]),
+        ...(p.catalog || (p.correction && !p.subject) ? [] : [{ id: "data", label: "Yang diputuskan", content: <SubjectSection v={p.subject} own={d.blocked === "own-request"} /> }]),
         // T-033 review round 1 (P1), T-034 (DEC-047): a catalog review names the item and shows what it
         // decides next to the active version: clinical text, aftercare and eligibility for the clinical
         // review; only the recipe for the materials review.

@@ -50,7 +50,9 @@ async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch:
 // The page itself reads no patient: the search is a POST action (search-action.ts, HYG-AUDIT-106).
 export const loadSearch = () => frame(READERS, async () => ({}));
 // A booking deposit of the patient (T-077, DP Booking): read under RLS booking_deposits_read (the Kasir readers of the receiving branch).
-export type DepositRow = { id: string; amount: number; state: "held" | "applied" | "moved_to_balance" | "forfeited" | "refunded"; received_at: string; receipt_id: string | null; method: string; /** the reader's drawer can pay it back in cash (0556) */ inDrawer: boolean };
+export type DepositRow = { id: string; amount: number; state: "held" | "applied" | "moved_to_balance" | "forfeited" | "refunded" | "opening_reversed"; received_at: string; receipt_id: string | null; method: string; /** the reader's drawer can pay it back in cash (0556) */ inDrawer: boolean };
+/** `amount` null: front office, who has to type it (rulebook 14). */
+export type PageOpening = Omit<OpeningDeposit, "amount"> & { amount: number | null };
 export async function loadPatient(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(READERS, async (db, role, activeBranch) => {
@@ -61,16 +63,19 @@ export async function loadPatient(id: string) {
     // The reader answers a manager and FO/cashier for packages of their own branch only; asked for another one it says "not found" and the whole page did.
     const own = (k: PatientPackages["packages"][number]) => !["manager", "fo_cashier"].includes(role) || k.sold_branch.id === activeBranch;
     for (const x of p.packages.filter((k) => k.state === "active" && k.min_dp < k.price && own(k))) schedules[x.id] = (await instalmentSchedules(db, { packageId: x.id })) as InstalmentSchedules;
+    // Rulebook 14: front office types the amount of an imported DP and the database compares it, so until it is attached the amount stays on the server.
+    const blind = role === "fo_cashier";
     // The patient's deposits, newest first. Deposits table only (the auditor and finance read it, not appointments); the patient
     // id as the reader resolved it (a merged duplicate's own deposits stay with its id — lazy: a merge-aware reader would add them).
     const paidIn = p.patient ? ((await db.query(
       `select d.id, d.amount::bigint as amount, d.state, d.received_at, d.receipt_id, d.method, d.branch_id from booking_deposits d
-        where d.patient_id = $1 order by d.received_at desc limit 20`, [p.patient.id])).rows.map((r) => ({ id: r.id as string, amount: Number(r.amount),
+        where d.patient_id = $1 and not ($2 and d.is_opening and d.appointment_id is null and d.state in ('held', 'opening_reversed'))
+        order by d.received_at desc limit 20`, [p.patient.id, blind])).rows.map((r) => ({ id: r.id as string, amount: Number(r.amount),
         state: r.state as DepositRow["state"], received_at: new Date(r.received_at).toISOString(), receipt_id: (r.receipt_id as string | null) ?? null, method: r.method as string, branch: r.branch_id as string }))) : [];
     const deposits: DepositRow[] = [];
     for (const { branch: at, ...x } of paidIn) deposits.push({ ...x, inDrawer: x.state === "held" && x.method === "cash" && DP_REFUNDERS.has(role) && (role === "owner" || at === activeBranch) && (await drawerHolds(db, at, x.amount)) });
     // HYG-AUDIT-114: imported deposits still without an appointment, each with the appointments it may be attached to.
-    const opening: OpeningDeposit[] = p.patient && MATCHERS.has(role) ? await openingDeposits(db, p.patient.id) : [];
+    const opening: PageOpening[] = (p.patient && MATCHERS.has(role) ? await openingDeposits(db, p.patient.id) : []).map((d) => ({ ...d, amount: blind ? null : Number(d.amount) }));
     // HYG-AUDIT-2 R3 (E1-01, E1-10, E1-17), at the active branch only (a sale and a DP are taken at a branch): the package items with the
     // branch price and the appointments owing a booking DP (0148 kasir_patient_sale_options), and the branch BCs (kasir_branch_staff).
     const branch = activeBranch;

@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   // Whose care has begun is not in the room she was called to any more: the row says since when instead.
   const said = (t: Ticket) => {
     const since = list(t) === "dilayani" ? fact(t)?.servedAt : null;
-    return since ? [`dilayani sejak ${time(since, tz)}\u00a0${zone}`] : t.roomName ? [t.roomName, ...(t.calledAt ? [`${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [];
+    return since ? [`dilayani sejak ${time(since, tz)}\u00a0${zone}`] : t.roomName ? [t.roomName, ...(t.calledAt ? [`dipanggil ${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [];
   };
   const row = (t: Ticket) => {
     const w = p.waits?.[t.visitId], wait = waitText(w), with_ = wait.join(" ");

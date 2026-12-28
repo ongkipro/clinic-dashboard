@@ -7,8 +7,8 @@
   --site-head-weight: 400;
   --site-head-track: -0.025em;
   --site-h1: clamp(2.25rem, 1.3rem + 3.6vw, 4.5rem);
-  --site-h2: clamp(1.625rem, 1.2rem + 1.6vw, 2.75rem);
-  --site-h3: clamp(1.25rem, 1.08rem + 0.55vw, 1.5rem);
+  --site-h2: min(clamp(1.625rem, 1.2rem + 1.6vw, 2.75rem), 10vw); /* whole words on a phone with 200 % text (styles/site.css) */
+  --site-h3: min(clamp(1.25rem, 1.08rem + 0.55vw, 1.5rem), 7.5vw);
   --site-r-card: 0px;
   --site-r-photo: 0px;
   --site-r-button: 0px;
@@ -24,7 +24,7 @@
 .coverTitle {
   font-family: var(--site-head);
   font-weight: var(--site-head-weight);
-  font-size: clamp(2.125rem, 1.05rem + 4.8vw, 5.5rem);
+  font-size: min(clamp(2.125rem, 1.05rem + 4.8vw, 5.5rem), 12vw);
   line-height: 1.02;
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;

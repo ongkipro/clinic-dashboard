@@ -128,7 +128,7 @@ export function size(bytes: number | null): string {
 }
 
 export const instant = (v: string): string =>
-  new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(v));
+  `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(v))}\u00a0WIB`;
 
 export function remaining(expiresAt: string | null, now: string): string | null {
   if (!expiresAt) return null;

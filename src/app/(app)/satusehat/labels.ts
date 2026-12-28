@@ -52,7 +52,7 @@ export const visitName = (v: { patient_name?: string | null; visit_at?: string |
 // ── SATUSEHAT's answer in plain words ──
 // FHIR R4 issue types (hl7.org/fhir/R4/valueset-issue-type.html) by what the clinic can do about them. The provider's own English text is
 // shown only under "Detail teknis".
-const FIX = " Bila isinya salah, koreksi rekam medisnya, lalu pilih Kirim Ulang. Bila sudah benar, hubungi dukungan.";
+const FIX = " Bila isinya salah, koreksi rekam medisnya, lalu pilih Kirim Ulang. Bila sudah benar, hubungi KlinikMu.";
 const CAUSE: [codes: string[], cause: string, todo: string][] = [
   [["required"], "Ada isian wajib yang kosong.", `Buka kunjungan dan periksa bagian ini.${FIX}`],
   [["invalid", "structure", "value", "extension"], "Isinya tidak sesuai dengan aturan SATUSEHAT.", `Buka kunjungan dan periksa bagian ini.${FIX}`],
@@ -64,7 +64,7 @@ const CAUSE: [codes: string[], cause: string, todo: string][] = [
   [["security", "login", "unknown", "expired", "forbidden", "suppressed"], "SATUSEHAT menolak akses klinik.", "Minta Owner atau Admin Pusat memeriksa kredensial cabang, lalu pilih Kirim Ulang."],
   [["transient", "lock-error", "no-store", "exception", "timeout", "incomplete", "throttled", "too-costly"], "SATUSEHAT sedang sibuk atau terganggu.", "Tunggu beberapa saat, lalu pilih Kirim Ulang."],
 ];
-const UNEXPLAINED = { cause: "SATUSEHAT menolak data ini.", todo: "Hubungi dukungan." };
+const UNEXPLAINED = { cause: "SATUSEHAT menolak data ini.", todo: "Hubungi KlinikMu." };
 // The field after the resource name in a FHIR path ("Encounter.participant[0].individual").
 const PART: Record<string, string> = {
   subject: "Pasien", patient: "Pasien", participant: "Tenaga kesehatan", performer: "Tenaga kesehatan", requester: "Tenaga kesehatan", recorder: "Tenaga kesehatan",

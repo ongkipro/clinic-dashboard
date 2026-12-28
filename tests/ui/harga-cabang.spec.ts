@@ -176,7 +176,7 @@ try {
   const schedRows = await rowOf(o, "Riwayat harga", "Cabang Makassar");
   const [y, mo, d] = future.split("-").map(Number);
   const futureLabel = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, d)));
-  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 Makassar: kembali ke harga normal`) && schedRows.includes("Terjadwal")]);
+  flow.push(["the scheduled change shows at 00:00 WITA on the chosen date as the next change", sched.includes(`Mulai ${futureLabel}, 00.00 WITA: kembali ke harga normal`) && schedRows.includes("Terjadwal")]);
   await o.screenshot({ path: `${OUT}/scheduled-1440.png`, fullPage: true });
   await o.setViewportSize({ width: 390, height: 900 });
   await measure(o, "scheduled-390", "scheduled-390");
@@ -204,7 +204,7 @@ try {
   await o.goto(`${BASE}/layanan/${seed.facial}?tab=harga`);
   await o.getByRole("heading", { name: "Harga Cabang", exact: true }).waitFor();
   const tab = await section(o, "Harga Cabang");
-  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur harga cabang", list.includes("Cabang Makassar") && !list.includes("Cabang Kemang") && list.includes("Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur harga cabang")]);
+  flow.push(["the branch list and the Master Layanan tab show Makassar's price; the Owner gets Atur Harga Cabang", list.includes("Cabang Makassar") && !list.includes("Cabang Kemang") && list.includes("Rp450.000") && tab.includes("Cabang Makassar") && tab.includes("Rp450.000 (harga khusus)") && tab.includes("Atur Harga Cabang")]);
   await o.screenshot({ path: `${OUT}/layanan-tab-1440.png`, fullPage: true });
   await oCtx.close();
 
@@ -229,7 +229,7 @@ try {
   await f.goto(`${BASE}/katalog/${seed.facial}`);
   await f.getByRole("heading", { name: "Harga Cabang", exact: true }).waitFor();
   const foTab = await section(f, "Harga Cabang");
-  flow.push(["the cashier reads the branch price on the item and gets Lihat harga cabang", foTab.includes("Rp450.000 (harga khusus)") && foTab.includes("Lihat harga cabang")]);
+  flow.push(["the cashier reads the branch price on the item and gets Lihat Harga Cabang", foTab.includes("Rp450.000 (harga khusus)") && foTab.includes("Lihat Harga Cabang")]);
   // Review r1 (Argon, P3): the cashier cannot open Master Layanan, so the item page links to Katalog.
   await f.goto(`${BASE}/katalog/harga-cabang/${seed.facial}`);
   await f.getByRole("heading", { name: "Harga per cabang" }).waitFor();

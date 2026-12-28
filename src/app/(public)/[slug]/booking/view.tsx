@@ -37,6 +37,7 @@ import {
 import { FollowChoice } from "./follow-choice";
 import { SubmitOnce } from "./submit-once";
 import { TurnstileWidget } from "./turnstile";
+import { VisitDate } from "./visit-date";
 
 // DESIGN.md tokens only (tenant accent through --tint, set by the site frame) and rem type, so a larger user font scales the
 // page; inputs take --control-text from the base layer (16 px compact: no iOS zoom). Buttons and cards are the site's own.
@@ -224,7 +225,7 @@ function buildSummary(p: BookingViewProps): ChoiceSummary {
   };
 }
 
-// Below 900 px: one compact line above the step, with the present "Ubah" link.
+// Without room for the column beside the step (a narrow window or large text): one compact line above the step, with the present "Ubah" link.
 function CompactSummary({ summary, step }: { summary: ChoiceSummary; step: Step }) {
   const details =
     step === 2
@@ -237,7 +238,7 @@ function CompactSummary({ summary, step }: { summary: ChoiceSummary; step: Step 
 
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--site-r-card)] bg-[var(--site-ground)] px-4 py-2 min-[900px]:hidden"
+      className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--site-r-card)] bg-[var(--site-ground)] px-4 py-2 @min-[53rem]:hidden"
       data-prefill="layanan"
     >
       <div className="min-w-0 flex-1 basis-48 py-1 text-[0.875rem] leading-snug [overflow-wrap:anywhere]">
@@ -255,7 +256,7 @@ function CompactSummary({ summary, step }: { summary: ChoiceSummary; step: Step 
   );
 }
 
-// From 900 px: sticky summary column on the right with every choice made so far.
+// From 53rem of room: sticky summary column on the right with every choice made so far.
 function DesktopSummary({ summary }: { summary: ChoiceSummary }) {
   const rows: { name: string; value: string }[] = [
     ...(summary.treatment
@@ -270,7 +271,7 @@ function DesktopSummary({ summary }: { summary: ChoiceSummary }) {
   ];
 
   return (
-    <aside aria-labelledby="h-ringkasan" className={cn(siteCard, "hidden min-[900px]:sticky min-[900px]:top-24 min-[900px]:grid")}>
+    <aside aria-labelledby="h-ringkasan" className={cn(siteCard, "hidden @min-[53rem]:sticky @min-[53rem]:top-24 @min-[53rem]:grid")}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="h-ringkasan" className="text-[1.125rem] leading-snug">
           Pilihan Anda
@@ -334,8 +335,9 @@ function StepBody({ p }: { p: BookingViewProps }) {
   const doctors = p.catalog.doctors
     .map((d) => ({ slug: d.slug, name: d.name, at: branches.filter((b) => doctorBranches(p.catalog, d.slug, p.prefill.treatmentSlug).includes(b.slug)).map((b) => b.name) }))
     .filter((d) => d.at.length > 0);
+  const maxDate = addDays(p.minDate, MAX_DAYS_AHEAD);
   const nextWeek = addDays(p.scan.until, 1);
-  const moreWeeks = nextWeek <= addDays(p.minDate, MAX_DAYS_AHEAD);
+  const moreWeeks = nextWeek <= maxDate;
   const far = p.scan.from >= addDays(p.minDate, 7);
 
   // A refused field says why under it; the first one takes the focus when the page opens.
@@ -364,7 +366,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
               {p.wa ? " Hubungi klinik lewat WhatsApp untuk membuat janji." : ""}
             </p>
           ) : (
-            <fieldset className="m-0 grid gap-2.5 border-0 p-0 min-[900px]:grid-cols-2">
+            <fieldset className="m-0 grid gap-2.5 border-0 p-0 @min-[53rem]:grid-cols-2">
               <legend className="sr-only">Layanan</legend>
               {p.catalog.treatments.map((x) => {
                 const dpText = x.dpRequired ? rupiahText(x.dpAmount) : null;
@@ -384,7 +386,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
                       className="mt-0.5 size-5 shrink-0 accent-[var(--tint)]"
                     />
                     <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="text-[1rem] font-semibold leading-snug text-[var(--label)] [overflow-wrap:anywhere]">
+                      <span className="text-[min(1rem,7.5vw)] font-semibold leading-snug text-[var(--label)] [overflow-wrap:anywhere]">
                         {x.name}
                       </span>
                       {meta.length > 0 && (
@@ -418,7 +420,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
         <div className="grid min-w-0 gap-6">
           <form method="get" action={`${p.actions.step1}#h-waktu`} className={siteCard} aria-labelledby="h-filter-waktu">
             <h2 id="h-filter-waktu">Pilih cabang dan tanggal</h2>
-            <div className="grid min-w-0 gap-4 min-[700px]:grid-cols-2">
+            <div className="grid min-w-0 gap-4 @min-[40rem]:grid-cols-2">
               <label className={label}>
                 Cabang
                 <NativeSelect
@@ -438,11 +440,11 @@ function StepBody({ p }: { p: BookingViewProps }) {
                   ))}
                 </NativeSelect>
               </label>
-              <label className={label}>
-                Tanggal
-                <Input className={touch} type="date" name="tanggal" defaultValue={p.chosenDate} min={p.minDate} required aria-describedby="tanggal-terpilih" />
+              <div className={label}>
+                <label htmlFor="tanggal-kunjungan">Tanggal</label>
+                <VisitDate id="tanggal-kunjungan" className={touch} name="tanggal" defaultValue={p.chosenDate} min={p.minDate} max={maxDate} title={`Pilih tanggal dari hari ini sampai ${MAX_DAYS_AHEAD} hari ke depan.`} required aria-describedby="tanggal-terpilih" />
                 <span id="tanggal-terpilih" className="text-[0.8125rem] font-normal text-[var(--label-2)]">{`Ditampilkan: ${dayLabel(p.chosenDate)}`}</span>
-              </label>
+              </div>
               {doctors.length > 0 && (
                 <label className={label}>
                   Dokter
@@ -485,7 +487,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
               <p role="status" className={muted}>
                 {p.nextDates.length > 0
                   ? `Belum ada waktu kosong${withWho}${at} pada ${dayLabel(p.chosenDate)}. Pilih tanggal lain di bawah ini.`
-                  : `Belum ada waktu kosong${withWho}${at} dari ${dayLabel(p.scan.from)} sampai ${dayLabel(p.scan.until)}.${far ? " Janji online mungkin belum dibuka untuk tanggal sejauh ini." : ""} Coba tanggal lain${branches.length > 1 ? ", cabang lain" : ""}${p.wa ? " atau tanya klinik" : ""}.`}
+                  : `Belum ada waktu kosong${withWho}${at} dari ${dayLabel(p.scan.from)} sampai ${dayLabel(p.scan.until)}.${far ? " Janji online mungkin belum dibuka untuk tanggal sejauh ini." : ""} Coba tanggal lain${branches.length > 1 ? ", cabang lain" : ""}${p.wa ? ", atau tanya klinik" : ""}.`}
               </p>
             )}
             {p.nextDates.length > 0 && (
@@ -574,15 +576,22 @@ function StepBody({ p }: { p: BookingViewProps }) {
               <Input className={touch} name="hp" {...bad("hp")} defaultValue={p.typed?.hp} type="tel" inputMode="tel" autoComplete="tel" placeholder="Contoh: 081234567890" required maxLength={20} />
               {why("hp")}
             </label>
-            {/* Three plain fields in one row: a native date picker starts at today and follows the device's day/month order. */}
+            {/* Three lists in one row: a native date picker starts at today and follows the device's day/month order. Typing jumps in a list too. */}
             <fieldset className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-1.5 text-[0.875rem] font-medium">Tanggal lahir</legend>
               <div className="flex min-w-0 flex-wrap gap-2 min-[700px]:gap-3">
-                <label className={cn(label, "flex-[1_1_3.5rem]")}>
+                <label className={cn(label, "flex-[1_1_4.75rem]")}>
                   Tanggal
-                  <Input className={cn(touch, "w-full min-w-0")} name="lahir_hari" {...bad("lahir")} defaultValue={p.typed?.lahir_hari} inputMode="numeric" autoComplete="bday-day" placeholder="17" required maxLength={2} pattern="0?[1-9]|[12][0-9]|3[01]" title="Tanggal 1 sampai 31" />
+                  <NativeSelect className={cn(touch, "w-full min-w-0")} name="lahir_hari" {...bad("lahir")} autoComplete="bday-day" required defaultValue={p.typed?.lahir_hari ?? ""}>
+                    <option value="" disabled>
+                      Pilih
+                    </option>
+                    {Array.from({ length: 31 }, (_, i) => (
+                      <option key={i}>{i + 1}</option>
+                    ))}
+                  </NativeSelect>
                 </label>
-                <label className={cn(label, "flex-[2_1_6rem]")}>
+                <label className={cn(label, "flex-[2_1_7rem]")}>
                   Bulan
                   <NativeSelect className={cn(touch, "w-full min-w-0")} name="lahir_bulan" {...bad("lahir", false)} autoComplete="bday-month" required defaultValue={p.typed?.lahir_bulan ?? ""}>
                     <option value="" disabled>
@@ -595,9 +604,17 @@ function StepBody({ p }: { p: BookingViewProps }) {
                     ))}
                   </NativeSelect>
                 </label>
-                <label className={cn(label, "flex-[1.25_1_4.25rem]")}>
+                <label className={cn(label, "flex-[1.25_1_5.5rem]")}>
                   Tahun
-                  <Input className={cn(touch, "w-full min-w-0")} name="lahir_tahun" {...bad("lahir", false)} defaultValue={p.typed?.lahir_tahun} inputMode="numeric" autoComplete="bday-year" placeholder="1990" required maxLength={4} pattern="(19|20)[0-9]{2}" title="Tahun dengan 4 angka, contoh 1990" />
+                  <NativeSelect className={cn(touch, "w-full min-w-0")} name="lahir_tahun" {...bad("lahir", false)} autoComplete="bday-year" required defaultValue={p.typed?.lahir_tahun ?? ""}>
+                    <option value="" disabled>
+                      Pilih
+                    </option>
+                    {/* back to 1900, the limit of birthDate() */}
+                    {Array.from({ length: Number(p.minDate.slice(0, 4)) - 1899 }, (_, i) => (
+                      <option key={i}>{Number(p.minDate.slice(0, 4)) - i}</option>
+                    ))}
+                  </NativeSelect>
                 </label>
               </div>
               {why("lahir")}
@@ -664,10 +681,11 @@ function StepBody({ p }: { p: BookingViewProps }) {
             <PrimaryAction label="Konfirmasi Jadwal" once="Mengonfirmasi jadwal…" />
           </form>
 
-          <form method="post" action={p.actions.resend} className="flex justify-start">
+          <form method="post" action={p.actions.resend} className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <input type="hidden" name="tanggal" value={p.chosenDate} />
             <HiddenContext prefill={p.prefill} chosenSlot={p.chosenSlot} intentId={p.intentId} />
             <SubmitOnce label="Kirim Ulang Kode" busy="Mengirim kode…" className={siteButton("outline", "min-h-[44px]")} />
+            <p className={muted}>Kode belum masuk? Tunggu 1 menit, lalu minta kode baru.</p>
           </form>
         </div>
       );
@@ -768,9 +786,10 @@ export function BookingView(p: BookingViewProps) {
   // Step 1 is the first choice itself: a summary there would keep showing the treatment of the link while another one is ticked.
   const summary = p.step > 1 ? buildSummary(p) : null;
 
+  // The columns follow the room in rem, so 200 % text stacks them. No container on a phone: in some browsers it would catch the fixed bar (PrimaryAction).
   return (
     <div
-      className={cn(WRAP, "grid min-w-0 gap-6 py-8 min-[700px]:gap-8 min-[700px]:py-12")}
+      className={cn(WRAP, "grid min-w-0 gap-6 py-8 min-[700px]:@container min-[700px]:gap-8 min-[700px]:py-12")}
       data-booking="open"
       data-step={p.step}
     >
@@ -780,7 +799,7 @@ export function BookingView(p: BookingViewProps) {
         <Steps step={p.step} />
       </div>
 
-      <div className={cn("grid min-w-0 gap-6", summary && "min-[900px]:grid-cols-[minmax(0,1fr)_20rem] min-[900px]:items-start min-[900px]:gap-8")}>
+      <div className={cn("grid min-w-0 gap-6", summary && "@min-[53rem]:grid-cols-[minmax(0,1fr)_20rem] @min-[53rem]:items-start @min-[53rem]:gap-8")}>
         <div className="grid min-w-0 gap-4">
           {state.kind === "loading" && (
             <p role="status" aria-busy="true" className={siteCard}>

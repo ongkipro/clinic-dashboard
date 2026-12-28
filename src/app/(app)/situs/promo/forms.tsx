@@ -7,7 +7,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { FormColumns, FormFoot, FormSection } from "../../../../components/templates/form-page";
 import { Button } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
-import { FIELD_ERROR, FIELD_INPUT } from "../../../../components/ui/form-styles";
+import { FIELD_ERROR } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { useTrackUnsaved } from "../../../../components/ui/unsaved";
 import type { RenderedContext } from "../../../../modules/org/context/context";
@@ -15,9 +15,10 @@ import type { PromoItem } from "../../../../modules/promo/offers";
 import { DAYS, type PayWith, type PromoKind } from "../../../../modules/promo/terms";
 import { createPromoAction, type PromoActionState, quotaPromoAction, togglePromoAction, versionPromoAction } from "./actions";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
-import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker, periodError } from "../../../../components/ui/form-date-range";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { FormTimePicker } from "../../../../components/ui/form-time";
 
 // A plain checkbox list: the existing select primitives take one value, a promo takes several items and branches.
 // The card around it shows the name and the hint; the legend is for a screen reader.
@@ -122,8 +123,7 @@ export function CreatePromoForm({
       <FormColumns side={(
         <>
           <FormSection title="Masa berlaku" stacked>
-            <Field label="Mulai" error={bad("validFrom")}>{(c) => <FormDatePicker {...c} name="validFrom" defaultValue={v("validFrom")} />}</Field>
-            <Field label="Sampai" error={bad("validTo")}>{(c) => <FormDatePicker {...c} name="validTo" defaultValue={v("validTo")} />}</Field>
+            <Field label="Tanggal berlaku" error={periodError(bad("validFrom"), bad("validTo"))}>{(c) => <FormDateRangePicker {...c} typed fromName="validFrom" toName="validTo" defaultFrom={v("validFrom")} defaultTo={v("validTo")} />}</Field>
           </FormSection>
           <FormSection title="Batas pemakaian" stacked>
             {!edit && <Field label="Kuota" error={bad("quota")} help="Berapa kali kode ini boleh dipakai.">{(c) => <FormInput {...c} name="quota" lock="digits" defaultValue={v("quota") ?? 50} placeholder="Contoh: 50" />}</Field>}
@@ -232,8 +232,8 @@ export function CreatePromoForm({
             </div>
           </fieldset>
           <div className={pair}>
-            <Field label="Jam mulai" error={bad("fromTime")}>{(c) => <input {...c} type="time" name="fromTime" defaultValue={v("fromTime")} className={FIELD_INPUT} />}</Field>
-            <Field label="Jam selesai" error={bad("toTime")} help="Tagihan harus terbit sebelum jam ini.">{(c) => <input {...c} type="time" name="toTime" defaultValue={v("toTime")} className={FIELD_INPUT} />}</Field>
+            <Field label="Jam mulai" error={bad("fromTime")}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="fromTime" placeholder="Pilih jam" defaultValue={v("fromTime") ?? ""} />}</Field>
+            <Field label="Jam selesai" error={bad("toTime")} help="Tagihan harus terbit sebelum jam ini.">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="toTime" placeholder="Pilih jam" defaultValue={v("toTime") ?? ""} />}</Field>
           </div>
         </FormSection>
 
@@ -266,7 +266,7 @@ export function TogglePromoButton({
   promoId,
   code,
   active,
-  variant = "ghost",
+  variant = "outline",
 }: {
   ctx: RenderedContext;
   promoId: string;

@@ -7,10 +7,11 @@ import { withTenantContext } from "../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type FinancePage, financeIn, type Query, readers } from "./load";
 
-export async function loadFinancePage(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden" } | FinancePage> {
+export async function loadFinancePage(q: Query, now?: Date): Promise<{ kind: "redirect"; to: string } | { kind: "forbidden"; role?: Role } | FinancePage> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
-  if (rc.kind === "blocked" || !readers().includes(rc.active.context.actingRole as Role)) return { kind: "forbidden" };
+  if (rc.kind === "blocked") return { kind: "forbidden" };
+  if (!readers().includes(rc.active.context.actingRole as Role)) return { kind: "forbidden", role: rc.active.context.actingRole as Role };
   const c = rc.active.context;
   // one snapshot: the roll-forward, the reconciliation and the lists of one page tell of the same moment
   return withTenantContext(await appPool(), c, (db) => financeIn(db, q, now, c.actingRole as Role), { oneSnapshot: true });

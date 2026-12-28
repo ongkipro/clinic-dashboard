@@ -238,7 +238,7 @@ try {
   await fh.p.waitForURL(/\/satusehat\?ok=nakes/);
   await fh.p.getByText("Nomor IHS tenaga kesehatan disimpan.").first().waitFor();
   flow.push(["success: practitioner IHS entered by hand", /IHS N10000009/.test(await rowOf(fh.p, "Tenaga kesehatan", "Ners Dita").innerText())]);
-  await rowOf(fh.p, "Layanan", "LSR-01").getByText("Isi kode").click();
+  await rowOf(fh.p, "Layanan", "LSR-01").getByText("Isi Kode").click();
   const svc = fh.p.getByRole("form", { name: /^Kode ICD-9 CM untuk/ });
   await svc.getByLabel("Kode ICD-9 CM", { exact: true }).fill("99.29");
   await svc.getByLabel("Nama tindakan ICD-9 CM", { exact: true }).fill("Injeksi terapi lain");
@@ -313,8 +313,8 @@ try {
   await prep(mgr.p);
   await table(mgr.p, "Layanan").waitFor();
   const m0 = await main(mgr.p);
-  flow.push(["manager: the ICD-9 CM list read-only (no Isi / Ubah kode); no practitioner list, no credentials",
-    /LSR-01/.test(m0) && (await mgr.p.getByText(/^(Isi|Ubah) kode$/).count()) === 0 && /Kode diisi Owner atau penanggung jawab klinik/.test(m0)
+  flow.push(["manager: the ICD-9 CM list read-only (no Isi / Ubah Kode); no practitioner list, no credentials",
+    /LSR-01/.test(m0) && (await mgr.p.getByText(/^(Isi|Ubah) Kode$/).count()) === 0 && /Kode diisi Owner atau penanggung jawab klinik/.test(m0)
       && !/Nomor IHS Tenaga Kesehatan|Kredensial Cabang/.test(m0)]);
   await mgr.c.close();
 

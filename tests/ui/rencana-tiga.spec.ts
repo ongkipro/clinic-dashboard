@@ -129,7 +129,7 @@ try {
     await go(d, `/ruang/${seed.visits[key]}`);
     const card = d.getByRole("region", { name: "Laser Toning", exact: true });
     await card.getByText("Siap dimulai").waitFor();
-    check(`${name}: the room gives one of three today`, (await card.innerText()).includes("Dihitung 1 dari 3 kali di kunjungan ini."));
+    check(`${name}: the room gives one of three today`, (await card.innerText()).includes("Di kunjungan ini: 1 dari 3 kali tindakan."));
     await shot(d, shotName);
   }
 } catch (e) {

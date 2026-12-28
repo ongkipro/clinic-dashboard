@@ -28,12 +28,12 @@ const what = (t: ComplaintRow) => [`Keluhan ${KIND_LABEL[t.kind].toLowerCase()}`
 const state = (t: ComplaintRow) => <StatusBadge tone={STATE[t.state].tone}>{STATE[t.state].label}</StatusBadge>;
 // `mine`: Laporan Saya, the reports of the reader, without their content.
 const columns = (mine: boolean, now: number, triage: boolean, branches: boolean): [DataColumn<ComplaintRow>, ...DataColumn<ComplaintRow>[]] => [
-  { id: "pasien", label: "Pasien", cell: (t) => <PersonCell name={t.patient_name} href={`/keluhan/${t.id}`} detail={<>{[t.patient_mrn, branches && t.branch_name].filter(Boolean).join(" · ")}<UntilTier at="t3">{state(t)}</UntilTier></>} /> },
+  { id: "pasien", label: "Pasien", cell: (t) => <PersonCell name={t.patient_name} href={`/keluhan/${t.id}`} detail={<>{[t.patient_mrn, branches && t.branch_name].filter(Boolean).join(" · ")}<UntilTier at="t3"><span className="flex flex-wrap gap-1">{t.triage && <StatusBadge tone={TRIAGE[t.triage].tone}>{`Triase ${TRIAGE[t.triage].label}`}</StatusBadge>}{state(t)}</span></UntilTier></>} /> },
   { id: "keluhan", label: "Keluhan", cell: (t) => two(
     t.content && t.summary ? <span className="line-clamp-3">{t.summary}</span> : what(t),
     [t.content && t.summary && t.kind === "layanan" && CATEGORY_LABEL[t.category!], `dilaporkan ${since(t.created_at, now)}${mine ? "" : ` oleh ${splitName(t.flagged_by_name, roleLabel(t.flagged_as))[0]}`}`].filter(Boolean).join(" · "),
   ) },
-  ...(triage ? [{ id: "triase", label: "Triase", off: (t: ComplaintRow) => !t.triage, cell: (t: ComplaintRow) => (t.triage ? <StatusBadge tone={TRIAGE[t.triage].tone}>{TRIAGE[t.triage].label}</StatusBadge> : "Tidak perlu") }] : []),
+  ...(triage ? [{ id: "triase", label: "Triase", at: "t3" as const, off: (t: ComplaintRow) => !t.triage, cell: (t: ComplaintRow) => (t.triage ? <StatusBadge tone={TRIAGE[t.triage].tone}>{TRIAGE[t.triage].label}</StatusBadge> : "Tidak perlu") }] : []),
   { id: "target", label: "Target respons", cell: (t) => (t.overdue ? <StatusBadge tone="danger">{overdueBy(t.due_at, now)}</StatusBadge>
     : t.state === "resolved" ? two("Selesai", when(t.resolved_at!)) : two(left(t.due_at, now), when(t.due_at))) },
   { id: "status", label: "Status", at: "t3", cell: (t) => two(state(t), t.assigned_to_name && `oleh ${t.assigned_to_name}`) },

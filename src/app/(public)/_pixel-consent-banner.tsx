@@ -22,11 +22,15 @@ export function PixelConsentBanner({
   presentationToken,
 }: PixelConsentBannerProps) {
   return (
+    // The outer box only measures the window in rem: a card in the corner needs 51rem, so with 200 % text it is a strip at the lower edge.
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 @container">
     <section
       role="region"
       aria-labelledby="persetujuan-pixel-judul"
-      className="fixed inset-x-0 bottom-0 z-30 grid gap-3 border-t border-[var(--separator)] bg-[var(--surface)] p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-2px_12px_rgb(0_0_0/0.08)] min-[820px]:inset-x-auto min-[820px]:right-4 min-[820px]:bottom-4 min-[820px]:max-w-[28rem] min-[820px]:rounded-[var(--radius-sheet)] min-[820px]:border min-[820px]:pb-4"
+      className="pointer-events-auto flex max-h-[60dvh] flex-col gap-3 border-t border-[var(--separator)] bg-[var(--surface)] p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-2px_12px_rgb(0_0_0/0.08)] @min-[51rem]:mr-4 @min-[51rem]:mb-4 @min-[51rem]:ml-auto @min-[51rem]:max-w-[28rem] @min-[51rem]:rounded-[var(--radius-sheet)] @min-[51rem]:border @min-[51rem]:pb-4"
     >
+      {/* When it is too tall the words scroll; both choices always stay in view. */}
+      <div className="grid min-h-0 gap-3 overflow-y-auto">
       <h2 id="persetujuan-pixel-judul" className="m-0 text-[1rem] font-semibold text-[var(--label)]">
         Izin pengukuran iklan
       </h2>
@@ -35,13 +39,15 @@ export function PixelConsentBanner({
         daftar cabang, perawatan, dokter, keluhan, dan booking tidak pernah memakai pengukuran ini. Anda dapat menolak
         tanpa kehilangan fitur apa pun.
       </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3">
       <a
         href={privacyHref}
-        className="inline-flex min-h-[44px] items-center self-start text-[0.875rem] font-semibold text-[var(--tint)] underline-offset-2 hover:underline"
+        className="inline-flex min-h-[44px] items-center text-[0.875rem] font-semibold text-[var(--tint)] underline-offset-2 hover:underline"
       >
         Baca Kebijakan Privasi
       </a>
-      <form action={action} method="post" className="flex flex-wrap gap-3">
+      <form action={action} method="post" className="flex grow flex-wrap gap-3">
         <input type="hidden" name="kembali" value={returnTo} />
         <input type="hidden" name="t" value={presentationToken} />
         <button type="submit" name="pilihan" value="tolak" className={btnCls}>
@@ -51,7 +57,9 @@ export function PixelConsentBanner({
           Terima
         </button>
       </form>
+      </div>
     </section>
+    </div>
   );
 }
 

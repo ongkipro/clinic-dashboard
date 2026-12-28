@@ -27,7 +27,7 @@ export function DepositRow({ d, ctx, role, branch, inVisit, tz }: { tz: string; 
     <li className="grid min-w-0 gap-2 py-3 first:pt-0 last:pb-0">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-[1_1_20rem]"><ItemCell name={d.patient.name ?? "Pasien"} code={[d.patient.mrn, facts].filter(Boolean).join(" · ")} /></div>
-        <span className="ml-auto text-sm font-medium tabular-nums">{amount}</span>
+        <span className="ml-auto text-sm font-medium tabular-nums">{d.amount === null ? <span className={muted}>Jumlah tampil setelah dipasangkan</span> : amount}</span>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">
           {may.toBalance && <ToBalance {...base} group={d.group as "waiting" | "arrived" | "stuck" | "imported"} />}
           {may.money && <MoneyBack {...base} amount={rp(d.claimable ?? d.amount)} />}

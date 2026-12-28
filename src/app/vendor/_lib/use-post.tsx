@@ -1,5 +1,6 @@
 "use client";
 // One console write from a form: busy, the refusal beside the form, and a reload once it is saved (the server draws the record anew).
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { post } from "./post";
 import s from "./console.module.css";
@@ -19,5 +20,14 @@ export function usePost() {
     if (after) after(r.data);
     else window.location.reload();
   }
-  return { busy, run, setError, alert: error ? <p className={s.alert} role="alert">{error}</p> : null };
+  return { busy, run, setBusy, setError, alert: error ? <p className={s.alert} role="alert">{error}</p> : null };
+}
+
+/** For a page where something typed or shown elsewhere must stay: `refresh` in `after` draws the record anew without a reload, so every other form keeps
+ *  its state. Not for a form whose one-time key is made once per page: that one needs the reload of usePost. A form that sends what it saw keeps that
+ *  value itself, or a refresh would bring in another person's change unseen. */
+export function usePostHere() {
+  const router = useRouter();
+  const p = usePost();
+  return { ...p, refresh: () => { p.setBusy(false); router.refresh(); } };
 }

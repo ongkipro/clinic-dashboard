@@ -1,18 +1,46 @@
 "use client";
 // What a reader can do with one recovery: check it (a clinic's wish), approve or refuse, withdraw, review after use. The link stands in the answer of
-// the approval only. The database decides again who may.
+// the approval only: the card says "Tautan aktif" itself, nothing refreshes for it, and other rows save without a reload. The database decides again who may.
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { StatusBadge } from "../../../components/ui/status-badge";
+import { type RecoveryState, STATE } from "../../../modules/vendor/recovery/labels";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { LinkBox } from "../_lib/link-box";
-import { usePost } from "../_lib/use-post";
+import { usePostHere } from "../_lib/use-post";
 import s from "../_lib/console.module.css";
 
-export function RowActions({ id, state, person, vendor, mine, owner, approvers }: {
-  id: string; state: string; person: string; vendor: boolean; mine: boolean; owner: boolean; approvers: number;
-}) {
-  const { busy, run, alert } = usePost();
+type Row = { id: string; state: RecoveryState; person: string; vendor: boolean; mine: boolean; owner: boolean; approvers: number };
+
+/** One running recovery. `children`: its facts, drawn by the server. */
+export function RecoveryCard({ where, self, children, ...row }: Row & { where: string; self: boolean; children: React.ReactNode }) {
+  const [approved, setApproved] = useState(false);
+  const state = approved && row.state === "checked" ? "open" : row.state;
+  return (
+    <li className={`${s.card} group/rec`} data-recovery={row.id} data-state={state}>
+      <div className={s.rowHead}>
+        <div>
+          <p className={s.cardTitle}>{row.person}</p>
+          <p className={s.help}>{where}</p>
+        </div>
+        <StatusBadge tone={STATE[state].tone}>{STATE[state].label}</StatusBadge>
+      </div>
+      {children}
+      {self ? <p className={s.help}>Ini akun Anda sendiri. Orang lain yang mengurusnya.</p> : <RowActions {...row} state={state} onApproved={() => setApproved(true)} />}
+    </li>
+  );
+}
+
+function RowActions({ id, state, person, vendor, mine, owner, approvers, onApproved }: Row & { onApproved: () => void }) {
+  const { busy, run, setBusy, refresh, alert } = usePostHere();
   const [link, setLink] = useState<string>();
+  // The link is shown here only: a reload or a closed tab asks first, as with the recovery codes (aktifkan-2fa).
+  useEffect(() => {
+    if (!link) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [link]);
   const [refusing, setRefusing] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   if (link) {
@@ -21,7 +49,7 @@ export function RowActions({ id, state, person, vendor, mine, owner, approvers }
         said={`Disetujui. Berikan tautan ini kepada ${person} selama Anda masih berbicara dengannya. Berlaku 30 menit, sekali pakai, dan hanya tampil sekarang.`}
         name="Tautan pemulihan"
         link={link}
-        onDone={() => window.location.reload()}
+        onDone={() => { setLink(undefined); refresh(); }}
       />
     );
   }
@@ -31,7 +59,7 @@ export function RowActions({ id, state, person, vendor, mine, owner, approvers }
       {alert}
       {state === "checked" && !decides && <p className={s.help}>{owner ? "Anda yang mengajukan. Menunggu Pemilik Platform lain." : "Menunggu Pemilik Platform."}</p>}
       {refusing ? (
-        <form ref={form} method="post" className={s.fieldset} onSubmit={(e) => { e.preventDefault(); run("recovery-decide", { id, approve: false, reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() }); }}>
+        <form ref={form} method="post" className={s.fieldset} onSubmit={(e) => { e.preventDefault(); run("recovery-decide", { id, approve: false, reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() }, refresh); }}>
           <div className={s.field}>
             <label className={s.label} htmlFor={`tolak-${id}`}>Alasan menolak</label>
             <input className={s.input} id={`tolak-${id}`} name="reason" minLength={3} maxLength={300} placeholder="Contoh: Nama di KTP berbeda dengan kontrak" required autoFocus />
@@ -50,7 +78,7 @@ export function RowActions({ id, state, person, vendor, mine, owner, approvers }
               tone="primary"
               question={`Buka kembali akses ${person}? Saat tautan dipakai, kata sandi dan autentikator lama hilang dan semua sesinya berakhir${vendor ? "" : ". Owner dan Admin Pusat di setiap kliniknya diberi tahu"}.`}
               busy={busy}
-              onConfirm={() => run("recovery-decide", { id, approve: true }, (d) => setLink(String(d.link)))}
+              onConfirm={() => run("recovery-decide", { id, approve: true }, (d) => { setBusy(false); setLink(String(d.link)); onApproved(); })}
             />
           )}
           {owner && (decides || state === "wanted") && <button type="button" className={s.dangerQuiet} aria-disabled={busy} onClick={() => setRefusing(true)}>Tolak</button>}
@@ -59,7 +87,7 @@ export function RowActions({ id, state, person, vendor, mine, owner, approvers }
               label={state === "open" ? "Matikan Tautan" : "Tarik Permintaan"}
               question={state === "open" ? `Matikan tautan untuk ${person}? Tautan yang sudah diberikan tidak bisa dipakai lagi.` : `Tarik permintaan untuk ${person}?`}
               busy={busy}
-              onConfirm={() => run("recovery-cancel", { id })}
+              onConfirm={() => run("recovery-cancel", { id }, refresh)}
             />
           )}
         </div>
@@ -69,11 +97,11 @@ export function RowActions({ id, state, person, vendor, mine, owner, approvers }
 }
 
 export function ReviewButton({ id, person }: { id: string; person: string }) {
-  const { busy, run, alert } = usePost();
+  const { busy, run, refresh, alert } = usePostHere();
   return (
     <>
       {alert}
-      <ConfirmButton label="Tandai Ditinjau" tone="plain" question={`Pemulihan akses ${person} sesuai dan tidak ada yang janggal?`} busy={busy} onConfirm={() => run("recovery-review", { id })} />
+      <ConfirmButton label="Tandai Ditinjau" tone="plain" question={`Pemulihan akses ${person} sesuai dan tidak ada yang janggal?`} busy={busy} onConfirm={() => run("recovery-review", { id }, refresh)} />
     </>
   );
 }

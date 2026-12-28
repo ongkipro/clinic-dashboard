@@ -34,7 +34,7 @@ export function SilentItem({ item, name, silent, ...ids }: Ids & { item: string;
   return (
     <form action={act} aria-label={`${label}: ${name}`} className="grid min-w-0 gap-1">
       <Hidden {...ids} /><Key key={s.n ?? 0} /><input type="hidden" name="kind" value={silent ? "offer" : "silent"} /><input type="hidden" name="item" value={item} />
-      <SubmitButton size="sm" variant="ghost" aria-label={`${label}: ${name}`}>{label}</SubmitButton>
+      <SubmitButton size="sm" variant="outline" aria-label={`${label}: ${name}`}>{label}</SubmitButton>
       {s.error && <FormNotice answer={s} />}
     </form>
   );

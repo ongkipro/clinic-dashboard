@@ -224,7 +224,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
       {e.patient && !picked && <p className="m-0 text-xs font-medium text-destructive">{e.patient}</p>}
     </FormSection>
   );
-  if (services.length === 0) return <div className="grid min-w-0 gap-4">{patientCard}<section className={SURFACE_CARD}><p className="m-0 text-sm">Cabang ini belum menawarkan layanan. Atur di Pengaturan › Cabang.</p></section></div>;
+  if (services.length === 0) return <div className="grid min-w-0 gap-4">{patientCard}<section className={SURFACE_CARD}><p className="m-0 text-sm">Cabang ini belum menawarkan layanan. Minta Owner atau Admin Pusat mengaturnya di Pengaturan › Data Cabang.</p></section></div>;
   return (
     <FormColumns side={
       <form id={form} action={act} onSubmit={onSubmit} aria-label="Simpan janji" className="grid min-w-0">

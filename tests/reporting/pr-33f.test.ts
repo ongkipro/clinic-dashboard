@@ -611,7 +611,7 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     }
     for (const p of [AU, MGR, FO]) {
       gate.rc = { kind: "ok", active: { context: await ctx(p) } };
-      expect(await loadFinancePage({}), p.role).toEqual({ kind: "forbidden" });
+      expect(await loadFinancePage({}), p.role).toEqual({ kind: "forbidden", role: p.role }); // the refusal names the reader's own home
     }
     gate.rc = { kind: "redirect", to: "/masuk" };
     expect(await loadFinancePage({})).toEqual({ kind: "redirect", to: "/masuk" });

@@ -10,6 +10,7 @@ import type { Role } from "../../../../../auth/policy";
 import { DetailPage, ListPage } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { LoadingList, SuccessNotice } from "../../../../../components/ui/states";
+import { FOR } from "../../../pembelian/labels";
 import { READERS, loadExpense } from "../data";
 import { ReverseForm } from "../forms";
 import { day, FUNDING, PAYABLE, ROLE, rp } from "../labels";
@@ -58,7 +59,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           <div className="grid min-w-0 content-start gap-2">
             <p className="m-0 text-sm [overflow-wrap:anywhere]">{`Faktur ${e.payable.number} · jatuh tempo ${day(e.payable.due_date)}`}</p>
             <p className={muted}>{`Dibayar ${rp(Number(e.payable.paid))} dari ${rp(Number(e.amount))}`}</p>
-            {d.role !== "auditor" && <Link href="/pembelian/utang" className={button}>Bayar di Pembelian › Utang<ChevronRight aria-hidden="true" className="size-4 shrink-0" /></Link>}
+            {d.role !== "auditor" && <Link href={`/pembelian/utang/${e.payable.invoice_id}`} className={button}>{`${FOR.pay.includes(d.role as "finance") && e.payable.state === "open" ? "Bayar" : "Lihat"} di Pembelian › Utang`}<ChevronRight aria-hidden="true" className="size-4 shrink-0" /></Link>}
           </div>
         ) }] : []),
         ...(canReverse ? [{ id: "batalkan", label: "Batalkan biaya", side: true, content: (

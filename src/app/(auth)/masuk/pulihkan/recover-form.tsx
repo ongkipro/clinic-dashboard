@@ -35,7 +35,7 @@ export function RecoverForm({ token, email, onGone }: { token: string; email: st
           {error}
         </p>
       )}
-      <NewPassword email={email} />
+      <NewPassword email={email} error={error} />
       <button className={s.primary} type="submit" aria-disabled={pending}>
         {pending ? "Menyimpan…" : "Simpan Kata Sandi"}
       </button>

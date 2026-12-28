@@ -96,7 +96,7 @@ export function LineForms({ line, today, ...p }: P & { line: ReportLine; today: 
 export function DeclineForm({ ctx, task }: { ctx: RenderedContext; task: string }) {
   const { s, act, typed } = useTyped<IncidentFormState>(declineAction);
   return (
-    <FormSheet label="Tidak, Bukan Insiden" note="Jawaban ini tersimpan bersama nama Anda. Penanganan keluhan tetap berjalan." answer={s}>{(key, fresh) => (
+    <FormSheet label="Bukan Insiden" note="Jawaban ini tersimpan bersama nama Anda. Penanganan keluhan tetap berjalan." answer={s}>{(key, fresh) => (
       <form action={act} aria-label="Bukan insiden" className="grid min-w-0 gap-4">
         <ContextFields ctx={ctx} /><input type="hidden" name="task" value={task} />{key}
         <Field label="Alasan">{(c) => <input {...c} name="reason" required minLength={3} maxLength={500} defaultValue={typed("reason")} placeholder="Contoh: Kemerahan wajar menurut dokter" className={FIELD_INPUT} />}</Field>

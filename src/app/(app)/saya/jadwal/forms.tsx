@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { useAnnounce } from "../../../../components/ui/announcer";
 import { ContextFields } from "../../../../components/context-fields";
 import { Field } from "../../../../components/ui/field";
-import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
@@ -35,8 +35,7 @@ export function LeaveRequestForm({ ctx, branches, active, today }: { ctx: Render
             )}
           </Field>
         ) : <input type="hidden" name="branch" value={branches[0]?.id ?? active ?? ""} />}
-        <Field label="Dari tanggal">{(c) => <FormDatePicker {...c} name="from" min={today} defaultValue={v.from ?? ""} />}</Field>
-        <Field label="Sampai tanggal" optional help="Kosongkan bila hanya sehari.">{(c) => <FormDatePicker {...c} name="to" min={today} defaultValue={v.to ?? ""} />}</Field>
+        <Field label="Tanggal" help="Untuk satu hari, pilih harinya saja.">{(c) => <FormDateRangePicker {...c} typed fromName="from" toName="to" min={today} defaultFrom={v.from ?? ""} defaultTo={v.to || v.from || ""} />}</Field>
       </div>
       <Field label="Catatan untuk manajer" optional help="Cukup singkat. Jangan tulis nama penyakit atau rincian kesehatan.">
         {(c) => <textarea {...c} className={FIELD_TEXTAREA} name="note" rows={2} maxLength={300} defaultValue={v.note ?? ""} placeholder="Contoh: Acara keluarga di luar kota" />}

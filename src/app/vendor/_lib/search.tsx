@@ -111,7 +111,7 @@ export function ConsoleSearch({ items, clinics }: { items: Found[]; clinics: boo
           {part("clinic", "Klinik")}
         </div>
         <p role="status" className={rows.length === 0 ? s.searchNone : "sr-only"}>
-          {rows.length === 0 ? `Tidak ada halaman atau klinik untuk "${text.trim()}".${clinics ? "" : " Daftar klinik belum dapat dimuat."}` : ""}
+          {rows.length === 0 ? `Tidak ada halaman atau klinik untuk "${text.trim()}".${clinics ? "" : " Daftar klinik belum bisa dimuat."}` : ""}
         </p>
       </div>
     </dialog>

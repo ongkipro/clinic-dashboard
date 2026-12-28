@@ -757,6 +757,6 @@ describe("what the staff read", () => {
   });
   it("the room names how many this visit gives", () => {
     const t = (qty: number, today?: number, kind = "service") => timesToday({ kind, qty, today });
-    expect([t(3, 1), t(3, 3), t(1, 2), t(1, 1), t(3), t(3, 1, "product")]).toEqual(["Dihitung 1 dari 3 kali di kunjungan ini.", "Dihitung 3 sekaligus di kunjungan ini.", "Dihitung 2 sekaligus di kunjungan ini.", null, null, null]);
+    expect([t(3, 1), t(3, 3), t(1, 2), t(1, 1), t(3), t(3, 1, "product")]).toEqual(["Di kunjungan ini: 1 dari 3 kali tindakan.", "Di kunjungan ini: 3 kali tindakan sekaligus.", "Di kunjungan ini: 2 kali tindakan sekaligus.", null, null, null]);
   });
 });

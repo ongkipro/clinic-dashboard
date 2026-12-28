@@ -42,7 +42,7 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Daftar fitur khusus belum dapat dimuat.</p>
+          <p className={s.boxText}>Daftar fitur khusus belum bisa dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Coba Lagi
           </Link>

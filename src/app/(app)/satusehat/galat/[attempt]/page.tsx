@@ -47,8 +47,8 @@ async function Body({ params }: { params: Promise<{ attempt: string }> }) {
             <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0" aria-label={issues}>
               {issuesOf(d.body, d.error_code, d.error_path).map((x) => (
                 <li key={`${x.part}${x.cause}`} className="min-w-0 py-3 first:pt-0 last:pb-0">
-                  <dl className={facts}>{x.part && fact("Bagian", x.part)}{fact("Penyebab", x.cause)}{can && fact("Yang perlu dilakukan", x.todo === "Hubungi dukungan."
-                    ? <Link href="/saya/bantuan" className="inline-flex min-h-[var(--target)] items-center font-medium text-primary no-underline hover:underline">Hubungi dukungan.</Link> : x.todo)}</dl>
+                  <dl className={facts}>{x.part && fact("Bagian", x.part)}{fact("Penyebab", x.cause)}{can && fact("Yang perlu dilakukan", x.todo === "Hubungi KlinikMu."
+                    ? <Link href="/saya/bantuan" className="inline-flex min-h-[var(--target)] items-center font-medium text-primary no-underline hover:underline">Hubungi KlinikMu.</Link> : x.todo)}</dl>
                 </li>
               ))}
             </ul>
@@ -58,7 +58,7 @@ async function Body({ params }: { params: Promise<{ attempt: string }> }) {
               : <p className="m-0 text-sm text-muted-foreground">{noResend(d.status)}</p>}
           </div>
         ) },
-        { id: "teknis", label: "Untuk dukungan", content: (
+        { id: "teknis", label: "Untuk tim KlinikMu", content: (
           <Disclosure summary="Detail teknis">
             <div className="grid min-w-0 gap-2 pt-1">
               <p className="m-0 text-xs text-muted-foreground">Data klinis. Jangan disalin ke pesan atau catatan lain.</p>

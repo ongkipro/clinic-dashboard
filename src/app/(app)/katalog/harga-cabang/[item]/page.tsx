@@ -11,6 +11,7 @@ import { DetailPage, type DetailPageProps } from "../../../../../components/temp
 import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../../../components/ui/status-badge";
 import type { PriceBranch, PriceRow } from "../../../../../modules/catalog/prices/prices";
+import { ZONE } from "../../../hari-ini/labels";
 import { KIND_LABEL, rupiah } from "../../labels";
 import { KIND_ICON, RefusedPage } from "../../page-parts";
 import { loadItemPrices } from "../data";
@@ -28,7 +29,7 @@ async function Body({ params }: { params: Promise<{ item: string }> }) {
   if (p.kind === "not-found") notFound();
   const now = new Date();
   const branchOf = (id: string) => p.branches.find((b) => b.id === id)!;
-  const zone = (b: PriceBranch) => b.timezone.replace("Asia/", "");
+  const zone = (b: PriceBranch) => ZONE[b.timezone] ?? b.timezone;
   const priceText = (price: number | null) => (price === null ? "kembali ke harga normal" : rupiah(price));
   const history = p.rows.filter((r) => p.branches.some((b) => b.id === r.branchId));
   const scheduled = (r: PriceRow) => r.state === "active" && r.effectiveFrom > now;

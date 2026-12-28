@@ -74,15 +74,17 @@ function Counts({ d }: { d: SatusehatData }) {
   if (!c) return null;
   // The database names only the states that occur; Antre, Selesai and Diterima are always shown, so a zero is said.
   const none = Object.keys(c.outbox).length + Object.keys(c.links).length === 0;
-  const counts = [...Object.entries({ queued: 0, done: 0, ...c.outbox }).map(([k, n]) => ({ id: `kunjungan-${k}`, of: "Kunjungan", k: counter(k, OUTBOX), n })),
-    ...Object.entries({ confirmed: 0, ...c.links }).map(([k, n]) => ({ id: `data-${k}`, of: "Data", k: counter(k, LINK), n }))];
+  // "Antre" stands for a visit and for a piece of data: the label itself says which.
+  const of = (what: string, k: string) => `${what} ${k.charAt(0).toLowerCase()}${k.slice(1)}`;
+  const counts = [...Object.entries({ queued: 0, done: 0, ...c.outbox }).map(([k, n]) => ({ id: `kunjungan-${k}`, label: of("Kunjungan", counter(k, OUTBOX)), n })),
+    ...Object.entries({ confirmed: 0, ...c.links }).map(([k, n]) => ({ id: `data-${k}`, label: of("Data", counter(k, LINK)), n }))];
   return (
     <section aria-labelledby="ringkasan" className="grid min-w-0 gap-3">
       <h2 id="ringkasan" className="m-0 text-base font-semibold text-foreground">Ringkasan</h2>
       {none ? <p className={muted}>Belum ada data yang dikirim dari cabang ini.</p> : (
         <div className="@container min-w-0">
           <KpiGrid label="Ringkasan" cols={counts.length % 3 === 0 ? 3 : 4}>
-            {counts.map((r) => <KpiCard key={r.id} id={r.id} label={r.k} basis={r.of} value={String(r.n)} />)}
+            {counts.map((r) => <KpiCard key={r.id} id={r.id} label={r.label} value={String(r.n)} />)}
           </KpiGrid>
         </div>
       )}
@@ -298,6 +300,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       {done && <SuccessNotice message={done} />}
       {/* The fact that matters first: nothing reaches SATUSEHAT yet (no worker drains the queue and no live adapter exists). */}
       {!sending && <NotActive>{`Kirim data ke SATUSEHAT belum aktif, jadi data kunjungan menunggu di antrean klinik.`}</NotActive>}
+      {doctorOff && <p className={muted}>Kunjungan Anda tampil di sini setelah klinik mulai mengirim data. Sekarang tidak ada yang perlu Anda kerjakan.</p>}
       {/* While nothing is sent, the rest is preparation: closed for who prepares it, not there for the doctor (AU-clinical-11). */}
       {sending ? body : !doctorOff && (
         <Disclosure summary="Persiapan" tone="heading" open={!!done}>

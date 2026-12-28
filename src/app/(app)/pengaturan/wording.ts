@@ -158,7 +158,7 @@ const NOTE: Record<string, string> = {
   "SET-52": "Setelah kunjungan pertama teman yang diajak selesai dan dibayar, Tindak Lanjut mengusulkan voucher ini untuk pengajaknya. Hanya bila teman itu setuju pengajaknya diberi tahu, dan sekali untuk tiap teman. Batas diskon manajer tetap berlaku.",
   "SET-53": "Beauty Consultant dan dokter mengunduh gambar sebelum dan sesudah untuk tempat yang diizinkan pasien. Setiap unduhan mencatat tempatnya. Menunjukkan gambar di klinik tidak memerlukan pengaturan ini. Aplikasi tidak memasang apa pun.",
   "SET-51": "Pasien yang pernah diperiksa mengirim keadaan kulit dan foto dari Halaman Pasien, dokter menjawab dan menandatangani. Tanda bahaya tidak menunggu dokter: cabang diminta menelepon dalam 15 menit. Buka hanya bila ada dokter yang menjawab setiap hari.",
-  "SET-35": "Berlaku untuk staf selain resepsionis dan kasir, yang layarnya selalu terkunci setelah 2 menit. Tanda tangan rekam medis selalu memakai kode autentikator.",
+  "SET-35": "Berlaku untuk staf selain front office dan kasir, yang layarnya selalu terkunci setelah 2 menit. Tanda tangan rekam medis selalu memakai kode autentikator.",
   // Links to another page: what is set there.
   "SET-2": "Jam buka setiap cabang dan hari liburnya.",
   "SET-3": "Mengikuti kota cabang: WIB, WITA atau WIT.",

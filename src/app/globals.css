@@ -276,7 +276,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent);
 }
 /* A field inside a frame: the frame shows the state, the inner input stays bare. */
-:is([data-slot="date-input"], [data-slot="month-input"], [data-slot="datetime-input"], [data-slot="time-input"], [data-slot="command-input"], [data-slot="input-group-control"], label:focus-within > input[type="search"]):focus-visible {
+:is([data-slot="date-input"], [data-slot="date-range-input"], [data-slot="month-input"], [data-slot="datetime-input"], [data-slot="time-input"], [data-slot="command-input"], [data-slot="input-group-control"], label:focus-within > input[type="search"]):focus-visible {
   box-shadow: none !important;
 }
 @media (forced-colors: active) {

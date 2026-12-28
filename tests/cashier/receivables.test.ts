@@ -7,7 +7,9 @@
 // patient merge refused with an open receivable, readers per role, branch and tenant (the auditor masked), and two T-077 review
 // carry-overs (a deposit refused with the VAT gate closed; a deposit after a patient merge). Synthetic data (MIG-2).
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
@@ -47,6 +49,13 @@ import { meet } from "../support/held";
 import { before0634 } from "../support/before-0634";
 
 process.env.DEPLOY_ENV = "local";
+// The page of a receivable on the real database, as one signed-in person.
+const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not found"); } }));
+vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
+vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));
 
 let h: Harness;
 let app: pg.Pool;
@@ -437,6 +446,30 @@ describe("money scenario 9: a treatment not performed", () => {
 });
 
 describe("money scenario 3b and PR-15: a performed addition unpaid becomes a receivable", () => {
+  it("its page opens for every reader and names the bill of the visit, also when that was settled long ago and left the lists of Kasir", async () => {
+    const s = await visitReady({ name: "Pasien Asal Tagihan" });
+    const { itemId } = await addition(s);
+    await release(FO, itemId, MGR.staffId);
+    await finish((await start(s.v, itemId)).executionId);
+    const inv = await billAddition(s, itemId);
+    const rc = await as(FO, (db) => convertToReceivable(db, key(), s.v));
+    const page = async (p: P, branch = p.branch) => {
+      io.pool = app; io.rc = { kind: "ok", active: { context: await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: branch }), branches: [] } };
+      const { default: Page } = await import("../../src/app/(app)/piutang/[receivableId]/page");
+      const body = (Page({ params: Promise.resolve({ receivableId: rc.receivable_id }) } as never) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>).props.children.props.children;
+      const html = renderToStaticMarkup(await (body.type as (x: unknown) => Promise<ReactElement>)(body.props));
+      return { bills: [s.invoiceId, inv].filter((id) => html.includes(`href="/kasir/${id}"`)), html };
+    };
+    const MGR12 = await person(A, "manager", A.b1, A.b2);
+    const readers: [P, string?][] = [[OWN], [MGR], [FIN], [FO], [AU], [OWN, A.b2], [FIN, A.b2], [MGR12]];
+    for (const [p, b] of readers) expect((await page(p, b)).bills, `${p.role} ${b ?? ""}`).toEqual([s.invoiceId, inv]);
+    await h.admin.query("alter table invoices disable trigger invoices_guard"); // an issued bill is frozen
+    try { await h.admin.query(`update invoices set issued_at = issued_at - interval '40 days' where visit_id = $1`, [s.v]); } finally { await h.admin.query("alter table invoices enable always trigger invoices_guard"); }
+    expect((await as(FO, (db) => kasirQueue(db))).recent.some((x) => x.id === s.invoiceId)).toBe(false);
+    for (const [p, b] of readers) expect((await page(p, b)).bills, `${p.role} ${b ?? ""}, old`).toContain(s.invoiceId);
+    // a manager who stands at another branch, and front office of that branch, do not open it
+    for (const [p, b] of [[MGR12, A.b2], [FOB2, A.b2]] as [P, string][]) expect((await page(p, b)).html, p.role).not.toContain("Pasien Asal Tagihan");
+  });
   it("converts the delivered unpaid remainder, the visit closes, the next visit collects it; a void after conversion is refused", async () => {
     const s = await visitReady({ name: "Pasien Piutang" });
     const { itemId } = await addition(s);

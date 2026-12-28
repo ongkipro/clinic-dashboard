@@ -20,6 +20,7 @@ import { DEVICE_LABEL, ROOM_LABEL, TZ_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { FormTimePicker } from "../../../../components/ui/form-time";
 import { FormInput } from "../../../../components/ui/form-input";
 import { Conflicts } from "../../jadwal-staf/conflicts";
@@ -178,10 +179,9 @@ export function ProfileForm({ title, description, ctx, branch, section, seen, in
         if (section === "lokasi") return <Field label="Tautan peta" help="Diawali https://">{(c) => <input {...c} className={input} name="map_url" defaultValue={v("map_url")} placeholder="Contoh: https://maps.google.com/..." />}</Field>;
         if (section === "situs") {
           return (
-            <>
-              <Field label="Tayang mulai" help="Tanggal di zona waktu cabang">{(c) => <FormDatePicker {...c} name="publish_from" defaultValue={v("publish_from")}  />}</Field>
-              <Field label="Tayang sampai" help="Kosongkan bila tanpa batas">{(c) => <FormDatePicker {...c} name="publish_until" defaultValue={v("publish_until")}  />}</Field>
-            </>
+            <Field label="Masa tayang" help="Tanggal di zona waktu cabang. Tanpa tanggal akhir berarti tayang terus.">
+              {(c) => <FormDateRangePicker {...c} typed openEnd fromName="publish_from" toName="publish_until" defaultFrom={v("publish_from")} defaultTo={v("publish_until")} />}
+            </Field>
           );
         }
         return (
@@ -255,8 +255,8 @@ function ClosureFields({ state, pending, today }: { state: CabangState; pending:
       <div className="grid min-w-0 items-start gap-3 @[28rem]:grid-cols-2">
         <Field label="Tanggal libur">{(c) => <FormDatePicker {...c} name="date" min={today} defaultValue={v.date} onValueChange={set("date")} />}</Field>
         <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason} onChange={(e) => set("reason")(e.target.value)} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
-        <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} name="from" placeholder="--.--" defaultValue={v.from} onValueChange={set("from")} />}</Field>
-        <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until} onValueChange={set("until")} />}</Field>
+        <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="from" placeholder="--.--" defaultValue={v.from} onValueChange={set("from")} />}</Field>
+        <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until} onValueChange={set("until")} />}</Field>
       </div>
       {state.error && <FormNotice answer={state} />}
       <Conflicts s={state} />

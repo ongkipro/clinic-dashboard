@@ -50,10 +50,12 @@ describe("forms fill again from the answer's values (review L3)", () => {
   });
 
   it("Simpan Kode Promo: a refusal stands at each of its fields, also at the lists (A10-24)", () => {
-    const at = ["code", "discountValue", "maxDiscount", "minSpend", "payBank", "minItems", "fromTime", "toTime", "itemIds", "withItemIds", "validFrom", "validTo", "quota", "perPatientLimit", "branchIds"];
-    answer.current = { n: 0, error: "Ada 15 isian yang perlu diperbaiki.", fields: Object.fromEntries(at.map((k) => [k, `Salah ${k}.`])), values: { discountKind: ["percent"], payMethod: ["edc"] } };
+    const at = ["code", "discountValue", "maxDiscount", "minSpend", "payBank", "minItems", "fromTime", "toTime", "itemIds", "withItemIds", "quota", "perPatientLimit", "branchIds"];
+    answer.current = { n: 0, error: "Ada 15 isian yang perlu diperbaiki.", fields: Object.fromEntries([...at, "validFrom", "validTo"].map((k) => [k, `Salah ${k}.`])), values: { discountKind: ["percent"], payMethod: ["edc"] } };
     const out = renderToStaticMarkup(createElement(CreatePromoForm, { ctx, items: [{ id: ITEM, name: "Facial", kind: "service" }, { id: OTHER, name: "Peeling", kind: "service" }], branches: [{ id: PLACE, name: "Kemang" }, { id: OTHER, name: "Menteng" }] }));
     for (const k of at) expect(out.match(new RegExp(`<p id="[^"]+-e"[^>]*>(?:<svg.*?</svg>)?Salah ${k}\\.</p>`, "g")), k).toHaveLength(1);
+    expect(out).toMatch(/<p id="[^"]+-e"[^>]*>(?:<svg.*?<\/svg>)?Salah validFrom\. Salah validTo\.<\/p>/); // one field for the period, with what is wrong at both dates
+    expect(out).toMatch(/name="validTo"/);
     expect(out).not.toMatch(/ (aria-)?required=/); // the browser would stop at the first of them
     expect(out.match(/<input type="checkbox"[^>]*aria-invalid="true"/g)).toHaveLength(3); // the first box of each list takes the focus and says it
   });

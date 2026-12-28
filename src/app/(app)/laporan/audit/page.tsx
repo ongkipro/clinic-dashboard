@@ -50,6 +50,7 @@ async function Body({
   const voidSum = d.totals.voidTotal;
   const refundSum = d.totals.paidRefundTotal;
   const writeOffSum = d.totals.writeOffTotal;
+  const paidOut = d.refunds.some((r) => r.payout) || d.totals.payoutTotal !== 0; // balance paid out in cash: only then is it a row, and a word of the note
 
   // the amount holds paid refunds only, so the count says how many of them are
   const asked = (payout: boolean) => { const all = d.refunds.filter((r) => r.payout === payout), paid = all.filter((r) => r.state === "paid").length; return `${jumlah(d.refunds, (r) => r.payout === payout)}${paid < all.length ? ` (${paid} dibayar)` : ""}`; };
@@ -79,12 +80,12 @@ async function Body({
             { kategori: "Diskon manual", jumlah: String(d.manualDiscounts.length), nilai: rp(discountSum) },
             { kategori: "Tagihan dibatalkan", jumlah: jumlah(d.voids), nilai: rp(voidSum) },
             { kategori: "Refund", jumlah: asked(false), nilai: rp(refundSum) },
-            ...(d.refunds.some((r) => r.payout) || d.totals.payoutTotal !== 0 ? [{ kategori: "Saldo dicairkan", jumlah: asked(true), nilai: rp(d.totals.payoutTotal) }] : []),
+            ...(paidOut ? [{ kategori: "Saldo dicairkan", jumlah: asked(true), nilai: rp(d.totals.payoutTotal) }] : []),
             { kategori: "Hapus buku piutang", jumlah: jumlah(d.writeOffs), nilai: rp(writeOffSum) },
             { kategori: "Selisih kas shift", jumlah: jumlah(d.cashVariances, (c) => !c.replaced), nilai: overShort(d.totals.cash) },
           ]}
         />
-        <p className="m-0 text-xs leading-relaxed text-muted-foreground">Jumlah diskon, refund, dan pencairan saldo termasuk yang ditolak atau belum disetujui. Nilainya hanya dari diskon pada tagihan yang berlaku dan uang yang sudah dibayar.</p>
+        <p className="m-0 text-xs leading-relaxed text-muted-foreground">{paidOut ? "Jumlah diskon, refund, dan pencairan saldo" : "Jumlah diskon dan refund"} termasuk yang ditolak atau belum disetujui. Nilainya hanya dari diskon pada tagihan yang berlaku dan uang yang sudah dibayar.</p>
       </section>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 @t2/page:@max-t4/page:grid-cols-2">
         <section aria-labelledby="h-selisih-stok" className={side}>

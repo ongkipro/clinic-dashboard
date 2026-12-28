@@ -126,7 +126,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
   const billCard = (i: ConsoleInvoice) => {
     const st = INVOICE[i.state] ?? INVOICE.issued;
     return (
-      <li key={i.id} className={s.card}>
+      <li key={i.id} id={`tagihan-${i.id}`} className={`${s.card} scroll-mt-20`}>
         <div className={s.header}><p className={s.cardTitle}>{`${period(i.period)} · ${i.number}`}</p><StatusBadge tone={st.badgeTone}>{st.label}</StatusBadge></div>
         <Link prefetch={false} className={`${s.inlineLink} inline-flex min-h-[var(--target)] items-center justify-self-start`} href={`/vendor/tagihan/${d.tenant.id}/cetak/${i.id}`}>{`Cetak tagihan ${i.number}`}</Link>
         <dl className={s.pairs}>
@@ -165,8 +165,11 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
       </li>
     );
   };
-  // A bill with nothing left to do folds away; a paid one with a transfer or a slip that still waits stays in sight.
-  const waits = (i: ConsoleInvoice) => i.state === "issued" || i.transfers.some((t) => t.state === "recorded") || (i.withholding !== null && i.withholding.slip?.state !== "accepted") || (i.vat_status === "pkp" && !i.tax_invoice);
+  // What a review is about: the payment attempt and its bill. A review about tax names its month instead.
+  const attempts = new Map(d.invoices.flatMap((i) => i.attempts.map((a) => [a.id, { i, a }] as const)));
+  const reviewed = new Set(d.reviews.map((v) => v.subject_id && attempts.get(v.subject_id)?.i.id));
+  // A bill with nothing left to do folds away; a paid one with a transfer or a slip that still waits, or named under Perlu ditinjau, stays in sight.
+  const waits = (i: ConsoleInvoice) => i.state === "issued" || reviewed.has(i.id) || i.transfers.some((t) => t.state === "recorded") || (i.withholding !== null && i.withholding.slip?.state !== "accepted") || (i.vat_status === "pkp" && !i.tax_invoice);
   const current = d.invoices.filter(waits);
   const settled = d.invoices.filter((i) => !waits(i));
   return (
@@ -183,10 +186,14 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
           <section className={s.section} aria-labelledby="tinjauan">
             <h2 id="tinjauan" className={s.sectionTitle}>Perlu ditinjau</h2>
             <ul className={`${s.cards} ${s.cardsAlways}`}>
-              {d.reviews.map((v, k) => (
-                <li key={k} className={s.card}><p className={s.cardTitle}>{REVIEW[v.kind] ?? v.kind}</p>
-                  <p className={s.boxMuted}>{v.period ? `Periode ${period(v.period)}` : `Sejak ${when(v.created_at)}`}</p></li>
-              ))}
+              {d.reviews.map((v, k) => {
+                const at = v.subject_id ? attempts.get(v.subject_id) : undefined;
+                return (
+                  <li key={k} className={s.card}><p className={s.cardTitle}>{REVIEW[v.kind] ?? v.kind}</p>
+                    {at && <a className={`${s.rowLink} justify-self-start`} href={`#tagihan-${at.i.id}`}>{`${at.i.number} · ${at.a.reff_id}`}</a>}
+                    <p className={s.boxMuted}>{v.period ? `Periode ${period(v.period)}` : `Sejak ${when(v.created_at)}${at ? `. Pembayaran sekarang: ${(ATTEMPT[at.a.state] ?? at.a.state).toLowerCase()}` : ""}`}</p></li>
+                );
+              })}
             </ul>
           </section>
         )}
@@ -214,10 +221,11 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
           )}
           {d.invoices.length === 0 ? <ListEmpty title="Belum ada tagihan." /> : (
             <>
-              {current.length > 0 && <ul className={`${s.cards} ${s.cardsAlways}`}>{current.map(billCard)}</ul>}
+              {/* One bill a row: a card holds forms and payment references. */}
+              {current.length > 0 && <ul className={`${s.cards} ${s.cardsAlways} grid-cols-1!`}>{current.map(billCard)}</ul>}
               {settled.length > 0 && (
                 <Disclosure summary={`${settled.length} tagihan selesai`}>
-                  <ul className={`${s.cards} ${s.cardsAlways}`}>{settled.map(billCard)}</ul>
+                  <ul className={`${s.cards} ${s.cardsAlways} grid-cols-1!`}>{settled.map(billCard)}</ul>
                 </Disclosure>
               )}
             </>

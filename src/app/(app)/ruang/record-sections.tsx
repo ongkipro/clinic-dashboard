@@ -50,7 +50,7 @@ export function FinishedRecord({ record, item, ctx, fallback, devices, controls 
       <Suspense fallback={null}><FillerCard visit={r.visit_id} item={r.plan_item_id} /></Suspense>
       <section aria-label={`Kontrol ${r.name}`} className="grid min-w-0 justify-items-start gap-2">
         <h3 className="m-0 text-sm font-semibold">Kontrol</h3>
-        {r.control && <p className={muted}>{r.control.outcome === "booked" && r.control.starts_at ? `Janji kontrol sudah dibuat: ${moment(r.control.starts_at, record.timezone)}.` : r.control.outcome ? CONTROL_OUTCOME[r.control.by_room ? "withdrawn" : r.control.outcome] : `Kontrol diminta untuk ${day(r.control.wanted_on)}. Menunggu resepsionis.`}</p>}
+        {r.control && <p className={muted}>{r.control.outcome === "booked" && r.control.starts_at ? `Janji kontrol sudah dibuat: ${moment(r.control.starts_at, record.timezone)}.` : r.control.outcome ? CONTROL_OUTCOME[r.control.by_room ? "withdrawn" : r.control.outcome] : `Kontrol diminta untuk ${day(r.control.wanted_on)}. Menunggu front office.`}</p>}
         {r.control && !r.control.outcome
           ? <ControlWithdrawForm ctx={ctx} id={r.control.id} name={r.name} />
           : <ControlForm again={r.control?.outcome === "booked"} ctx={ctx} execution={r.execution_id} name={r.name} suggested={controls.filter((x) => x > record.today)} from={plus(record.today, 1)} to={plus(record.today, 366)} />}

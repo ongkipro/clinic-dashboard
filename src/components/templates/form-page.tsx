@@ -57,10 +57,10 @@ export function FormRow({ label, help, htmlFor, children }: { label: string; hel
 
 /** The end of a form: a muted note at the left, the buttons at the right (Batal first, the main one last). In the flow of the page, so it
  *  never covers a field. After FormColumns it ends the main column: the save button stands under the fields, not under the side cards. */
-export function FormFoot({ note, children }: { note?: React.ReactNode; children: React.ReactNode }) {
+export function FormFoot({ note, noteId, children }: { note?: React.ReactNode; noteId?: string; children: React.ReactNode }) {
   return (
     <div data-slot="form-foot" className="flex min-w-0 flex-wrap items-center justify-between gap-3 print:hidden">
-      {note && <p className={cn(FIELD_HINT, "min-w-0 max-w-[65ch] flex-[1_1_14rem]")}>{note}</p>}
+      {note && <p id={noteId} className={cn(FIELD_HINT, "min-w-0 max-w-[65ch] flex-[1_1_14rem]")}>{note}</p>}
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 max-[699px]:w-full max-[699px]:*:flex-auto">{children}</div>
     </div>
   );

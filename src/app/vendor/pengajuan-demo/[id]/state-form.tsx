@@ -5,12 +5,14 @@
 import { useState } from "react";
 import { NativeSelect } from "../../../../components/ui/native-select";
 import { DEMO_STATES, STATE_LABEL, type DemoState } from "../../../../modules/vendor/demo/labels";
-import { post } from "../../_lib/post";
+import { usePostHere } from "../../_lib/use-post";
 import s from "../../_lib/console.module.css";
 
-export function StateForm({ id, state }: { id: string; state: DemoState }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+/** `quiet`: another button of the page is the filled one. */
+export function StateForm({ id, state, quiet = false }: { id: string; state: DemoState; quiet?: boolean }) {
+  const { busy, run, refresh, setError, alert } = usePostHere();
+  const [seen, setSeen] = useState(state); // as in FollowForm: shown or saved here, never changed by a refresh
+  const [saved, setSaved] = useState(false);
   return (
     <section className={s.section} aria-labelledby="pengajuan-ubah">
       <h2 id="pengajuan-ubah" className={s.sectionTitle}>
@@ -20,26 +22,26 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
         method="post"
         className={s.fieldset}
         aria-labelledby="pengajuan-ubah"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
           if (busy) return;
-          const f = new FormData(e.currentTarget);
-          const to = String(f.get("state") ?? "");
+          const form = e.currentTarget;
+          const f = new FormData(form);
+          const to = String(f.get("state") ?? "") as DemoState;
           const note = String(f.get("note") ?? "").trim();
-          if (to === state && !note) return setError("Pilih status lain, atau tulis catatan tindak lanjut.");
-          setBusy(true);
-          setError(undefined);
-          const r = await post("demo-application-set", { id, state: to, expected: state, note });
-          setBusy(false);
-          if (!r.ok) return setError(r.message);
-          window.location.reload();
+          setSaved(false);
+          if (to === seen && !note) return setError("Pilih status lain, atau tulis catatan tindak lanjut.");
+          run("demo-application-set", { id, state: to, expected: seen, note }, () => {
+            setSeen(to);
+            setSaved(true);
+            const field = form.elements.namedItem("note") as HTMLTextAreaElement;
+            if (field.value.trim() === note) field.value = ""; // written into the history; what was typed meanwhile stays
+            refresh();
+          });
         }}
       >
-        {error && (
-          <p className={s.alert} role="alert">
-            {error}
-          </p>
-        )}
+        {alert}
+        {saved && <p className={s.notice} role="status">Status dan catatan disimpan.</p>}
         <div className={s.field}>
           <label className={s.label} htmlFor="pengajuan-status">
             Status
@@ -62,7 +64,7 @@ export function StateForm({ id, state }: { id: string; state: DemoState }) {
           </p>
         </div>
         <div className={s.actions}>
-          <button type="submit" className={s.primary} aria-disabled={busy || undefined}>
+          <button type="submit" className={quiet ? s.plain : s.primary} aria-disabled={busy || undefined}>
             Simpan
           </button>
         </div>

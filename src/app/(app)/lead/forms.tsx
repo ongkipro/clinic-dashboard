@@ -169,7 +169,8 @@ export function CreateLeadForm({ ctx, campaigns, services }: { ctx: RenderedCont
 }
 
 // Ubah Status: the next step (the database checks its fact), Tandai Hilang, Buka Kembali. `held`: the step cannot be taken yet from this page
-// (an unmatched lead must be matched first), so the button is disabled with the blocker as its description instead of offered and refused.
+// (an unmatched lead must be matched first). Until the step is ready the button stays in reach, sends nothing and is described by the blocker (the
+// database checks the same fact, 0577).
 // after: another step of the page comes first (the first answer), so this button is quiet.
 export function StageForms({ ctx, lead, stage, next, ready, blocker, held, after }: {
   ctx: RenderedContext; lead: string; stage: string; next?: { to: string; label: string }; ready: boolean; blocker: React.ReactNode; held?: boolean; after?: boolean;
@@ -193,9 +194,9 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker, held, after
       {next && (
         <form action={act} key={`n${s.n ?? 0}`} aria-label="Tahap berikutnya" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value={next.to} />
-          {!ready && blocker && <p id={`${id}-blk`} role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">{blocker}</p>}
+          {(!ready || held) && blocker && <p id={`${id}-blk`} role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">{blocker}</p>}
           <FormNotice answer={s} />
-          <Button type="submit" variant={after ? "outline" : "default"} disabled={held} aria-disabled={pending || held} aria-describedby={held && blocker ? `${id}-blk` : undefined} className="justify-self-start">{next.label}</Button>
+          <SubmitButton variant={after ? "outline" : "default"} aria-disabled={pending || held || !ready} aria-describedby={(!ready || held) && blocker ? `${id}-blk` : undefined} className="justify-self-start">{next.label}</SubmitButton>
         </form>
       )}
       {/* The negative outcome stays behind its own control (one tinted action per view; the reason list opens on demand). */}
@@ -312,7 +313,7 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
         {reach && <Button asChild variant="outline" size="icon-sm"><a href={reach.href} title={`Hubungi lewat ${reach.by}`} aria-label={`Hubungi ${name} lewat ${reach.by}`}>{reach.icon}</a></Button>}
         {hiddenNumber && (tel.phone
           ? <a href={`tel:${tel.phone}`} className="inline-flex min-h-[var(--target)] items-center gap-1.5 text-sm font-medium tabular-nums text-foreground"><Phone aria-hidden="true" className="size-4" /><span className="sr-only">{`Telepon ${name} `}</span>{formatPhone(tel.phone)}</a>
-          : <form action={ask} aria-label={`Tampilkan nomor ${name}`}><ContextFields ctx={ctx} /><input type="hidden" name="followup" value={id} /><Button type="submit" variant="ghost" size="sm" aria-disabled={asking}>Tampilkan Nomor<span className="sr-only">{` ${name}`}</span></Button></form>)}
+          : <form action={ask} aria-label={`Tampilkan nomor ${name}`}><ContextFields ctx={ctx} /><input type="hidden" name="followup" value={id} /><Button type="submit" variant="outline" size="sm" aria-disabled={asking}>Tampilkan Nomor<span className="sr-only">{` ${name}`}</span></Button></form>)}
         {!thanks && <Button type="button" variant="outline" size="sm" aria-expanded={open === "done"} onClick={() => setOpen(open === "done" ? "" : "done")}><Check aria-hidden="true" />Selesai<span className="sr-only">{` ${name}`}</span></Button>}
       </>}
       more={

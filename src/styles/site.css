@@ -6,9 +6,10 @@
   --site-head: var(--font-sans);
   --site-head-weight: 600;
   --site-head-track: -0.015em;
+  /* The share of the width (here and at h1 below) keeps whole words on a phone with 200 % text; at normal size it never binds. */
   --site-h1: clamp(2.125rem, 1.6rem + 2.4vw, 3.25rem);
-  --site-h2: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
-  --site-h3: 1.125rem;
+  --site-h2: min(clamp(1.5rem, 1.3rem + 0.9vw, 2rem), 10vw);
+  --site-h3: min(1.125rem, 7.5vw);
   --site-r-card: 14px;
   --site-r-photo: 18px;
   --site-r-button: 1.75rem; /* a full pill on one line, no ball when large text takes three */
@@ -36,8 +37,8 @@
   --site-head-weight: 500;
   --site-head-track: -0.005em;
   --site-h1: clamp(2.25rem, 1.6rem + 2.9vw, 3.625rem);
-  --site-h2: clamp(1.625rem, 1.35rem + 1.1vw, 2.25rem);
-  --site-h3: 1.25rem;
+  --site-h2: min(clamp(1.625rem, 1.35rem + 1.1vw, 2.25rem), 10vw);
+  --site-h3: min(1.25rem, 7.5vw);
   --site-r-card: 24px;
   --site-r-photo: 28px;
   --site-gap: clamp(4rem, 8vw, 7rem);
@@ -51,7 +52,7 @@
   --site-head-weight: 800;
   --site-head-track: -0.02em;
   --site-h1: clamp(2.25rem, 1.5rem + 3.4vw, 4rem);
-  --site-h2: clamp(1.625rem, 1.3rem + 1.4vw, 2.5rem);
+  --site-h2: min(clamp(1.625rem, 1.3rem + 1.4vw, 2.5rem), 10vw);
   --site-r-card: 0px;
   --site-r-photo: 0px;
   --site-r-button: 8px;
@@ -72,7 +73,6 @@
     overflow-wrap: anywhere;
     text-wrap: balance;
   }
-  /* The share of the width keeps whole words on a phone with 200 % text; at normal size it never binds. */
   [data-mood] h1 { font-size: min(var(--site-h1), 12vw); line-height: 1.08; }
   [data-mood] h1.site-long { font-size: min(calc(var(--site-h1) * 0.8), 9.5vw); line-height: 1.14; }
   [data-mood] h2 { font-size: var(--site-h2); line-height: 1.15; }

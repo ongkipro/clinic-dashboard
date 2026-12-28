@@ -81,7 +81,7 @@ async function Body({ params }: { params: Promise<{ requestId: string }> }) {
             {r.moves.map((m) => (
               <li key={m.id} className="grid min-w-0 gap-0.5 border-t border-border py-2.5 first:border-t-0 first:pt-0 last:pb-0">
                 <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{moveLabel(m)}</p>
-                <p className="m-0 text-sm [overflow-wrap:anywhere]">{m.lines.map((l) => `${item.get(l.item_id)?.name ?? "Bahan"} ${amount(l.quantity, item.get(l.item_id)?.unit ?? "")} (batch ${l.batch_no})`).join(", ")}</p>
+                <p className="m-0 text-sm [overflow-wrap:anywhere]">{m.lines.map((l) => `${item.get(l.item_id)?.name ?? "Bahan"} · ${amount(l.quantity, item.get(l.item_id)?.unit ?? "")} (batch ${l.batch_no})`).join(", ")}</p>
                 <p className={muted}>{[m.reason, m.by, when(m.at, tz)].filter(Boolean).join(" · ")}</p>
               </li>
             ))}

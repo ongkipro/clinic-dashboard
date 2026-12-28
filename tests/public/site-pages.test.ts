@@ -8,7 +8,7 @@ import type { PublicDoctorDto } from "../../src/modules/public-site/doctors";
 import { siteLinks } from "../../src/modules/public-site/links";
 import { normalizeLook } from "../../src/modules/public-site/look";
 import { askOf, buildPage, type PageAsk, type SiteInput } from "../../src/modules/public-site/pages";
-import { branchLd, homeLd, pageWords } from "../../src/modules/public-site/structured";
+import { branchLd, doctorLd, homeLd, pageWords } from "../../src/modules/public-site/structured";
 import type { PublicBranchDto, PublicSiteDto, PublicTreatmentDto } from "../../src/modules/public-site/snapshot";
 import { sitePageShown } from "../../src/modules/public-site/shown";
 import { MOODS } from "../../src/site-designs/_contract";
@@ -142,6 +142,14 @@ describe("structured data and titles", () => {
     expect(ld).toContain('"validFrom":"2026-12-31"');
     expect(ld).not.toMatch(/Review|Rating|priceRange/);
     expect(JSON.stringify(branchLd(dto(), dto().branches[0], url))).toContain('"BreadcrumbList"');
+  });
+  it("a doctor's own words are no medicalSpecialty, and a branch with the clinic's name does not get it twice", () => {
+    const ld = JSON.stringify(doctorLd(dto(), doctor("ani"), url));
+    expect(ld).toContain('"@type":"Physician"');
+    expect(ld).not.toMatch(/medicalSpecialty|Jerawat/);
+    const named = branch("dago", { name: "Klinik Senja Dago" });
+    expect(JSON.stringify(branchLd(dto(), named, url))).toContain('"name":"Klinik Senja Dago"');
+    expect(JSON.stringify(branchLd(dto(), branch("dago"), url))).toContain('"name":"Klinik Senja, Cabang dago"');
   });
   it("names the city only when it is known", () => {
     expect(pageWords(dto(), "Bandung").home.title).toBe("Klinik Senja, klinik kecantikan di Bandung");

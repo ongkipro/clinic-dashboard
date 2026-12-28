@@ -173,8 +173,7 @@ try {
   const lf = form(m, "Catat ketidakhadiran");
   await pickOption(lf.getByLabel("Staf", { exact: true }), { label: doc1 });
   await pickOption(lf.getByLabel("Jenis", { exact: true }), "leave");
-  await lf.getByLabel("Dari tanggal", { exact: true }).fill(addDays(next, 3));
-  await lf.getByLabel("Sampai tanggal", { exact: true }).fill(addDays(next, 4));
+  await lf.getByLabel("Tanggal", { exact: true }).fill(`${addDays(next, 3)} sampai ${addDays(next, 4)}`);
   await lf.getByLabel("Alasan", { exact: true }).fill("Cuti tahunan");
   await lf.getByRole("button", { name: "Catat" }).click();
   await m.locator("main:visible").getByRole("list", { name: "Cuti dan izin minggu ini" }).waitFor();

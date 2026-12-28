@@ -72,7 +72,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (view === "siap") {
     const rows = d.d.convertible;
     return (
-      <ListPage as="section" title="Piutang & Refund" subtitle="Kunjungan selesai yang tagihannya belum lunas." tabs={tabs}
+      <ListPage noun="kunjungan" as="section" title="Piutang & Refund" subtitle="Kunjungan selesai yang tagihannya belum lunas." tabs={tabs}
         state={rows.length === 0 ? { kind: "empty", message: "Tidak ada kunjungan dengan sisa tagihan." } : { kind: "rows" }}>
         <RowList label="Kunjungan dengan sisa tagihan">
           {rows.map((v) => (
@@ -93,7 +93,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const who = (r: Receivable) => (r.collector ? nameParts(r.collector)[0] : "Belum ada");
   const badge = (r: Receivable) => <StatusBadge tone={RECEIVABLE_STATE[r.state][1]}>{RECEIVABLE_STATE[r.state][0]}</StatusBadge>;
   return (
-    <ListPage pane as="section" title="Piutang & Refund" subtitle="Tagihan yang belum dilunasi pasien." tabs={tabs} figures={open.length > 0 && <PiutangFigures rows={all} />}
+    <ListPage pane noun="piutang" as="section" title="Piutang & Refund" subtitle="Tagihan yang belum dilunasi pasien." tabs={tabs} figures={open.length > 0 && <PiutangFigures rows={all} />}
       toolbar={(
         <SecondTrack label="Filter piutang" short="Umur" items={[
           { label: "Semua", href: bucketHref({}), active: !settled && !umur, count: open.length },

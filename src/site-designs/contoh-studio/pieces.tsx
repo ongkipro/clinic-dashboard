@@ -249,7 +249,7 @@ export type SimpleTreatmentIndexListProps = {
   hidePrice?: boolean;
 };
 
-/** Compact table-of-contents list for branch pages (name and optional price). */
+/** Compact table-of-contents list for branch pages (name and optional price). No numbers: the section heading above it has one. */
 export function SimpleTreatmentIndexList({
   treatments,
   hidePrice = false,
@@ -257,17 +257,14 @@ export function SimpleTreatmentIndexList({
   if (treatments.length === 0) return null;
 
   return (
-    <ol className="m-0 list-none border-t border-[var(--separator)] p-0">
-      {treatments.map((treatment, idx) => (
+    <ul className="m-0 list-none border-t border-[var(--separator)] p-0">
+      {treatments.map((treatment) => (
         <li key={treatment.slug} className="border-b border-[var(--separator)]">
           <a
             href={treatment.href}
             className={`${styles.tocLink} group/row grid min-h-[44px] gap-x-6 gap-y-2 py-5 text-[var(--label)] no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] min-[700px]:grid-cols-12 min-[700px]:items-baseline`}
           >
-            <div className="flex min-w-0 items-baseline gap-4 min-[700px]:col-span-8">
-              <span aria-hidden="true" className={`${styles.numeral} shrink-0 text-[0.875rem]`}>
-                {formatIndex(idx)}
-              </span>
+            <div className="min-w-0 min-[700px]:col-span-8">
               <h3
                 className={`${styles.display} m-0 text-[length:var(--site-h3)] text-[var(--label)] transition-colors group-hover/row:text-tint-ink`}
               >
@@ -275,14 +272,14 @@ export function SimpleTreatmentIndexList({
               </h3>
             </div>
             {!hidePrice && treatment.price ? (
-              <div className="pl-8 text-[0.9375rem] tabular-nums text-[var(--label-2)] [overflow-wrap:anywhere] min-[700px]:col-span-4 min-[700px]:pl-0 min-[700px]:text-right">
+              <div className="text-[0.9375rem] tabular-nums text-[var(--label-2)] [overflow-wrap:anywhere] min-[700px]:col-span-4 min-[700px]:text-right">
                 {treatment.price}
               </div>
             ) : null}
           </a>
         </li>
       ))}
-    </ol>
+    </ul>
   );
 }
 

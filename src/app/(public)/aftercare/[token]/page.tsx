@@ -29,9 +29,10 @@ import { buttonVariants } from "../../../../components/ui/button";
 
 export const metadata: Metadata = { title: "Halaman Pasien", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-const shell = "min-h-dvh bg-[var(--bg-grouped)] px-4 pb-10 pt-[max(env(safe-area-inset-top),32px)] text-[var(--label)] min-[700px]:px-5";
+// The share of the width leaves room for whole words on a phone with 200 % text; at normal size it hardly binds.
+const shell = "min-h-dvh bg-[var(--bg-grouped)] px-[min(1rem,4.5vw)] pb-10 pt-[max(env(safe-area-inset-top),32px)] text-[var(--label)] min-[700px]:px-5";
 const panel = "mx-auto grid w-full max-w-[640px] grid-cols-[minmax(0,1fr)] gap-6 [overflow-wrap:anywhere]";
-const card = "grid min-w-0 content-start gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-4";
+const card = "grid min-w-0 content-start gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-[min(1rem,4.5vw)]";
 // Never wider than "Perawatan" fits on a phone: with doubled text the word broke in the middle.
 const title = "m-0 text-[min(2rem,14.5vw)] font-bold leading-tight";
 const quiet = "m-0 text-[0.94rem] text-[var(--label-2)]";
@@ -126,8 +127,8 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
   const soon = new Date(now.getTime() + 14 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const pickup = new Date(now.getTime() + 29 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const next = p.appointments[0] && new Date(p.appointments[0].starts_at).toLocaleDateString("en-CA", { timeZone: tz });
-  // A new patient has nothing for the second column yet: the card to write to the clinic stands there then, so a wide screen is not half empty.
-  const beside = [p.packages, p.plan, p.routine, p.products, p.again, p.aftercare, p.receipts].some((x) => x.length > 0);
+  // A new patient has nothing (or only a receipt) for the second column yet: the card to write to the clinic stands there then, so a wide screen is not half empty.
+  const beside = [p.packages, p.plan, p.routine, p.products, p.again, p.aftercare].some((x) => x.length > 0);
   const write = (
     <Card id="pesan" name="Tulis ke Klinik" note="Dijawab pada jam buka klinik.">
       {p.requests.length > 0 && (
@@ -208,7 +209,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
             <ul className={list}>{p.products.map((x, i) => (
               <li key={i} className="grid gap-1">
                 <h3 className="m-0 text-[1rem] font-semibold">{x.name}</h3>
-                {x.external && <p className="m-0 font-semibold text-[var(--warning)]">OBAT LUAR, tidak untuk diminum</p>}
+                {x.external && <p className="m-0 font-semibold text-[var(--warning)]">OBAT LUAR, TIDAK UNTUK DIMINUM</p>}
                 <p className="m-0 whitespace-pre-line">{x.use ?? "Pakai sesuai penjelasan klinik."}</p>
                 <p className={quiet}>{[x.until && `Pakai sebelum ${dayOf(x.until)}`, x.storage && STORE_LABEL[x.storage], `diterima ${dayOf(x.on)}`].filter(Boolean).join(" · ")}</p>
               </li>
@@ -269,7 +270,7 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
         ) : p.state === "otp_locked" ? (
           <p role="alert" className={warning}>{warningIcon}Terlalu banyak percobaan. Coba lagi dalam 15 menit atau hubungi klinik.</p>
         ) : (
-          <section className="rounded-[var(--radius-group)] bg-[var(--surface)] p-4">
+          <section className="rounded-[var(--radius-group)] bg-[var(--surface)] p-[min(1rem,4.5vw)]">
             <OtpFlow token={token} initial={p.state === "otp_sent" ? "code" : "send"} maskedPhone={p.masked_phone} by={p.code_by} canSend={p.can_send} />
           </section>
         )}

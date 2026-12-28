@@ -17,7 +17,7 @@ export function BranchPriceTab({ itemId, prices, canEdit }: { itemId: string; pr
         return [b.name, `${rupiah(s.now)}${s.overridden ? " (harga khusus)" : " (ikut harga normal)"}${s.next ? `, mulai ${day(s.next.effectiveFrom, b.timezone)}: ${s.next.price === null ? "harga normal" : rupiah(s.next.price)}` : ""}`];
       })} />
       <Button asChild variant="outline" size="sm" className="justify-self-start">
-        <Link href={`/katalog/harga-cabang/${itemId}`} className="no-underline">{canEdit ? "Atur harga cabang" : "Lihat harga cabang"}</Link>
+        <Link href={`/katalog/harga-cabang/${itemId}`} className="no-underline">{canEdit ? "Atur Harga Cabang" : "Lihat Harga Cabang"}</Link>
       </Button>
     </div>
   );

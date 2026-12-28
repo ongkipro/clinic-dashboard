@@ -203,7 +203,7 @@ export function DecideVersionForm({ ctx, version, label }: { ctx: RenderedContex
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" name="action" value="activate" variant="outline" aria-disabled={pending}>Berlakukan</Button>
-        <Button type="submit" name="action" value="cancel" variant="ghost" aria-disabled={pending}>Batalkan Draf</Button>
+        <Button type="submit" name="action" value="cancel" variant="outline" aria-disabled={pending}>Batalkan Draf</Button>
       </div>
     </form>
   );
