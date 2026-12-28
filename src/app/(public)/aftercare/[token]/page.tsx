@@ -126,6 +126,26 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
   const soon = new Date(now.getTime() + 14 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const pickup = new Date(now.getTime() + 29 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const next = p.appointments[0] && new Date(p.appointments[0].starts_at).toLocaleDateString("en-CA", { timeZone: tz });
+  // A new patient has nothing for the second column yet: the card to write to the clinic stands there then, so a wide screen is not half empty.
+  const beside = [p.packages, p.plan, p.routine, p.products, p.again, p.aftercare, p.receipts].some((x) => x.length > 0);
+  const write = (
+    <Card id="pesan" name="Tulis ke Klinik" note="Dijawab pada jam buka klinik.">
+      {p.requests.length > 0 && (
+        <ul className={list}>
+          {p.requests.map((r) => (
+            <li key={r.id} className="grid gap-1">
+              <p className="m-0 font-semibold">{REQUEST_TEXT[r.kind]}</p>
+              {r.items && <p className="m-0">{r.items.map((i) => `${i.quantity} ${i.name}`).join(", ")}. Diambil di {r.branch}{r.wish_on ? `, ${dayOf(r.wish_on)}` : ""}.</p>}
+              {r.note && <p className="m-0 whitespace-pre-line">{r.note}</p>}
+              <p className={quiet}>{at(r.at, tz, { day: "numeric", month: "long" })} · {r.done ? "Sudah ditangani" : "Menunggu klinik"}</p>
+              {r.answer && <p className="m-0 whitespace-pre-line rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3"><span className="font-semibold">Klinik: </span>{r.answer}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.can_write ? <AskForm token={token} /> : <p className="m-0">Klinik sedang tidak menerima pesan lewat halaman ini.</p>}
+    </Card>
+  );
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="grid min-w-0 gap-6">
@@ -135,7 +155,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
               <p className="m-0">Belum ada jadwal. Pilih waktu yang cocok untuk Anda.</p>
               <a href={book} rel="noreferrer" className={`${buttonVariants()} min-h-[var(--target)] justify-self-start px-6 text-[1rem] font-semibold`}>Buat Janji</a>
             </>
-          ) : <p className="m-0">Belum ada jadwal. Tulis ke klinik di bawah untuk membuat jadwal.</p>) : (
+          ) : <p className="m-0">Belum ada jadwal. Tulis ke klinik untuk membuat jadwal.</p>) : (
             <ul className={list}>{p.appointments.map((v) => <Visit key={v.id} v={v} pay={pay.find((x) => x.appointment_id === v.id)} token={token} write={p.can_write} today={today} last={last} />)}</ul>
           )}
         </Card>
@@ -155,24 +175,10 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
             ) : <PrevisitForm token={token} female={p.female} before={p.answers?.answers ?? null} />}
           </Card>
         )}
-        <Card id="pesan" name="Tulis ke Klinik" note="Dijawab pada jam buka klinik.">
-          {p.requests.length > 0 && (
-            <ul className={list}>
-              {p.requests.map((r) => (
-                <li key={r.id} className="grid gap-1">
-                  <p className="m-0 font-semibold">{REQUEST_TEXT[r.kind]}</p>
-                  {r.items && <p className="m-0">{r.items.map((i) => `${i.quantity} ${i.name}`).join(", ")}. Diambil di {r.branch}{r.wish_on ? `, ${dayOf(r.wish_on)}` : ""}.</p>}
-                  {r.note && <p className="m-0 whitespace-pre-line">{r.note}</p>}
-                  <p className={quiet}>{at(r.at, tz, { day: "numeric", month: "long" })} · {r.done ? "Sudah ditangani" : "Menunggu klinik"}</p>
-                  {r.answer && <p className="m-0 whitespace-pre-line rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3"><span className="font-semibold">Klinik: </span>{r.answer}</p>}
-                </li>
-              ))}
-            </ul>
-          )}
-          {p.can_write ? <AskForm token={token} /> : <p className="m-0">Klinik sedang tidak menerima pesan lewat halaman ini.</p>}
-        </Card>
+        {beside && write}
       </div>
       <div className="grid min-w-0 gap-6">
+        {!beside && write}
         {p.packages.length > 0 && (
           <Card id="sesi" name="Sisa Sesi Paket">
             <ul className={list}>{p.packages.map((x, i) => <li key={i} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4"><span className="min-w-0">{x.name}{x.until && <span className={`block ${quiet}`}>Berlaku sampai {dayOf(x.until)}</span>}{x.until && x.until <= soon && <span className="mt-1 inline-block rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-2 py-0.5 text-[0.875rem] font-semibold text-[var(--warning)]">Segera berakhir</span>}</span><strong className="tabular-nums">{x.left} sesi</strong></li>)}</ul>

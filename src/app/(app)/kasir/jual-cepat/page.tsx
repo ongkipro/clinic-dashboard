@@ -2,6 +2,7 @@
 // pharmacist (Serahkan), paid first. Products at the left, the bill at the right (IssueForm). The search filters the loaded products; the reader returns at
 // most 50 (kasir_counter_items), so it asks the server instead when the list is full or a search is set.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { activeZone } from "../../active-zone";
 import { BranchSelect } from "../../../../components/shell/branch-select";
@@ -38,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {/* GF-1: what has come in is a task of now and stands above the products; who still waits stands folded under them */}
       {there.length > 0 && <div id="ditunggu" className="min-w-0 scroll-mt-20"><ListCard title="Barang yang ditunggu sudah ada" note="Kabari pasiennya, lalu tekan Sudah Dikabari."><WaitList ctx={d.ctx} rows={there} /></ListCard></div>}
       {d.request && (
-        <p role="status" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm [overflow-wrap:anywhere]">{`Permintaan ${d.request.patient.name} dari Halaman Pasien sudah masuk ke tagihan.${d.request.gone.length ? ` Tidak bisa dijual di sini sekarang: ${d.request.gone.join(", ")}.` : ""}`}</p>
+        <p role="status" className="m-0 rounded-lg border border-border bg-card px-4 py-3 text-sm [overflow-wrap:anywhere]">{`Permintaan ${d.request.patient.name} dari Halaman Pasien sudah masuk ke tagihan.${d.request.gone.length ? ` Tidak bisa dijual di sini sekarang: ${d.request.gone.join(", ")}.` : ""} Setelah tagihan terbit, jawab pasien di `}<Link href="/jadwal/permintaan-pasien" prefetch={false} className="font-medium text-tint-ink underline underline-offset-4">Permintaan Pasien</Link> supaya permintaannya selesai.</p>
       )}
       {/* A bill of one branch: another branch starts an empty one. A search without a match keeps the chosen lines. */}
       <IssueForm tz={await activeZone()} key={`${d.branch.id}${d.request?.id ?? ""}`} buyer={d.request?.patient} former={d.former} offers={d.offers} ctx={d.ctx} branch={branch} initial={d.request?.lines.map((l) => ({ item_id: l.item_id, name: l.name, price: l.price, ended: l.ended, stock: l.stock, kind: "product" as const, quantity: l.quantity })) ?? []} options={d.items} label="Jual cepat" cari={cari}

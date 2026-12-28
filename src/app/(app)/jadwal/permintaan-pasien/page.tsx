@@ -43,12 +43,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const place = p.role === "central_cs";
   const columns: [DataColumn<Row>, ...DataColumn<Row>[]] = [
     { id: "waktu", label: "Dikirim", cell: (r) => <TwoLines main={when(r.at, r.timezone)} sub={place ? r.branch : ""} /> },
-    { id: "pasien", label: "Pasien", cell: (r) => <PersonCell name={r.patient_name} detail={r.patient_mrn} href={`/pasien/${r.patient_id}`} /> },
+    { id: "pasien", label: "Pasien", cell: (r) => <div className="@t4/page:min-w-[13rem]"><PersonCell name={r.patient_name} detail={r.patient_mrn} href={`/pasien/${r.patient_id}`} /></div> },
     { id: "jenis", label: "Permintaan", cell: badge },
     { id: "isi", label: "Isi", fill: true, cell: (r) => <TwoLines main={words(r)} sub={about(r) ?? ""} /> },
     ...(done ? [{ id: "jawaban", label: "Jawaban", cell: (r: Row) => <TwoLines main={r.answer ?? "Tanpa jawaban"} sub={ended(r)} /> },
       ...(p.role !== "central_cs" && p.rows.some((r) => r.kind === "produk") ? [{ id: "jual", label: "Aksi", numeric: true, cell: (r: Row) => (r.kind === "produk" ? sell(r) : null) }] : [])]
-      : [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Row) => <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">{next(r)}{finish(r)}</div> }]),
+      : [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Row) => <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 @t4/page:flex-nowrap">{next(r)}{finish(r)}</div> }]),
   ];
   return (
     <ListPage noun="permintaan" as="section" {...HEAD} sortLabel="Status"

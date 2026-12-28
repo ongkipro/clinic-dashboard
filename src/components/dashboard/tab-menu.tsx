@@ -16,7 +16,7 @@ export function TabMenu({ label, items, named = false, waits = false, className 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" aria-label={`${now === label ? label : `${label}: ${now}`}${elsewhere ? `, ${elsewhere} menunggu di tab lain` : ""}`} className={cn("min-w-0 gap-1.5 px-2.5 has-[>svg]:px-2.5 max-[699px]:max-w-[9.5rem]", className)}>
+        <Button variant="outline" aria-label={`${now === label ? label : `${label}: ${now}`}${elsewhere ? `, ${elsewhere} menunggu di tab lain` : ""}`} className={cn("min-w-0 gap-1.5 px-2.5 has-[>svg]:px-2.5", named ? "max-[699px]:max-w-[min(13rem,calc(100vw-86px))]" : "max-[699px]:max-w-[9.5rem]", className)}>
           <span className="truncate">{named && now !== label ? <><span className="font-normal text-muted-foreground">{`${label}: `}</span>{now}</> : now}</span>{elsewhere > 0 && <span className="tabular rounded-full bg-tint-select px-1.5 text-xs leading-5 font-medium whitespace-nowrap text-tint-ink">{`${elsewhere} di tab lain`}</span>}<ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>

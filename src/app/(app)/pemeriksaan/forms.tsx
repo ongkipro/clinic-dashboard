@@ -435,7 +435,7 @@ const LAYER_MARK: Record<string, { stroke: string; fill: string; text: string; d
 };
 
 // Four choices on a phone: two rows of two, never three and a leftover; one under the other when large text no longer fits a pair.
-const PAIRS = "max-md:grid max-md:grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,34%)),1fr))]";
+const PAIRS = "max-md:grid max-md:grid-cols-[repeat(auto-fit,minmax(min(100%,max(8.25rem,34%)),1fr))]";
 export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Mark[]; catalog: { versionId: string; name: string; kind: string }[]; editable: boolean }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(markAction, {});
   const [tpl, setTpl] = useState<string>("face_front");
