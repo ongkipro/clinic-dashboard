@@ -166,7 +166,7 @@ const BODIES: Record<string, (c: Clinic) => object> = {
   "billing-request": () => ({ kind: "server_fee_change", amountRupiah: 900_000, effectiveMonth: "2027-06" }), "billing-decide": () => ({}), "billing-cancel": () => ({}), "billing-issue": () => ({}),
   "billing-note": () => ({ evidenceRef: "TIKET-1" }), "billing-decision-request": () => ({ kind: "vat", payload: { status: "non_pkp" }, evidence: "Surat 1", responsible: "", effectiveFrom: DAY }),
   "billing-decision-decide": () => ({}), "billing-decision-cancel": () => ({}), "billing-transfer-record": () => ({ amountRupiah: 1_000, receivedOn: DAY, sender: "PT Klinik", reference: "TRF1" }),
-  "billing-transfer-decide": () => ({}), "billing-tax-invoice": () => ({ number: "0100000000000001", issuedOn: DAY }), "billing-slip-decide": () => ({}),
+  "billing-transfer-decide": () => ({}), "billing-tax-invoice": () => ({ number: "0100000000000001", issuedOn: DAY }), "billing-slip-decide": () => ({}), "billing-review-set": () => ({ close: true, seen: 0 }),
   "staff-invite": () => ({ email: `tim${randomUUID().slice(0, 8)}@vendor-sintetis.test`, roles: ["support"] }), "staff-invite-renew": () => ({}), "staff-invite-cancel": () => ({}), "staff-state": () => ({ state: "active" }),
   "staff-roles": () => ({ roles: ["support"], expectedRoles: ["support"] }), "staff-review": () => ({ expectedRoles: ["support"] }),
   "recovery-ask": () => ({ requestId: null, vendorStaffId: null, reached: "phone", met: "video", nameOk: true, note: "Ponsel hilang" }), "recovery-decide": () => ({}), "recovery-cancel": () => ({}), "recovery-review": () => ({}),

@@ -4,7 +4,7 @@ import { createElement as h, isValidElement, type ReactElement, type ReactNode, 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ visitPage: null as unknown, bill: null as unknown, receipt: null as unknown, patient: null as unknown, answer: null as unknown, receivable: {} as Record<string, unknown>, queue: { open: [], recent: [] } as Record<string, unknown>, visit: {} as unknown, asked: 0, balance: 0, role: "fo_cashier" }));
+const io = vi.hoisted(() => ({ visitPage: null as unknown, bill: null as unknown, receipt: null as unknown, patient: null as unknown, answer: null as unknown, receivable: {} as Record<string, unknown>, source: { known: false, bills: [] } as { known: boolean; bills: { id: string; number: string; issued_at: string }[] }, queue: { open: [], recent: [] } as Record<string, unknown>, visit: {} as unknown, asked: 0, balance: 0, role: "fo_cashier" }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath() {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect() {}, notFound() {} }));
@@ -16,7 +16,7 @@ vi.mock("../../src/db/rls/context", async (real) => ({ ...(await real<object>())
 vi.mock("../../src/app/(app)/kasir/paket-saldo/data", async (real) => ({ ...(await real<object>()), loadPatient: async () => io.patient }));
 vi.mock("../../src/app/(app)/kasir/data", async (real) => ({ ...(await real<object>()), loadVisit: async () => io.visitPage, loadInvoice: async () => io.bill, loadReceipt: async () => io.receipt }));
 vi.mock("../../src/app/(app)/jadwal/permintaan-pasien/asked", () => ({ AskedBill: ({ invoice }: { invoice: string }) => `Pasien belum dijawab: ${invoice}` })); // what it reads: tests/crm/request-bill.test.ts
-vi.mock("../../src/modules/cashier/receivables/receivables", async (real) => ({ ...(await real<object>()), piutang: async () => ({ receivables: [io.receivable], refunds: [], convertible: [] }) }));
+vi.mock("../../src/modules/cashier/receivables/receivables", async (real) => ({ ...(await real<object>()), piutang: async () => ({ receivables: [io.receivable], refunds: [], convertible: [] }), receivableSource: async () => io.source }));
 vi.mock("../../src/modules/cashier/kasir/kasir", async (real) => ({ ...(await real<object>()), kasirQueue: async () => io.queue, kasirVisitLines: async () => { io.asked++; return io.visit; } }));
 vi.mock("../../src/modules/balance/balance", async (real) => ({ ...(await real<object>()), patientBalance: async () => ({ balance: io.balance }) }));
 vi.mock("../../src/modules/packages/schedules/schedules", async (real) => ({ ...(await real<object>()), instalmentSchedules: async () => ({ schedules: [], open: 0, can_set: false }) }));
@@ -160,9 +160,28 @@ describe("Asal tagihan of a piutang", () => {
     io.visit = { issued: { id: "inv9", number: "INV-9", issued_at: "2026-11-18T03:00:00Z" }, later: [{ id: "inv9", number: "INV-9", issued_at: "2026-11-18T03:00:00Z" }] };
     expect((await page()).match(/aria-label="Lihat tagihan INV-9"/g) ?? []).toHaveLength(1);
   });
+  it("the bill the debt came from stands first and once, the other bills of the visit after it", async () => {
+    io.receivable = row;
+    const bill = (id: string) => ({ id, number: id.toUpperCase(), issued_at: "2026-11-18T03:00:00Z" });
+    io.source = { known: true, bills: [bill("inv-fee")] };
+    io.visit = { issued: bill("inv-9"), later: [bill("inv-fee")] };
+    const out = await page();
+    expect([...out.matchAll(/aria-label="Lihat tagihan ([\w-]+)"/g)].map((m) => m[1])).toEqual(["INV-FEE", "INV-9"]);
+    const at = ["Asal utang", "INV-FEE", "Tagihan lain di kunjungan ini", "INV-9"].map((x) => out.indexOf(x));
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    io.visit = { issued: bill("inv-fee"), later: [] };
+    expect(await page()).not.toContain("Tagihan lain di kunjungan ini"); // no empty section
+  });
+  it("when the origin is not recorded, the bills of the visit are not called its origin", async () => {
+    io.source = { known: false, bills: [] };
+    io.visit = { issued: { id: "inv9", number: "INV-9", issued_at: "2026-11-18T03:00:00Z" }, later: [] };
+    const out = await page();
+    expect(out.indexOf("Tagihan asalnya tidak tercatat")).toBeLessThan(out.indexOf("INV-9"));
+    expect([out.includes(">Tagihan kunjungan<"), out.includes("Tagihan lain di kunjungan ini")]).toEqual([true, false]);
+  });
   it("without a bill it says why, and never stands empty", async () => {
     io.visit = { issued: null, later: [] };
-    expect(await page()).toContain("Tagihannya sudah lama selesai");
+    expect(await page()).toContain("Tagihan asalnya tidak tercatat");
     io.receivable = { ...row, visit_id: null };
     io.asked = 0;
     expect(await page()).toContain("berasal dari data awal klinik");

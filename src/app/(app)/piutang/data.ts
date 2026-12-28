@@ -6,7 +6,7 @@ import { cache } from "react";
 import type { Role } from "../../../auth/policy";
 import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { piutang, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
+import { piutang, receivableSource, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
 import { payoutOptions, refundDetail, refundList, type RefundListState } from "../../../modules/cashier/refunds/refunds";
 import { messageFacts } from "../../../modules/privacy/contacts/contacts";
 import { drawerHolds } from "../../../modules/cashier/shifts/shifts";
@@ -56,20 +56,21 @@ export async function loadReceivable(id: string) {
     const collections = (await db.query(`select c.amount::bigint amount, c.method, c.received_at, rc.id receipt_id, rc.number from receivable_collections c
                                           join receipts rc on rc.tenant_id = c.tenant_id and rc.id = c.receipt_id where c.receivable_id = $1 order by c.received_at`, [id])).rows
       .map((x) => ({ amount: Number(x.amount), method: x.method as string, at: new Date(x.received_at).toISOString(), number: x.number as string, receiptId: x.receipt_id as string }));
-    // UX-14 "source visit": the visit's tagihan, through the Kasir queue of the receivable's branch (its issued tagihan stay in
+    const source = await receivableSource(db, id);
+    // UX-14 "source visit": the visit's other tagihan, through the Kasir queue of the receivable's branch (its issued tagihan stay in
     // 'open' while a remainder is owed; recently settled ones in 'recent'). invoices RLS lets only owner/finance/auditor read rows.
     // kasir_visit_lines names the visit's own bills however old they are.
-    // lazy: a consultation, addition or swap bill settled more than 2 days ago is still not listed (the page says so only when no other bill of the visit is); upgrade path: a receivable_source(id) reader (migration, R3 wave).
+    // lazy: another consultation, addition or swap bill of the visit settled more than 2 days ago is not listed; the bill the debt came from always is (`source`).
     const q = (await kasirQueue(db, r.branch_id)) as KasirQueue;
     const invoices = [...q.open, ...q.recent].filter((x) => r.visit_id !== null && x.visit_id === r.visit_id && x.state === "issued") // an imported debt has no visit
       .concat(r.visit_id === null ? [] : await visitBills(db, r.visit_id))
-      .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i)
+      .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i && !source.bills.some((b) => b.id === x.id))
       .map((x) => ({ id: x.id, number: x.number, issued_at: x.issued_at }));
     // what Saldo can pay, for who may take the payment
     const balance = role !== "auditor" && r.state === "open" ? Number((await patientBalance(db, r.patient.id)).balance) : null;
     // PR-96 reminder schedule (reminders only, never a debt).
     const schedule = (await instalmentSchedules(db, { receivableId: id })) as InstalmentSchedules;
-    return { r, lines: r.lines, collections, invoices, schedule, balance, paylater: await takesPaylater(db) };
+    return { r, lines: r.lines, collections, source, invoices, schedule, balance, paylater: await takesPaylater(db) };
   });
 }
 export async function loadRefund(id: string) {

@@ -63,7 +63,7 @@ export async function loadPatient(id: string) {
     // The reader answers a manager and FO/cashier for packages of their own branch only; asked for another one it says "not found" and the whole page did.
     const own = (k: PatientPackages["packages"][number]) => !["manager", "fo_cashier"].includes(role) || k.sold_branch.id === activeBranch;
     for (const x of p.packages.filter((k) => k.state === "active" && k.min_dp < k.price && own(k))) schedules[x.id] = (await instalmentSchedules(db, { packageId: x.id })) as InstalmentSchedules;
-    // Rulebook 14: front office types the amount of an imported DP and the database compares it, so until it is attached the amount stays on the server.
+    // Rulebook 14: front office types the amount of an imported DP and the database compares it, so until it is attached the amount stays on the server (0659: the database does not tell it either; this is the second lock).
     const blind = role === "fo_cashier";
     // The patient's deposits, newest first. Deposits table only (the auditor and finance read it, not appointments); the patient
     // id as the reader resolved it (a merged duplicate's own deposits stay with its id — lazy: a merge-aware reader would add them).

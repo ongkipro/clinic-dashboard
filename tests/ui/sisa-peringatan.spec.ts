@@ -1,6 +1,7 @@
 // Browser evidence for Sisa Bahan, Pengembalian Bahan, Peringatan Stok and Nilai Stok (PLAN rank 25 and 26, migration 0199) at 390/820/1180/1440
 // and 200 % text. The nurse sees the treated visits with something left, not the one still in treatment; is told that a part of a vial cannot go
-// back unopened (the form keeps what was typed); returns the serum and the whole vial, discards the gel; the pharmacist receives both returns into
+// back unopened (the form keeps what was chosen and typed); returns the whole vial and discards the gel in one submit, the serum left for later and
+// returned after it; the pharmacist receives both returns into
 // the main store, can only discard the opened tube, and the list is empty; the request reads issued = used + returned + discarded. The pharmacist,
 // manager and owner read the stock alerts, the owner the value per branch and in total; the front office opens none of it. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/sisa-peringatan.spec.ts out-dir
@@ -132,7 +133,13 @@ try {
   flow.push(["leftovers of treated visits listed; the visit still in treatment is not", /Ayu Lestari[\s\S]*Perlu dicatat[\s\S]*Serum Vitamin C · 4 ml/.test(list) && /Bunga Citra[\s\S]*Menunggu apoteker/.test(list) && !/Citra Dewi/.test(list)]);
   await layouts(nur.p, "/ruang/sisa", "sisa");
   await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-detail");
-  await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-kembali", async () => { await nur.p.getByText("Kembalikan ke apoteker", { exact: true }).click(); await nur.p.getByText("Belum dibuka", { exact: true }).click(); });
+  const pickIn = (group: string, option: string) => nur.p.getByRole("radiogroup", { name: group, exact: true }).getByRole("radio", { name: option, exact: true });
+  await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-campur", async () => {
+    await pickIn("Semua bahan diapakan", "Kembalikan").click();
+    await pickIn("Kondisi semua yang dikembalikan", "Belum dibuka").click();
+    await pickIn("Gel Pendingin diapakan", "Buang").click();
+    await nur.p.getByLabel("Alasan dibuang").fill("Sisa di mangkuk");
+  });
   await nur.p.goto(`${BASE}/ruang/sisa/${seed.requests.running}`);
   flow.push(["a request still in treatment offers no leftover form", await nur.p.getByText("Bahan ini masih untuk tindakan.").first().waitFor().then(() => true) && (await nur.p.getByRole("form", { name: "Catat sisa bahan" }).count()) === 0]);
   await nur.p.goto(`${BASE}/ruang/sisa/${seed.requests.disposed}`);
@@ -141,34 +148,49 @@ try {
   await measure(nur.p, "sisa-dibuang-1440", "sisa-dibuang-1440");
   await nur.p.goto(`${BASE}/ruang/sisa/${seed.requests.first}`);
   const form = nur.p.getByRole("form", { name: "Catat sisa bahan" });
-  await form.getByText("Kembalikan ke apoteker").click();
-  await form.getByText("Belum dibuka").click();
-  await form.getByLabel("Gel Pendingin", { exact: true }).fill("");
-  await form.getByRole("combobox", { name: "Batch Gel Pendingin" }).click();
+  flow.push(["nothing is chosen at first, and no amount is asked", (await pickIn("Semua bahan diapakan", "Belum").isChecked()) && (await form.getByLabel(/^Jumlah /).count()) === 0]);
+  // Two presses set every material, as before; then one is discarded and one is left for later.
+  await pickIn("Semua bahan diapakan", "Kembalikan").click();
+  await pickIn("Kondisi semua yang dikembalikan", "Belum dibuka").click();
+  await pickIn("Serum Vitamin C diapakan", "Belum").click();
+  await pickIn("Gel Pendingin diapakan", "Buang").click();
+  await form.getByLabel("Alasan dibuang").fill("Sisa di mangkuk");
+  await form.getByLabel("Jumlah Gel Pendingin", { exact: true }).fill("15");
+  const batchOf = () => form.getByRole("combobox", { name: "Batch Gel Pendingin" });
+  await batchOf().click();
   await nur.p.getByRole("option", { name: /^Batch GEL-B/ }).click();
-  await form.getByRole("combobox", { name: "Batch Gel Pendingin" }).filter({ hasText: "Batch GEL-B" }).waitFor();
-  const gelBatch = () => form.locator('input[type="hidden"][name^="b:"]').evaluateAll((es: { value: string }[]) => es.map((e) => e.value));
-  const picked = await gelBatch();
-  await form.getByLabel("Toksin Botulinum 100 U", { exact: true }).fill("40");
-  await form.getByRole("button", { name: "Kirim ke Apoteker" }).click();
+  await batchOf().filter({ hasText: "Batch GEL-B" }).waitFor();
+  const batchIds = () => form.locator('input[type="hidden"][name^="b:"]').evaluateAll((es: { value: string }[]) => es.map((e) => e.value));
+  const picked = await batchIds();
+  await form.getByLabel("Jumlah Toksin Botulinum 100 U", { exact: true }).fill("40");
+  await form.getByRole("button", { name: "Catat Sisa" }).click();
+  await nur.p.getByRole("button", { name: "Ya, Catat Sisa" }).click();
   await nur.p.getByText("Jumlah itu hanya sebagian isi vial").first().waitFor();
-  flow.push(["a part of a vial is refused as unopened; the choices and quantities stay", [
-    await form.getByRole("radio", { name: /Kembalikan ke apoteker/ }).isChecked(), await form.getByRole("radio", { name: /Belum dibuka/ }).isChecked(),
-    (await form.getByLabel("Toksin Botulinum 100 U", { exact: true }).inputValue()) === "40", (await form.getByLabel("Gel Pendingin", { exact: true }).inputValue()) === "",
-    /Batch GEL-B/.test(await form.getByRole("combobox", { name: "Batch Gel Pendingin" }).innerText()), picked.length > 0 && picked.every((x: string) => x !== "") && String(await gelBatch()) === String(picked),
+  flow.push(["a part of a vial is refused as unopened, the discard with it; the choices, amounts, batch and reason stay", [
+    await pickIn("Toksin Botulinum 100 U diapakan", "Kembalikan").isChecked(), await pickIn("Kondisi Toksin Botulinum 100 U", "Belum dibuka").isChecked(),
+    await pickIn("Gel Pendingin diapakan", "Buang").isChecked(), await pickIn("Serum Vitamin C diapakan", "Belum").isChecked(),
+    (await form.getByLabel("Jumlah Toksin Botulinum 100 U", { exact: true }).inputValue()) === "40", (await form.getByLabel("Jumlah Gel Pendingin", { exact: true }).inputValue()) === "15",
+    (await form.getByLabel("Alasan dibuang").inputValue()) === "Sisa di mangkuk", /Batch GEL-B/.test(await batchOf().innerText()),
+    picked.length > 0 && picked.every((x: string) => x !== "") && String(await batchIds()) === String(picked), !/Yang sudah dicatat/.test(await main(nur.p)),
   ]]);
-  report.batches = { picked, after: await gelBatch() };
+  report.batches = { picked, after: await batchIds() };
   await measure(nur.p, "sisa-ditolak-1440", "sisa-ditolak-1440");
-  await form.getByLabel("Toksin Botulinum 100 U", { exact: true }).fill("100");
+  await form.getByLabel("Jumlah Toksin Botulinum 100 U", { exact: true }).fill("100");
+  await batchOf().click();
+  await nur.p.getByRole("option", { name: /kedaluwarsa terdekat dulu/ }).click();
+  await form.getByLabel("Jumlah Gel Pendingin", { exact: true }).fill("25");
+  await form.getByRole("button", { name: "Catat Sisa" }).click();
+  await nur.p.getByText(/Buang Gel Pendingin · 25 ml\?.*Dikembalikan ke apoteker: Toksin Botulinum 100 U · 100 U \(belum dibuka\)\./).first().waitFor();
+  await nur.p.screenshot({ path: `${OUT}/sisa-konfirmasi.png` });
+  await nur.p.getByRole("button", { name: "Ya, Catat Sisa" }).click();
+  await ok(nur.p, "Sisa bahan dicatat: sebagian dikirim ke apoteker, sebagian dibuang.");
+  // The serum was left for later: it is still there, alone, so nothing is offered for "all".
+  await pickIn("Serum Vitamin C diapakan", "Belum").waitFor();
+  flow.push(["the material left for later stays, nothing chosen", (await pickIn("Serum Vitamin C diapakan", "Belum").isChecked()) && (await form.getByRole("radiogroup", { name: "Semua bahan diapakan" }).count()) === 0 && (await form.getByRole("radiogroup", { name: "Gel Pendingin diapakan" }).count()) === 0]);
+  await pickIn("Serum Vitamin C diapakan", "Kembalikan").click();
+  await pickIn("Kondisi Serum Vitamin C", "Belum dibuka").click();
   await form.getByRole("button", { name: "Kirim ke Apoteker" }).click();
   await ok(nur.p, "Sisa bahan dikirim ke apoteker.");
-  await form.getByText("Buang di ruang").click();
-  await form.getByLabel("Alasan dibuang").fill("Sisa di mangkuk");
-  await form.getByRole("button", { name: "Catat Dibuang" }).click();
-  await nur.p.getByText(/Buang Gel Pendingin 25 ml\?/).first().waitFor();
-  await nur.p.screenshot({ path: `${OUT}/sisa-konfirmasi.png` });
-  await nur.p.getByRole("button", { name: "Ya, Catat Dibuang" }).click();
-  await ok(nur.p, "Sisa bahan dicatat dibuang.");
   await nur.p.getByText("Semua sisa sudah dicatat. Pengembalian menunggu apoteker.").first().waitFor();
   await measure(nur.p, "sisa-selesai-1440", "sisa-selesai-1440");
 

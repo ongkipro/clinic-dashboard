@@ -805,6 +805,7 @@ describe("2.18 the lists and sheets that only read judge the actor on the wall c
     ["payment_mock_status", async () => ["select payment_mock_status($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["petty_cash_get", async () => ["select * from petty_cash_get(null, current_date, current_date)", []], ["manager"]],
     ["piutang_get", async () => ["select piutang_get(null)", []], ["manager"]],
+    ["receivable_source", async () => ["select receivable_source($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["po_approval_get", async () => ["select po_approval_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["po_get", async () => ["select po_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["pharmacist"]],
     ["po_last_prices", async () => ["select * from po_last_prices(null)", []], ["manager"]],

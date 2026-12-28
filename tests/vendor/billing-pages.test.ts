@@ -37,7 +37,7 @@ const request = (over: object) => ({ id: "0193a000-0000-7000-8000-0000000000c1",
   reason: "Penyesuaian biaya sesuai kontrak", state: "pending", requested_by: "Rina", requested_at: "2026-12-12T02:00:00Z", decided_by: null, decided_at: null, consumed: false, mine: false, ...over });
 const full = { invoices: [invoice], fee_versions: [{ amount: 1_250_000, effective_month: "2027-01", reason: "x", created_at: "2026-12-12T02:00:00Z" }],
   credits: [{ kind: "credit", amount: 100_000, remaining: 40_000, reason: "x", created_at: "2026-12-12T02:00:00Z" }],
-  reviews: [{ kind: "advice_unconfirmed", subject_id: null, period: "2026-12", created_at: "2026-12-12T02:00:00Z" }],
+  reviews: [{ id: "0193a000-0000-7000-8000-0000000000e1", kind: "advice_unconfirmed", subject_id: null, period: "2026-12", created_at: "2026-12-12T02:00:00Z", step: 0, stands: null, events: [] }],
   requests: [request({}), request({ id: "0193a000-0000-7000-8000-0000000000c2", state: "approved", decided_by: "Budi" })] };
 const detail = async (over: object = {}, state = "live") => {
   h.answer = { ok: true, role: "x", tenant: { id: T, name: "PT Klinik Sintetis", state }, plan: [], fee_versions: [], invoices: [], credits: [], reviews: [], requests: [], ...over };
@@ -119,10 +119,37 @@ describe("Pajak & Rekening", () => {
   });
 });
 
+const review = (over: object = {}) => ({ id: "0193a000-0000-7000-8000-0000000000e1", kind: "attempt_unknown", subject_id: invoice.attempts[0].id, period: null, created_at: "2026-12-12T02:00:00Z", step: 0, stands: null as string | null, events: [] as object[], ...over });
+const closed = { step: 1, events: [{ action: "close", reason: "AutoLaris: transaksi tidak ada", at: "2026-12-13T02:00:00Z", by: "Rina" }] };
 describe("the clinic page", () => {
+  it("only Keuangan closes a review; one that still stands says why and has no form (0660)", async () => {
+    for (const [role, may] of [["vendor_finance", true], ["platform_owner", false], ["vendor_auditor", false]] as const) {
+      h.roles = [role];
+      expect((await detail({ invoices: [invoice], reviews: [review()] })).includes('aria-label="Tutup Tinjauan: VND-202612-0001"'), role).toBe(may);
+      expect((await detail({ invoices: [invoice], reviews: [review(closed)] })).includes('aria-label="Buka Lagi: VND-202612-0001"'), role).toBe(may);
+    }
+    h.roles = ["vendor_finance"];
+    for (const [stands, says] of [["review_checking", "Pembayaran masih dicek otomatis ke AutoLaris"], ["review_held", "Bisa ditutup setelah status PKP"],
+      ["review_holds_bill", "minta klinik membayar lewat transfer bank dan catat transfernya, atau ajukan pembebasan"]]) {
+      const html = await detail({ invoices: [invoice], reviews: [review({ stands })] });
+      expect(html).not.toContain("Tutup Tinjauan");
+      expect(text(html)).toContain(says);
+    }
+  });
+  it("a closed review leaves Perlu ditinjau, keeps who, when and why, and its settled bill folds away (0660)", async () => {
+    const paid = { ...invoice, state: "paid", outstanding: 0, payable: 0, vat_status: "non_pkp" };
+    const html = await detail({ invoices: [paid], reviews: [review(closed)] });
+    expect(html).not.toContain("Perlu ditinjau");
+    expect(text(html)).toContain("1 tinjauan ditutup");
+    expect(text(html)).toMatch(/Ditutup oleh Rina, 13 Des 2026.*: AutoLaris: transaksi tidak ada/);
+    expect(html).toContain("1 tagihan selesai");
+    const back = text(await detail({ invoices: [paid], reviews: [review({ step: 2, events: [...closed.events, { action: "reopen", reason: null, at: "2026-12-14T02:00:00Z", by: null }] })] }));
+    expect(back).toContain("Perlu ditinjau");
+    expect(back).toMatch(/Dibuka lagi otomatis, 14 Des 2026.*: masalahnya muncul lagi/);
+  });
   it("a review names its bill and payment and leads to the card, which stays outside the fold (A15-27)", async () => {
     const paid = { ...invoice, state: "paid", outstanding: 0, payable: 0, vat_status: "non_pkp" };
-    const reviews = [{ kind: "attempt_unknown", subject_id: invoice.attempts[0].id, period: null, created_at: "2026-12-12T02:00:00Z" }];
+    const reviews = [review()];
     const html = await detail({ invoices: [paid], reviews });
     expect(html).toContain(`href="#tagihan-${paid.id}"`);
     expect(html).toContain(`id="tagihan-${paid.id}"`);

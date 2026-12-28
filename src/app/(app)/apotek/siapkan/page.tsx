@@ -160,7 +160,7 @@ async function Body() {
         <Section id="permintaan-bahan" title="Permintaan bahan" className="@container" description="Bahan diminta ruang tindakan dan belum dikeluarkan. Simpan Hasil di ruang menunggu sampai bahan dikeluarkan atau permintaan dibatalkan.">
           <ul aria-label="Permintaan bahan terbuka" className="m-0 grid min-w-0 list-none gap-3 p-0">
             {requests.map((r) => {
-              const label = r.lines.map((x) => `${x.name} ${amount(Number(x.requested), x.unit)}`).join(", ");
+              const label = r.lines.map((x) => `${x.name} · ${amount(Number(x.requested), x.unit)}`).join(", ");
               const who = byVisit.get(r.visit_id)?.name;
               return (
                 <li key={r.id} className={PREP}>
@@ -185,7 +185,7 @@ async function Body() {
               <li key={r.id} className={PREP}>
                 <div className="grid min-w-0 content-start gap-1">
                   <h3 className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{r.depot}</h3>
-                  <p className="m-0 text-sm [overflow-wrap:anywhere]">{r.lines.map((l) => `${l.name} ${amount(l.quantity, l.unit)}`).join(", ")}</p>
+                  <p className="m-0 text-sm [overflow-wrap:anywhere]">{r.lines.map((l) => `${l.name} · ${amount(l.quantity, l.unit)}`).join(", ")}</p>
                   <p className={muted}>{[r.by ? `Diminta ${r.by}` : null, clockAt(r.requested_at, tz), r.note].filter(Boolean).join(" · ")}</p>
                 </div>
                 <IssueRefillForm ctx={d.ctx} refill={r} depots={l.depots} />

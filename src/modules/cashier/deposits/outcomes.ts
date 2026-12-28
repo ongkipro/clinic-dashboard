@@ -66,6 +66,6 @@ export type DepositDesk = { role: string; staff_id: string; deposits: DeskDeposi
 export const depositDesk = (db: pg.ClientBase, branchId: string | null) =>
   call(async () => {
     const desk = (await db.query(`select deposit_desk($1) as r`, [branchId])).rows[0].r as DepositDesk;
-    if (desk.role !== "fo_cashier") return desk;
+    if (desk.role !== "fo_cashier") return desk; // the second lock: deposit_desk blanks it since 0659
     return { ...desk, deposits: desk.deposits.map((d) => (d.group === "imported" ? { ...d, amount: null, claimable: null } : d)) };
   });

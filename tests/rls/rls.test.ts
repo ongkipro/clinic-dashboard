@@ -1110,6 +1110,7 @@ describe("functions (TEN-16)", () => {
     "receivable_write_off_request(uuid,text)",
     "receivable_write_off_owner(text,uuid,text)",
     "piutang_get(uuid)",
+    "receivable_source(uuid)", // 0659: the bill a debt came from; kasir_reader keeps role and branch (tests/cashier/receivables.test.ts)
     "refund_line_options(uuid)",
     "refund_invoice_picks()",
     "refund_invoice_search(text)",

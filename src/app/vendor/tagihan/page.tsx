@@ -131,7 +131,7 @@ export default async function TagihanPage() {
       ) : (
         <section className={s.section} aria-labelledby="klinik">
           <h2 id="klinik" className={`${s.sectionTitle} scroll-mt-20`}>Klinik</h2>
-          {/* A review is a record that never closes (vendor_billing_reviews), so it is a line here and not a matter that waits. */}
+          {/* Open reviews only (0660): Keuangan closes one on the page of its clinic. */}
           {totalReviews > 0 && (
             <p className={s.boxMuted}>{`${count.format(totalReviews)} hal perlu ditinjau di `}{reviewing.length === 1
               ? <Link prefetch={false} className={s.inlineLink} href={`/vendor/tagihan/${reviewing[0].id}`}>{reviewing[0].name ?? "klinik tanpa nama"}</Link>

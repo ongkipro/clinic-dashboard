@@ -98,6 +98,11 @@ export type Piutang = { role: string; receivables: ReceivableRow[]; refunds: Ref
 export const piutang = (db: pg.ClientBase, branchId: string | null) =>
   call(async () => (await db.query(`select piutang_get($1) as r`, [branchId])).rows[0].r as Piutang);
 
+/** The bills a debt came from, however old (0659); more than one when several bills of the visit were owed. `known` false: the data does not say it (an imported debt). */
+export type ReceivableSource = { known: boolean; bills: { id: string; number: string | null; issued_at: string | null }[] };
+export const receivableSource = (db: pg.ClientBase, receivableId: string) =>
+  call(async () => (await db.query(`select receivable_source($1) as r`, [receivableId])).rows[0].r as ReceivableSource);
+
 // kind, quantity, unit_price, substitution: 0210; unit_price is before the discount, substitution the price difference of a dearer package session
 export type RefundLine = {
   id: string; name: string; kind: "service" | "product" | "package" | "material"; quantity: number; unit_price: number; substitution: boolean;

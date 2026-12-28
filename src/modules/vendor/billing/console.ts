@@ -28,10 +28,13 @@ export type ConsoleInvoice = { id: string; number: string; kind: "first" | "mont
   transfers: ConsoleTransfer[]; attempts: ConsoleAttempt[]; reminders: { kind: "due" | "plus7" | "plus14" | "slip_ended"; sent_at: string }[] };
 export type BillingRequest = { id: string; kind: "server_fee_change" | "invoice_waiver"; payload: Record<string, unknown>; reason: string; state: string;
   requested_by: string | null; requested_at: string; decided_by: string | null; decided_at: string | null; consumed: boolean; mine: boolean };
+// 0660. `step`: how often it was closed and opened again (even = open); `stands`: why it cannot be closed yet; `by` null = the matter itself came back.
+export type BillingReview = { id: string; kind: string; subject_id: string | null; period: string | null; created_at: string; step: number;
+  stands: "review_held" | "review_checking" | "review_holds_bill" | null; events: { action: "close" | "reopen"; reason: string | null; at: string; by: string | null }[] };
 export type BillingDetail = { role: string; tenant: { id: string; name: string | null; state: string }; plan: PlannedBill[];
   fee_versions: { amount: number; effective_month: string; reason: string; created_at: string }[]; invoices: ConsoleInvoice[];
   credits: { kind: string; amount: number; remaining: number; reason: string; created_at: string }[];
-  reviews: { kind: string; subject_id: string | null; period: string | null; created_at: string }[]; requests: BillingRequest[] };
+  reviews: BillingReview[]; requests: BillingRequest[] };
 
 export const billingList = (db: pg.Pool, c: ConsoleCall) =>
   call<BillingList>(db, `select vendor_console_billing($1, $2, $3) as r`, [c.token, c.ip, null], { tenant: null });
@@ -58,6 +61,10 @@ export const cancelBilling = (db: pg.Pool, c: ConsoleCall, requestId: string | n
 // nothing due — never a success when nothing was issued.
 export const issueBilling = (db: pg.Pool, c: ConsoleCall, tenantId: string | null) =>
   call<{ issued: number; held: number }>(db, `select vendor_console_billing_issue($1, $2, $3) as r`, [c.token, c.ip, tenantId], { tenant: tenantId });
+
+// Close a review or open it again (0660): vendor finance, with a reason; no bill, payment or attempt changes. `seen` is the step on the screen.
+export const setReview = (db: pg.Pool, c: ConsoleCall, reviewId: string | null, close: boolean | null, seen: number | null, reason: string) =>
+  call<{ closed: boolean }>(db, `select vendor_console_billing_review_set($1, $2, $3, $4, $5, $6) as r`, [c.token, c.ip, reviewId, close, seen, reason], { object: reviewId });
 
 // The support note (a2-2 N). Not a vendor_console_* name, so the authority re-check refusal is mapped here explicitly.
 export async function noteAttempt(db: pg.Pool, c: ConsoleCall, attemptId: string | null, evidenceRef: string, reason: string): Promise<Result<object>> {

@@ -266,6 +266,7 @@ try {
   const cv = await main(fo.p);
   report.convertText = cv.slice(0, 600);
   flow.push(["Jadikan Piutang opens the new receivable (Terbuka, Rp333.000, its tagihan line)", /Terbuka/.test(cv) && /Serum Vitamin C[\s\S]*Rp333\.000/.test(cv)]);
+  flow.push(["Asal utang names the bill the debt came from, once", (await fo.p.getByRole("region", { name: "Asal utang" }).getByRole("link", { name: /^Lihat tagihan / }).count()) === 1]);
 
   // Collect Rp100.000 of Sari's Rp400.000 in cash with change.
   await fo.p.goto(`${BASE}/piutang/${seed.rcv}`);

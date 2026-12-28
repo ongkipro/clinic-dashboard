@@ -314,6 +314,30 @@ describe("what waits, and for whom", () => {
     }
   });
 
+  it("nobody active with Keuangan and an authenticator is a matter of the page Tim, for the Pemilik Platform only; menu and bell count it (0660)", async () => {
+    const NOBODY = { po: "-", po2: "-", onb: "-", sup: "-", fin: "-", aud: "-" };
+    expect(await seen("finance_missing")).toEqual(NOBODY);
+    const tim = async (w: Who) => { const { todo } = await around(w); return [pageCount(todo, "/vendor/tim"), bellLines(todo).filter((l) => l.kind === "finance_missing").map((l) => [l.label, l.n, l.href])]; };
+    const [n0] = await tim(po);
+    const gone: [string, string, string][] = [
+      ["role", `update vendor_staff_roles set role = 'vendor_auditor' where staff_id = $1`, `update vendor_staff_roles set role = 'vendor_finance' where staff_id = $1`],
+      ["state", `update vendor_staff set state = 'suspended' where id = $1`, `update vendor_staff set state = 'active' where id = $1`],
+      ["authenticator", `update auth_user set two_factor_enabled = false where id = (select account_id from vendor_staff where id = $1)`, `update auth_user set two_factor_enabled = true where id = (select account_id from vendor_staff where id = $1)`],
+    ];
+    for (const [why, off, on] of gone) {
+      await raw(off, [fin.id]);
+      try {
+        for (const [k, w] of all()) if (k !== "fin") expect(Boolean(await has(w, "finance_missing")), `${why} ${k}`).toBe(k === "po" || k === "po2");
+        expect(await tim(po), why).toEqual([Number(n0) + 1, [["Belum ada Keuangan", 1, "/vendor/tim"]]]);
+        expect(await tim(sup), why).toEqual([0, []]);
+        expect(matterView((await has(po, "finance_missing"))!, new Date())).toMatchObject({ title: "Belum ada Keuangan aktif dengan autentikator", href: "/vendor/tim", act: "Buka Tim", waits: null });
+      } finally {
+        await raw(on, [fin.id]);
+      }
+    }
+    expect(await seen("finance_missing")).toEqual(NOBODY);
+  });
+
   it("access of a colleague is due after 90 days, never one's own", async () => {
     await raw(`update vendor_staff set created_at = now() - interval '91 days' where id = $1`, [po2.id]);
     expect(await seen("access_review")).toEqual({ po: "act", po2: "-", onb: "-", sup: "-", fin: "-", aud: "-" });

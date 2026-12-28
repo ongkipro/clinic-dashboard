@@ -63,6 +63,8 @@ export const auditEvents = pgTable(
     index("audit_events_tenant_at_idx").on(t.tenantId, t.at),
     // who opened the data of one patient (0580, patient_access_log)
     index("audit_events_object_reads_idx").on(t.tenantId, t.objectId, t.at).where(sql`${t.outcome} = 'success' and ${t.action} in ('clinical_read','media_view','media_download','export')`),
+    // wrong tries of front office on an imported DP (0659, import_opening_deposit_match counts them)
+    index("audit_events_opening_deposit_refused_idx").on(t.tenantId, t.objectId).where(sql`${t.reasonCode} = 'opening_deposit_refused'`),
     check("audit_events_action_check", sql`${t.action} in (${inList(AUDIT_ACTIONS)})`),
     check("audit_events_outcome_check", sql`${t.outcome} in (${inList(AUDIT_OUTCOMES)})`),
     check("audit_events_object_kind_check", sql`${t.objectKind} ~ '^[a-z][a-z_]{1,40}$'`),

@@ -9,7 +9,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { cancelPayment, correctionSheet, correctMethod } from "../../../src/modules/cashier/corrections/corrections";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import {
-  collectReceivable, convertToReceivable, payRefund, piutang, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner,
+  collectReceivable, convertToReceivable, payRefund, piutang, receivableSource, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner,
 } from "../../../src/modules/cashier/receivables/receivables";
 import { payoutOptions, refundDetail, refundList, refundsToPay, requestPayout, takeOffLine, withdrawRefund } from "../../../src/modules/cashier/refunds/refunds";
 import { saveItem } from "../../../src/modules/inventory/stock";
@@ -184,6 +184,7 @@ export default defineCases(
       const k = () => crypto.randomUUID();
       const attempts = {
         options: await outcome(asMine(env, "fo_cashier", (db) => refundOptions(db as never, v.invoice))),
+        source: await outcome(asMine(env, "owner", (db) => receivableSource(db as never, v.receivable))), // 0659
         refundOwner: await outcome(asMine(env, "owner", (db) => requestRefund(db as never, k(), v.line, { amount: 1_000, reason: "Coba lintas owner" }))), // paid at once; the next one waits
         refund: await outcome(asMine(env, "fo_cashier", (db) => requestRefund(db as never, k(), v.line, { amount: 1_000, reason: "Coba lintas" }))),
         pay: await outcome(asMine(env, "fo_cashier", (db) => payRefund(db as never, k(), v.cashRefund, "cash"))),

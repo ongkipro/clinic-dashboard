@@ -587,7 +587,7 @@ describe("structural: every vendor console entry point re-checks before each exi
       "vendor_console_access_review", "vendor_console_actions_export", "vendor_console_actions_list",
       "vendor_console_api_human", "vendor_console_api_human_seen", "vendor_console_api_list", "vendor_console_api_withdraw", // 0431
       "vendor_console_bill_paper", "vendor_console_billing", "vendor_console_billing_cancel",
-      "vendor_console_billing_decide", "vendor_console_billing_issue", "vendor_console_billing_request", "vendor_console_billing_settings", "vendor_console_checklist",
+      "vendor_console_billing_decide", "vendor_console_billing_issue", "vendor_console_billing_request", "vendor_console_billing_review_set", "vendor_console_billing_settings", "vendor_console_checklist",
       "vendor_console_checklist_set", "vendor_console_checklist_set_seen", "vendor_console_clinic_contact_set",
       "vendor_console_clinic_name_cancel", "vendor_console_clinic_name_change", "vendor_console_clinic_name_decide", "vendor_console_clinic_names", // 0554
       "vendor_console_clinic_note_add", "vendor_console_clinic_note_withdraw",

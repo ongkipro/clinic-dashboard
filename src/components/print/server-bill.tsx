@@ -35,8 +35,8 @@ export function ServerBill({ bill: b, printedBy, printedAt }: { bill: BillPaper;
             </tr>
             {b.vat > 0 && <tr><td>{b.dpp !== null ? `PPN 12% dari dasar pengenaan ${rupiah(b.dpp)}` : "PPN"}</td><td data-number>{rupiah(b.vat)}</td></tr>}
             <tr><th scope="row">Total tagihan</th><th data-number>{rupiah(b.total)}</th></tr>
-            {b.credits.map((c, k) => <tr key={k}><td>{CREDIT[c.kind] ?? "Kredit"}</td><td data-number>{`-${rupiah(c.amount)}`}</td></tr>)}
-            {b.paid > 0 && <tr><td>Sudah dibayar</td><td data-number>{`-${rupiah(b.paid)}`}</td></tr>}
+            {b.credits.map((c, k) => <tr key={k}><td>{CREDIT[c.kind] ?? "Kredit"}</td><td data-number>{`−${rupiah(c.amount)}`}</td></tr>)}
+            {b.paid > 0 && <tr><td>Sudah dibayar</td><td data-number>{`−${rupiah(b.paid)}`}</td></tr>}
             {b.outstanding !== b.total && <tr><th scope="row">Sisa tagihan</th><th data-number>{rupiah(b.outstanding)}</th></tr>}
             {b.payable !== b.outstanding && <tr><th scope="row">Dibayar sekarang</th><th data-number>{rupiah(b.payable)}</th></tr>}
           </tbody>

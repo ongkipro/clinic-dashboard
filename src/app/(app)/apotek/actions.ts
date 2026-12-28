@@ -105,14 +105,14 @@ async function run(p: PharmacyFormState, f: FormData, ok: string, fn: (db: Db, k
 // Item, amount and batch of what an issue took, read from its movements; null when it moved nothing.
 async function issuedText(db: Db, request: string) {
   const x = (await issuedToday(db)).find((r) => r.request_id === request);
-  return x && `Dikeluarkan ke ${x.to}: ${x.lines.map((l) => `${l.name} ${amount(Number(l.quantity), l.unit)} (batch ${l.batch_no})`).join(", ")}.`;
+  return x && `Dikeluarkan ke ${x.to}: ${x.lines.map((l) => `${l.name} · ${amount(Number(l.quantity), l.unit)} (batch ${l.batch_no})`).join(", ")}.`;
 }
 // What stops a product whose money is not at the clinic; a release without payment is no payment either.
 const NO_MONEY = new Set<string | null>(["not_billed", "payment_unpaid", "partly_billed", "prescription_unsigned", "refund_pending", "refunded"]);
 const paidFor = (d: DispensingDetail) => (d.state === "queued" || d.state === "prepared") && !d.release && !NO_MONEY.has(d.blocker);
 async function dispensedText(db: Db, id: string, done: "prepared" | "handed") {
   const d = await getDispensing(db, id);
-  const what = `${d.item.name} ${amount(Number(d.quantity), d.item.unit)}`;
+  const what = `${d.item.name} · ${amount(Number(d.quantity), d.item.unit)}`;
   const batches = (done === "handed" ? d.batches : d.suggestion) ?? [];
   const from = batches.length ? `, batch ${batchText(batches, d.item.unit)}` : "";
   return done === "handed" ? `Diserahkan kepada pasien: ${what}${from}.` : `Disiapkan, menunggu diserahkan: ${what}${from}. Stok berkurang saat diserahkan.`;

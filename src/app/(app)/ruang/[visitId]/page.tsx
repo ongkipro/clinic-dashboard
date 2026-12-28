@@ -94,7 +94,7 @@ function lapsedVials(view: TreatmentView, planItem: string, linked: string | nul
 function usedNow(view: TreatmentView, planItem: string, linked: string | null) {
   return view.material_requests
     .filter((r) => r.consumed_at && (r.id === linked || r.plan_item_id === planItem))
-    .flatMap((r) => r.lines.map((l) => ({ id: l.id, at: r.consumed_at!, text: `${l.name} ${qty(l.batches.reduce((t, b) => t + b.consumed, 0))} ${l.unit}` })));
+    .flatMap((r) => r.lines.map((l) => ({ id: l.id, at: r.consumed_at!, text: `${l.name} · ${qty(l.batches.reduce((t, b) => t + b.consumed, 0))} ${l.unit}` })));
 }
 
 // The open (not yet issued) requests that hold this item's finish (treatment_requests: its own or the linked one). A

@@ -99,6 +99,7 @@ describe("K19 attainment and unavailable ≠ Rp0", () => {
     expect(section(out, "kpi-k19")).not.toMatch(/Rp0\b/);
     expect(section(out, "kpi-k17")).toContain("Rp0");
     expect(section(out, "kpi-k17")).not.toContain("Belum tersedia");
+    expect(section(html(ready(data({ commission: { amount: v(-75_000), href: "/saya/komisi" } }))), "kpi-k17")).toContain("\u2212Rp75.000"); // adjustments above what was earned
   });
   it("K9 with no recommendations has no rate; 0 of n is 0%", () => {
     expect(ratio(0, 0)).toBe("Belum tersedia");

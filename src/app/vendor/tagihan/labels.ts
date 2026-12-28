@@ -20,6 +20,12 @@ export const REVIEW: Record<string, string> = {
   advice_unconfirmed: "Pembayaran tampak lunas, tetapi aturan lunas AutoLaris belum dikonfirmasi", amount_mismatch: "Nominal pembayaran di AutoLaris berbeda dari tagihan",
   attempt_unknown: "Hasil pembuatan pembayaran belum pasti", tax_status_unknown: "Tagihan tertahan: keputusan pajak belum lengkap", total_mismatch: "AutoLaris menagih klinik lebih atau kurang dari tagihan; pembayaran itu ditutup",
 };
+// Why a review cannot be closed yet (vendor_billing_review_stands, 0660).
+export const STANDS: Record<string, string> = {
+  review_held: "Bisa ditutup setelah status PKP dan cara menghitung PPN disetujui.", review_checking: "Pembayaran masih dicek otomatis ke AutoLaris. Bisa ditutup setelah pengecekan selesai.",
+  // No command ends such an attempt; only settling its bill another way does.
+  review_holds_bill: "Klinik belum bisa membayar tagihan ini lewat QRIS atau VA karena pembayaran ini belum berakhir. Pastikan ke AutoLaris dananya tidak masuk, lalu minta klinik membayar lewat transfer bank dan catat transfernya, atau ajukan pembebasan. Tinjauan bisa ditutup setelah tagihannya selesai.",
+};
 export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode keluar", withholding: "PPh 23 dipotong klinik" };
 export const TRANSFER: Record<string, { label: string; badgeTone: StatusTone }> = {
   recorded: { label: "Menunggu konfirmasi", badgeTone: "warning" }, confirmed: { label: "Dikonfirmasi", badgeTone: "success" }, rejected: { label: "Ditolak", badgeTone: "neutral" },

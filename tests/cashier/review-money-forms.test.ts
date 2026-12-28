@@ -2,7 +2,7 @@
 // that answers what each case needs; its own rules are tested beside the commands.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = { sent: [] as unknown[][], taken: { moved: 0, covered: 0 }, refuse: null as unknown, paths: [] as string[] };
+const io = { sent: [] as unknown[][], taken: { moved: 0, covered: 0 }, refuse: null as unknown, paths: [] as string[], attach: {} as object };
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { io.paths.push(p); } }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
@@ -18,7 +18,7 @@ const sent = (name: string, answer: () => unknown = () => ({})) => async (...a: 
 vi.mock("../../src/modules/cashier/refunds/refunds", async (orig) => ({ ...(await orig<object>()), takeOffLine: sent("takeOff", () => ({ take_off_id: "x", cancelled: 100_000, refund_id: null, payout_id: null, ...io.taken })) }));
 vi.mock("../../src/modules/accounting/start/start", async (orig) => ({ ...(await orig<object>()), saveOpening: sent("opening") }));
 vi.mock("../../src/modules/tax/tax", async (orig) => ({ ...(await orig<object>()), recordTurnoverOpening: sent("turnover") }));
-vi.mock("../../src/modules/cashier/deposits/deposits", async (orig) => ({ ...(await orig<object>()), attachOpeningDeposit: sent("attach"), receiveDeposit: sent("deposit", () => ({ number: "KW-1", change: 0, receipt_id: "r" })) }));
+vi.mock("../../src/modules/cashier/deposits/deposits", async (orig) => ({ ...(await orig<object>()), attachOpeningDeposit: sent("attach", () => io.attach), receiveDeposit: sent("deposit", () => ({ number: "KW-1", change: 0, receipt_id: "r" })) }));
 vi.mock("../../src/modules/packages/packages", async (orig) => ({ ...(await orig<object>()), setPackageContents: sent("contents") }));
 vi.mock("../../src/modules/commission/commission", async (orig) => ({ ...(await orig<object>()), correctTax: sent("correctTax") }));
 
@@ -60,6 +60,13 @@ describe("amounts", () => {
     expect(io.sent).toEqual([]);
     await send("Rp 500.000");
     expect((io.sent[0][4] as { amount: number }).amount).toBe(500_000);
+  });
+  it("0659: a refused match is said as a refusal, never as done", async () => {
+    const say = async (r: object) => { io.attach = r; try { return await paket.attachOpeningDepositAction({}, f({ deposit: U(1), appointment: U(2), match_name: "Sari", match_phone: "0812", match_amount: "500.000" })); } finally { io.attach = {}; } };
+    const [no, shut, yes] = [await say({ refused: "match_manager" }), await say({ refused: "match_limit" }), await say({ refused: undefined })];
+    expect([no.ok, no.error, no.n]).toEqual([undefined, expect.stringContaining("Minta manajer cabang yang memasangkan"), 1]);
+    expect([shut.ok, shut.error]).toEqual([undefined, expect.stringContaining("hanya manajer cabang atau Owner")]);
+    expect([yes.ok, yes.error]).toEqual(["DP dipasangkan ke janji ini.", undefined]);
   });
   it("opening balances: the side of an account comes from the books, not from the form", async () => {
     await mulai.openingAction({}, f({ starts_on: "2026-01-01", credit: "bank", source: "Rekening koran akhir bulan", "saldo:bank:-": "1000", "saldo:loan:-": "400" }));

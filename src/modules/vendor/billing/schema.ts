@@ -326,7 +326,7 @@ export const vendorReminders = pgTable(
 );
 
 // Review items for vendor finance: an unconfirmed Advice settlement / expiry, an amount mismatch, an unknown attempt, an undetermined vendor
-// tax status blocking issuance. Once per subject and kind while open.
+// tax status blocking issuance. Once per subject and kind; open or closed is the last step in vendor_billing_review_events.
 export const vendorBillingReviews = pgTable(
   "vendor_billing_reviews",
   {
@@ -338,9 +338,31 @@ export const vendorBillingReviews = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
+    unique("vendor_billing_reviews_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("vendor_billing_reviews_key").on(t.tenantId, t.kind, sql`coalesce(${t.subjectId}::text, ${t.period})`),
     check("vendor_billing_reviews_check", sql`${t.kind} in ('advice_unconfirmed','amount_mismatch','attempt_unknown','tax_status_unknown','total_mismatch')
       and (${t.subjectId} is not null) <> (${t.period} is not null) and (${t.period} is null or ${MONTH(t.period)})`),
+  ],
+);
+
+// 0660: what happened to a review, append-only. Steps 1, 3, 5 close it, 2, 4, 6 open it again; no person = the matter itself came back.
+export const vendorBillingReviewEvents = pgTable(
+  "vendor_billing_review_events",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    reviewId: uuid("review_id").notNull(),
+    step: integer("step").notNull(),
+    action: text("action").notNull(),
+    reason: text("reason"),
+    byStaff: uuid("by_staff").references(() => vendorStaff.id, { onDelete: "restrict" }),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique("vendor_billing_review_events_step_key").on(t.reviewId, t.step),
+    foreignKey({ name: "vendor_billing_review_events_review_fk", columns: [t.tenantId, t.reviewId], foreignColumns: [vendorBillingReviews.tenantId, vendorBillingReviews.id] }).onDelete("restrict"),
+    check("vendor_billing_review_events_check", sql`${t.step} > 0 and ${t.action} = case when ${t.step} % 2 = 1 then 'close' else 'reopen' end
+      and (${t.byStaff} is not null or ${t.action} = 'reopen') and (${t.byStaff} is null) = (${t.reason} is null) and (${t.reason} is null or length(btrim(${t.reason})) between 10 and 500)`),
   ],
 );
 
