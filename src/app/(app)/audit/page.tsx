@@ -16,6 +16,7 @@ import { ItemCell, PersonCell } from "../../../components/templates/person";
 import { TableOrRows } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
+import { whole } from "../../../components/templates/whole";
 import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { LoadingList } from "../../../components/ui/states";
@@ -90,7 +91,7 @@ function What({ r, cell, times = 1, since }: Entry & { cell?: boolean }) {
         {r.action === "break_glass" && <StatusBadge tone="danger">Darurat</StatusBadge>}
         {r.outcome !== "success" && <StatusBadge tone="warning">{r.outcome === "denied" ? "Ditolak" : "Gagal"}</StatusBadge>}
       </span>
-      {times > 1 && since && <span className={muted}>{`${times} kali sejak ${when(since)}`}</span>}
+      {times > 1 && since && <span className={muted}>{whole(`${times} kali sejak ${when(since)}`)}</span>}
       {cell && reason ? <UntilTier at="t5">{reason}</UntilTier> : reason}
     </span>
   );
@@ -98,7 +99,7 @@ function What({ r, cell, times = 1, since }: Entry & { cell?: boolean }) {
 const VendorSession = ({ r }: Entry) => r.vendorSessionId && (
   <Link href={`/audit?sesi=${r.vendorSessionId}`} prefetch={false} className="inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center text-xs text-muted-foreground underline underline-offset-2">Sesi dukungan KlinikMu</Link>
 );
-const Time = ({ r }: Entry) => <time dateTime={r.at} className="tabular-nums">{when(r.at)}</time>;
+const Time = ({ r }: Entry) => <time dateTime={r.at} className="tabular-nums">{whole(when(r.at))}</time>;
 const who = ({ r, name }: Entry) => name ?? actorRole(r.actingRole) ?? "Layanan sistem";
 
 const COLUMNS: [DataColumn<Entry>, ...DataColumn<Entry>[]] = [
@@ -227,7 +228,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
       {d.chainBrokenAt === null && (
         <p role="status" className="m-0 flex items-start gap-1.5 text-xs text-muted-foreground">
           <CheckCircle2 aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
-          <span>Log utuh: tidak ada catatan yang berubah sejak disimpan · diperiksa {when(new Date())}</span>
+          <span>Log utuh: tidak ada catatan yang berubah sejak disimpan · diperiksa {whole(when(new Date()))}</span>
         </p>
       )}
       {masked && <p className={muted}>Tampilan auditor: alasan dan rujukan objek disembunyikan.</p>}

@@ -33,7 +33,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ wali?: string }>
   const canCreate = ["fo_cashier", "central_cs"].includes(d.role);
   return (
     <PatientList key={guardians ? "wali" : "semua"} start={guardians ? { has_guardian: true } : undefined} ctx={d.ctx} branches={d.branches.map((b) => ({ id: b.id, name: b.name }))} segments={d.segments}
-      head={<PageTitle title={TITLE} subtitle={canCreate ? "Cari pasien, atau daftarkan yang baru." : "Cari pasien, lalu buka datanya."}
+      head={<PageTitle givesWay title={TITLE} subtitle={canCreate ? "Cari pasien, atau daftarkan yang baru." : "Cari pasien, lalu buka datanya."}
         action={canCreate ? { label: "Daftarkan Pasien Baru", href: "/pasien/baru", icon: <UserPlus aria-hidden="true" /> } : undefined} />} />
   );
 }

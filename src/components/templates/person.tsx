@@ -7,6 +7,7 @@ import { ProductPicture, StaffPhoto } from "../photo";
 import { splitName } from "../shell/sidebar";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import { RecordLink } from "./list-record";
+import { whole } from "./whole";
 
 // "dr. Larasati Kusumawardhani, Sp.DVE (Dokter)" → LK: titles and brackets say nothing about who it is.
 export function initialsOf(name: string): string {
@@ -57,7 +58,7 @@ function NameCell({ href, detail, badge, avatar, children }: Cell & { avatar?: R
           <span className="min-w-0 text-sm leading-5 font-medium text-foreground underline-offset-2 [overflow-wrap:anywhere] [:is(td,th)_&]:[overflow-wrap:break-word] group-hover/name:underline group-focus-visible/name:underline">{href ? <><span className="pr-4">{children}</span>{OPENS}</> : children}</span>
           {badge}
         </span>
-        {detail && <span className="text-xs leading-4 font-normal text-muted-foreground [overflow-wrap:anywhere] [:is(td,th)_&]:[overflow-wrap:break-word]">{detail}</span>}
+        {detail && <span className="text-xs leading-4 font-normal text-muted-foreground [overflow-wrap:anywhere] [:is(td,th)_&]:[overflow-wrap:break-word]">{whole(detail)}</span>}
       </span>
     </>
   );

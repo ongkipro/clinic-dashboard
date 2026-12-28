@@ -81,7 +81,7 @@ function DrawerContent({
         }}
         className={cn(
           !phone && "overlay-sheet",
-          "group/drawer-content fixed z-50 flex h-auto flex-col bg-popover text-base text-popover-foreground shadow-lg outline-none data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-[var(--radius-sheet)] data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=bottom]:border-transparent data-[vaul-drawer-direction=bottom]:pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-r-xl data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:top-[calc(0.5rem+var(--notice,0px))] data-[vaul-drawer-direction=right]:bottom-2 data-[vaul-drawer-direction=right]:right-2 data-[vaul-drawer-direction=right]:w-[min(27.5rem,calc(100vw-1rem))] data-[vaul-drawer-direction=right]:overflow-hidden data-[vaul-drawer-direction=right]:rounded-xl data-[vaul-drawer-direction=right]:border data-[vaul-drawer-direction=right]:border-transparent data-[vaul-drawer-direction=right]:after:hidden data-[vaul-drawer-direction=right]:[&>:last-child]:max-h-none data-[vaul-drawer-direction=right]:[&>:last-child]:min-h-0 data-[vaul-drawer-direction=right]:[&>:last-child]:flex-1 data-[vaul-drawer-direction=right]:[&>:last-child]:content-start data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm",
+          "group/drawer-content fixed z-50 flex h-auto flex-col bg-popover text-base text-popover-foreground shadow-lg outline-none data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:max-h-[92dvh] data-[vaul-drawer-direction=bottom]:rounded-t-[var(--radius-sheet)] data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=bottom]:border-transparent data-[vaul-drawer-direction=bottom]:pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-r-xl data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:top-[calc(0.5rem+var(--notice,0px))] data-[vaul-drawer-direction=right]:bottom-2 data-[vaul-drawer-direction=right]:right-2 data-[vaul-drawer-direction=right]:w-[min(27.5rem,calc(100vw-1rem))] data-[vaul-drawer-direction=right]:overflow-hidden data-[vaul-drawer-direction=right]:rounded-xl data-[vaul-drawer-direction=right]:border data-[vaul-drawer-direction=right]:border-transparent data-[vaul-drawer-direction=right]:after:hidden data-[vaul-drawer-direction=right]:[&>:last-child]:max-h-none data-[vaul-drawer-direction=right]:[&>:last-child]:min-h-0 data-[vaul-drawer-direction=right]:[&>:last-child]:flex-1 data-[vaul-drawer-direction=right]:[&>:last-child]:content-start data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm",
           className
         )}
         {...props}
@@ -103,7 +103,7 @@ function DrawerHeader({ className, icon, subject, children, ...props }: React.Co
   const about = subject ?? subjectOf(path)
   const Icon = icon === undefined ? (AREA_ICON[areaAt(path) as keyof typeof AREA_ICON] ?? AREA_ICON.saya) : icon
   return (
-    <div data-slot="drawer-head" className={cn("shrink-0 rounded-t-[inherit] bg-linear-to-b from-[var(--c-foot)] to-popover print:bg-none", SUBJECT_CLASS[about])}>
+    <div data-slot="drawer-head" className={cn("@container/head shrink-0 rounded-t-[inherit] bg-linear-to-b from-[var(--c-foot)] to-popover print:bg-none", SUBJECT_CLASS[about])}>
       <div
         data-slot="drawer-header"
         className={cn(
@@ -153,7 +153,8 @@ function DrawerDescription({
   return (
     <DrawerPrimitive.Description
       data-slot="drawer-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      // large text on a phone: the title and two lines, the rest scrolls here, so the fields below keep the sheet
+      className={cn("text-sm text-muted-foreground group-data-[vaul-drawer-direction=bottom]/drawer-content:@max-[18rem]/head:max-h-[2.5lh] group-data-[vaul-drawer-direction=bottom]/drawer-content:@max-[18rem]/head:overflow-y-auto", className)}
       {...props}
     />
   )

@@ -35,8 +35,8 @@ export function WeekFields({ typed, initial }: { typed: Record<string, string>; 
           {[0, 1].map((i) => (
             <div key={i} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] items-start gap-2 @[42rem]:gap-3">
               {/* No sample time in an empty field: "09:00" in the second pair read as a second, overlapping session. */}
-              <Field label={`Buka ${i + 1}`}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name={`h_${d}_${i}_open`} placeholder="--.--" defaultValue={start(i, "open")} />}</Field>
-              <Field label={`Tutup ${i + 1}`}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" allowMidnightEnd name={`h_${d}_${i}_close`} placeholder="--.--" defaultValue={start(i, "close")} />}</Field>
+              <Field label={`Buka ${i + 1}`}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name={`h_${d}_${i}_open`} placeholder="Pilih jam" defaultValue={start(i, "open")} />}</Field>
+              <Field label={`Tutup ${i + 1}`}>{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" allowMidnightEnd name={`h_${d}_${i}_close`} placeholder="Pilih jam" defaultValue={start(i, "close")} />}</Field>
             </div>
           ))}
         </fieldset>

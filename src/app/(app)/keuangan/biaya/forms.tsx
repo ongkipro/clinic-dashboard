@@ -170,7 +170,7 @@ export function CategoriesSheet({ ctx, categories }: { ctx: RenderedContext; cat
           <DrawerTitle>Kategori Biaya</DrawerTitle>
           <DrawerDescription>Kategori nonaktif tidak dapat dipilih lagi. Biaya lama tetap memakai namanya. Tandai kategori Gaji, Sewa, dan biaya untuk seluruh klinik agar Laba per Cabang membacanya dengan benar.</DrawerDescription>
         </DrawerHeader>
-        <div className="mx-auto grid max-h-[60vh] w-full max-w-3xl min-w-0 gap-3 overflow-y-auto px-4 pb-4">
+        <div className="mx-auto grid min-h-0 w-full max-w-3xl min-w-0 gap-3 overflow-y-auto px-4 pb-4">
           <form action={act} key={`n${s.n ?? 0}`} aria-label="Tambah kategori biaya" className="grid min-w-0 gap-2 border-b border-border pb-4">
             <ContextFields ctx={ctx} /><Key />
             <Field label="Kategori baru">{(c) => <input {...c} name="name" maxLength={60} defaultValue={s.values?.name ?? ""} placeholder="Contoh: Listrik & Air" className={input} />}</Field>

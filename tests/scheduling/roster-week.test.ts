@@ -231,7 +231,7 @@ describe("Cetak Jadwal Dokter", () => {
     await signIn(MGR);
     const html = await body(CetakPage({ searchParams: Promise.resolve({ minggu: WEEK }) }));
     const paper = html.replace(/<ul class="[^"]*list-none[\s\S]*?<\/ul>/, ""); // the advice beside the sheet (FormGuide) stays on the screen
-    for (const x of ["dr. Anggun", "dr. Bima", "09.00–12.00, 13.00–17.00", "Tidak praktik", "Klinik libur", "JW1"]) expect(html).toContain(x);
+    for (const x of ["dr. Anggun", "dr. Bima", "09.00–12.00, 13.00–17.00", "Tidak praktik", "Klinik libur", "JW1"]) expect(html.replace(/<\/?span[^>]*>/g, "")).toContain(x);
     // a doctor without any hours this week stays off the paper and is named beside the tick; the tick puts them back (AU-front-20)
     await person(A, "doctor", "dr. Senggang", A.b1);
     const lean = await body(CetakPage({ searchParams: Promise.resolve({ minggu: WEEK }) }));

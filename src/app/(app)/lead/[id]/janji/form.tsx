@@ -50,7 +50,7 @@ export function LeadBookForm(p: Props) {
   return (
     <div className="grid min-w-0 gap-5">
       <div className="@container min-w-0">
-        <div className="grid min-w-0 items-start gap-4 @[36rem]:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 items-start gap-4 @[36rem]:grid-cols-2 @[36rem]:@max-[56rem]:[&>:first-child]:col-span-full @[56rem]:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
           <Field label="Layanan">{(c) => (
             <FormCombobox {...c} value={version} onChange={(e) => change(setVersion)(e.target.value)} placeholder="Pilih layanan" searchPlaceholder="Cari layanan…">
               <option value="" disabled>Pilih layanan</option>

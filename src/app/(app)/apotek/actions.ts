@@ -22,7 +22,7 @@ import { type Release, releaseMedicine, settleDecline } from "../../../modules/p
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { known } from "../kasir/retry";
 import { amount } from "../ruang/sisa/labels";
-import { batchText, BLOCKER_LABEL } from "./labels";
+import { batchLine, BLOCKER_LABEL } from "./labels";
 import { RX_REASON } from "./rx-reasons";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
@@ -114,7 +114,7 @@ async function dispensedText(db: Db, id: string, done: "prepared" | "handed") {
   const d = await getDispensing(db, id);
   const what = `${d.item.name} · ${amount(Number(d.quantity), d.item.unit)}`;
   const batches = (done === "handed" ? d.batches : d.suggestion) ?? [];
-  const from = batches.length ? `, batch ${batchText(batches, d.item.unit)}` : "";
+  const from = batches.length ? `, ${batchLine(batches, d.item.unit).replace(/^Batch/, "batch")}` : ""; // one batch: its quantity is the one just said
   return done === "handed" ? `Diserahkan kepada pasien: ${what}${from}.` : `Disiapkan, menunggu diserahkan: ${what}${from}. Stok berkurang saat diserahkan.`;
 }
 

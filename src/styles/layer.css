@@ -293,6 +293,9 @@
       transition: var(--t-glide) var(--spring);
       transition-property: top, left, width, height;
     }
+    /* A track that says so (useGlide, ui/tab-row.tsx) slides only on the way to another item. A first draw, larger text or a turned tablet moves
+       its items too; the chip is then at once where its item is, never between two. */
+    .chip-track[data-glide="off"]:not(:has(.chip-item[data-pressed]))::before { transition: none; }
 
     .press:active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) { scale: 0.965; }
     /* The button gets smaller, its press area does not: a release on the edge still counts. */

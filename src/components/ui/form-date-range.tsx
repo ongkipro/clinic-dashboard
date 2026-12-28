@@ -4,6 +4,7 @@
 import * as React from "react";
 import { cn } from "cn";
 import { CalendarRangeIcon, ChevronDownIcon } from "lucide-react";
+import { whole } from "../templates/whole";
 import { MAX_PERIOD_DAYS } from "./period-notice";
 import { PickerSheet } from "./picker-sheet";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./popover";
@@ -236,36 +237,47 @@ export function FormDateRangePicker({
     </button>
   );
 
+  const shown = typed.text ?? formatPeriodId(period, openEnd);
   const typedField = (
     <span className={cn(FRAME, disabled && "pointer-events-none bg-muted shadow-none", isInvalid ? FRAME_INVALID : FRAME_VALID, className)}>
-      <input
-        ref={inputRef}
-        id={id}
-        type="text"
-        inputMode={isMobile ? "none" : "text"}
-        autoComplete="off"
-        value={typed.text ?? formatPeriodId(period, openEnd)}
-        placeholder={placeholder}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-describedby={typed.describedBy(ariaDescribedBy)}
-        aria-required={required || undefined}
-        aria-invalid={isInvalid || undefined}
-        data-slot="date-range-input"
-        onChange={(e) => {
-          if (typed.onType(e.target.value)) show(parseUserRangeInput(e.target.value)?.from ?? "");
-        }}
-        onBlur={typed.onBlur}
-        onClick={() => !disabled && !open && handleOpenChange(true)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            if (open) intoCalendar(startIso);
-            else handleOpenChange(true);
-          } else if (e.key === "Escape" && open) setOpen(false);
-        }}
-        className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none disabled:text-muted-foreground focus-visible:border-transparent focus-visible:shadow-none"
-      />
+      {/* One line of an input cuts the end date with large text. While nobody types in it, its text is drawn by the span over it, which goes on to a second line
+          between the two dates and gives the field its height. */}
+      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] items-center self-stretch">
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          inputMode={isMobile ? "none" : "text"}
+          autoComplete="off"
+          value={shown}
+          placeholder={placeholder}
+          disabled={disabled}
+          aria-label={ariaLabel}
+          aria-describedby={typed.describedBy(ariaDescribedBy)}
+          aria-required={required || undefined}
+          aria-invalid={isInvalid || undefined}
+          data-slot="date-range-input"
+          onChange={(e) => {
+            if (typed.onType(e.target.value)) show(parseUserRangeInput(e.target.value)?.from ?? "");
+          }}
+          onBlur={typed.onBlur}
+          onClick={() => !disabled && !open && handleOpenChange(true)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (open) intoCalendar(startIso);
+              else handleOpenChange(true);
+            } else if (e.key === "Escape" && open) setOpen(false);
+          }}
+          className={cn(
+            "peer col-start-1 row-start-1 h-full w-full min-w-0 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none disabled:text-muted-foreground focus-visible:border-transparent focus-visible:shadow-none",
+            shown && "not-focus:text-transparent disabled:text-transparent",
+          )}
+        />
+        {shown && (
+          <span aria-hidden="true" data-slot="date-range-text" className={cn("pointer-events-none col-start-1 row-start-1 min-w-0 py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 tabular peer-focus:invisible forced-colors:invisible [overflow-wrap:anywhere]", disabled ? "text-muted-foreground" : "text-foreground")}>{whole(shown)}</span>
+        )}
+      </span>
       <button
         type="button"
         disabled={disabled}

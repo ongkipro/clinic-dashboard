@@ -56,7 +56,7 @@ export function FormSheet({ label, note, button, buttonLabel, icon, prominent, o
             <DrawerTitle>{label}</DrawerTitle>
             <DrawerDescription>{note}</DrawerDescription>
           </DrawerHeader>
-          <div data-slot="sheet-body" className="mx-auto grid max-h-[60vh] w-full max-w-3xl min-w-0 overflow-y-auto px-4 pb-4 has-data-[slot=sheet-foot]:pb-0">
+          <div data-slot="sheet-body" className="mx-auto grid min-h-0 w-full max-w-3xl min-w-0 overflow-y-auto px-4 pb-4 has-data-[slot=sheet-foot]:pb-0">
             {children(<input type="hidden" name="key" value={key.id} />, answer !== before)}
           </div>
         </DrawerContent>

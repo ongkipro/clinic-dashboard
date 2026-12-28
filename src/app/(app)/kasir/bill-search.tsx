@@ -25,7 +25,7 @@ export function BillSearch({ ctx, tz, wide, masked, children }: { ctx: RenderedC
       <form action={act} role="search" aria-label="Cari tagihan" className="flex min-w-0 flex-wrap items-center gap-2">
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className="sr-only">{`Cari tagihan: ${by}`}</label>
-        <span className="min-w-0 flex-[1_1_14rem]"><FormInput id={id} key={s.q ?? ""} type="search" name="q" defaultValue={s.q ?? ""} maxLength={80} autoComplete="off" placeholder={by} /></span>
+        <span className="min-w-0 flex-[1_1_14rem]"><FormInput id={id} key={s.q ?? ""} type="search" name="q" defaultValue={s.q ?? ""} maxLength={80} autoComplete="off" placeholder={masked ? "Nomor tagihan" : "Nama atau nomor tagihan"} /></span>
         <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" /> {pending ? "Mencari…" : "Cari"}</Button>
         {rows && <Button type="submit" name="clear" value="1" variant="ghost"><X aria-hidden="true" />Hapus Pencarian</Button>}
       </form>

@@ -22,12 +22,14 @@ export function PixelConsentBanner({
   presentationToken,
 }: PixelConsentBannerProps) {
   return (
-    // The outer box only measures the window in rem: a card in the corner needs 51rem, so with 200 % text it is a strip at the lower edge.
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 @container">
+    // The outer box measures the window in rem: a card in the corner needs 51rem, else it is a strip at the lower edge. It is the last thing of the page and
+    // sticks to the edge of a window at least 36rem high. With 200 % text a strip would cover the opening of the page and its button, so `bottom` is then far
+    // below the window and the question stands at the end of the page. No choice made means no measuring, so nothing depends on it being seen first.
+    <div className="pointer-events-none sticky bottom-[min(0px,(100dvh-36rem)*1000)] z-30 w-full @container">
     <section
       role="region"
       aria-labelledby="persetujuan-pixel-judul"
-      className="pointer-events-auto flex max-h-[60dvh] flex-col gap-3 border-t border-[var(--separator)] bg-[var(--surface)] p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-2px_12px_rgb(0_0_0/0.08)] @min-[51rem]:mr-4 @min-[51rem]:mb-4 @min-[51rem]:ml-auto @min-[51rem]:max-w-[28rem] @min-[51rem]:rounded-[var(--radius-sheet)] @min-[51rem]:border @min-[51rem]:pb-4"
+      className="pointer-events-auto flex max-h-[60dvh] flex-col gap-3 border-t border-[var(--separator)] bg-[var(--surface)] p-4 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-2px_12px_rgb(0_0_0/0.08)] @min-[51rem]:absolute @min-[51rem]:right-4 @min-[51rem]:bottom-4 @min-[51rem]:max-w-[28rem] @min-[51rem]:rounded-[var(--radius-sheet)] @min-[51rem]:border @min-[51rem]:pb-4"
     >
       {/* When it is too tall the words scroll; both choices always stay in view. */}
       <div className="grid min-h-0 gap-3 overflow-y-auto">

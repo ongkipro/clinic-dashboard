@@ -2,7 +2,7 @@
 // hours. An absent doctor is "Tidak praktik" like a day off: no leave and no reason on the paper. The roster roles print it.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { PrintButton } from "../../../../components/print/print-button";
 import { PrintDocument } from "../../../../components/print/print-document";
 import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-preview";
@@ -17,6 +17,9 @@ export const metadata: Metadata = { title: "Cetak Jadwal Dokter", robots: { inde
 type Q = { cabang?: string; minggu?: string; semua?: string };
 const TITLE = "Cetak Jadwal Dokter";
 const day = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { ...o, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+
+// "08.00–12.00, 13.00–16.00": the line breaks between two ranges and never inside one.
+const Hours = ({ text }: { text: string }) => text.split(", ").map((x, i, all) => <Fragment key={x}>{i > 0 && " "}<span className={/\d/.test(x) ? "whitespace-nowrap" : undefined}>{x}{i < all.length - 1 && ","}</span></Fragment>);
 
 async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const q = await searchParams;
@@ -46,14 +49,17 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       )}
       <PrintPreview title="Sebelum dipasang" items={["Hanya nama dokter dan jam praktiknya yang tercetak. Cuti dan alasannya tidak ikut.", "Dokter yang cuti tertulis Tidak praktik pada hari itu.", "Cetak lagi bila jadwal minggu ini berubah.", SAVE_PDF]}>
       <PrintDocument clinic={p.clinic} branch={p.branch.name} address={p.branch.address} title={`Jadwal Praktik Dokter, ${range}`} printedBy={p.printedBy} printedAt={now}>
+        <p className="text-xs text-muted-foreground @t3/page:hidden print:hidden">Geser tabel ke samping untuk melihat hari lain.</p>
+        <div role="region" aria-label="Tabel jadwal praktik dokter" tabIndex={0} className="min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring print:overflow-visible">
         <table>
           <thead>
             <tr><th scope="col">Dokter</th>{p.days.map((d) => <th key={d} scope="col">{day(d, { weekday: "long" })}<br />{day(d, { day: "numeric", month: "short" })}</th>)}</tr>
           </thead>
           <tbody>
-            {p.doctors.map((d) => <tr key={d.id}><th scope="row">{d.name}</th>{d.hours.map((h, i) => <td key={p.days[i]}>{h}</td>)}</tr>)}
+            {p.doctors.map((d) => <tr key={d.id}><th scope="row">{d.name}</th>{d.hours.map((h, i) => <td key={p.days[i]}><Hours text={h} /></td>)}</tr>)}
           </tbody>
         </table>
+        </div>
         <p>{`Jam dalam ${zone || "waktu setempat"}. Jadwal dapat berubah, tanyakan ke petugas pendaftaran.`}</p>
       </PrintDocument>
       </PrintPreview>

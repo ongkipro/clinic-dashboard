@@ -175,6 +175,7 @@ try {
   await fo.p.getByRole("link", { name: /^KW-KMG-/ }).first().click();
   await fo.p.getByRole("heading", { name: /^Struk KW-KMG-/, level: 1 }).waitFor();
   flow.push(["the struk begins with SIMULASI and names QRIS", /^SIMULASI[\s\S]*QRIS Rp333\.000/.test((await fo.p.locator("main:visible pre").innerText()).trim())]);
+  flow.push(["under its total the struk says that the money is not received, and it does not call itself a proof of payment", await fo.p.locator("main:visible pre").innerText().then((x: string) => /Total dibayar[\s\S]*Uangnya belum diterima\.\s+Struk ini bukan bukti pembayaran\./.test(x) && !/sebagai bukti/.test(x))]);
   await layouts(fo.p, fo.p.url().replace(BASE, ""), "struk-simulasi");
 
   // A second charge (the line still owes real money): Kedaluwarsa closes it; a third is cancelled from the Kasir.

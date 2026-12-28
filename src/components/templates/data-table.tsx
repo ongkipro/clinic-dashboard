@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown } from "l
 import Link from "next/link";
 import { buttonVariants } from "../ui/button";
 import { PICKED } from "./tiers";
+import { whole } from "./whole";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "../ui/table";
 
 export type Tier = "t3" | "t4" | "t5";
@@ -24,7 +25,7 @@ const UNTIL: Record<Tier, string> = {
 
 /** The value of a column with `at`, in the first cell of its row until that column appears. Text or a StatusBadge, no link. */
 export function UntilTier({ at, children }: { at: Tier; children: React.ReactNode }) {
-  return <span className={cn("min-w-0 text-xs leading-4 font-normal text-muted-foreground [overflow-wrap:anywhere]", UNTIL[at])}>{children}</span>;
+  return <span className={cn("min-w-0 text-xs leading-4 font-normal text-muted-foreground [overflow-wrap:anywhere]", UNTIL[at])}>{whole(children)}</span>;
 }
 
 export type SortDir = "ascending" | "descending";
@@ -77,7 +78,7 @@ const ONE_LINE = 14;
 const oneLine = (v: React.ReactNode) => (typeof v === "string" || typeof v === "number") && String(v).length <= ONE_LINE && "whitespace-nowrap";
 // A crowded column is never narrower than its longest word or amount: `anywhere` in a cell would let the browser count single letters.
 // "-" means there is nothing: quiet for the eye, said in words to a screen reader. A page writes only "-".
-const said = (v: React.ReactNode) => (v === "-" ? <><span aria-hidden="true" className="text-muted-foreground">-</span><span className="sr-only">Tidak ada</span></> : v);
+const said = (v: React.ReactNode) => (v === "-" ? <><span aria-hidden="true" className="text-muted-foreground">-</span><span className="sr-only">Tidak ada</span></> : whole(v));
 const WHOLE = "[overflow-wrap:break-word] [&_*]:[overflow-wrap:break-word]";
 // A quiet button that begins a cell has no edge of its own: its words stand under the column's label, not its padding.
 const QUIET_START = "[&>button[data-variant=ghost]:first-child]:-ms-4 [&>button[data-size=sm][data-variant=ghost]:first-child]:-ms-3 [&>form>button[data-variant=ghost]:first-of-type]:-ms-4 [&>form>button[data-size=sm][data-variant=ghost]:first-of-type]:-ms-3";

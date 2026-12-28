@@ -167,7 +167,7 @@ export function WeekHours({ branch, zone = true }: WeekHoursProps) {
               <th scope="row" className={`py-2.5 pr-4 ${row.today ? "font-semibold" : "font-normal"}`}>
                 {row.day}
                 {row.today ? (
-                  <span className="ml-2 text-[0.8125rem] font-semibold text-tint-ink">
+                  <span className="ml-2 inline-block whitespace-nowrap text-[0.8125rem] font-semibold text-tint-ink">
                     Hari ini
                   </span>
                 ) : null}

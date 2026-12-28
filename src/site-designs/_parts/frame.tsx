@@ -18,10 +18,11 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
       <a href="#isi" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-40 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-[var(--site-r-button)] focus:bg-white focus:px-5 focus:font-semibold focus:text-tint-ink focus:outline-2 focus:outline-offset-2 focus:outline-[var(--ring)]">
         Langsung ke isi
       </a>
-      <header className="z-30 border-b border-[var(--separator)] bg-white min-[700px]:sticky min-[700px]:top-0">
-        {/* from 700 px the menu takes its room first and a long name wraps beside it */}
+      <header className="@container/top z-30 border-b border-[var(--separator)] bg-white min-[700px]:sticky min-[700px]:top-0">
+        {/* where there is room (43.75rem: 700 px at the normal text size, more with larger text) the menu takes its room first and a long name
+            wraps beside it; else the menu has a row of its own under the name */}
         <div
-          className={`${WRAP} flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 min-[700px]:grid min-[700px]:auto-cols-auto min-[700px]:grid-flow-col min-[700px]:grid-cols-[minmax(min(9rem,25%),1fr)] min-[700px]:py-3`}
+          className={`${WRAP} flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 min-[700px]:py-3 @min-[43.75rem]/top:grid @min-[43.75rem]/top:auto-cols-auto @min-[43.75rem]/top:grid-flow-col @min-[43.75rem]/top:grid-cols-[minmax(min(9rem,25%),1fr)]`}
         >
           <a
             href={site.home}
@@ -36,7 +37,7 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
           {site.menu.length > 0 ? (
             <nav
               aria-label="Navigasi situs klinik"
-              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 min-[700px]:w-auto min-[700px]:justify-end min-[700px]:gap-x-5"
+              className="order-last flex w-full flex-wrap items-center gap-x-3 gap-y-1 @min-[43.75rem]/top:order-none @min-[43.75rem]/top:w-auto @min-[43.75rem]/top:justify-end @min-[43.75rem]/top:gap-x-5"
             >
               {site.menu.map((item) => (
                 <a

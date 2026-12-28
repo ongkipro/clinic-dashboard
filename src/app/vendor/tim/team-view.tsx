@@ -8,6 +8,7 @@ import type { TeamMember } from "../../../modules/vendor/team/team";
 import { AT, UntilTier } from "../../../components/templates/data-table";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { inviteMessage } from "../../../lib/invite-message";
+import { Address } from "../_lib/address";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { LinkBox } from "../_lib/link-box";
 import { post } from "../_lib/post";
@@ -177,7 +178,7 @@ export function TeamView({ me, staff, invitations, done }: { me: string; staff: 
           {m.name}
           {m.id === me && " (Anda)"}
         </p>
-        <p className={`${s.help} font-normal ${wide ? "whitespace-nowrap" : ""}`}>{m.email}</p>
+        <p className={`${s.help} font-normal ${wide ? "whitespace-nowrap" : ""}`}><Address text={m.email} /></p>
         {wide && m.state !== "active" && <p className="mt-1"><StatusBadge tone={STATE[m.state].tone}>{STATE[m.state].label}</StatusBadge></p>}
         {wide && m.state === "active" && <UntilTier at="t4">{m.review_due ? "Akses perlu diperiksa" : `Akses diperiksa: ${[m.reviewed.charAt(0).toLowerCase() + m.reviewed.slice(1), m.reviewed_by && `oleh ${m.reviewed_by}`].filter(Boolean).join(" ")}`}</UntilTier>}
       </div>

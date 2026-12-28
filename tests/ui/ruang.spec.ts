@@ -44,13 +44,15 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; press(k: string): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  isChecked(): Promise<boolean>;
+  isChecked(): Promise<boolean>; isVisible(): Promise<boolean>; focus(): Promise<void>; evaluate<T>(f: (e: Element) => T): Promise<T>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  on(e: "request", f: (r: { method(): string; url(): string }) => void): void; off(e: "request", f: (r: { method(): string; url(): string }) => void): void;
+  keyboard: { press(k: string): Promise<void> };
 };
 async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.goto(`${BASE}/masuk`);
@@ -189,9 +191,19 @@ try {
   await measure(nur.p, "selesai-390", "selesai-390");
   await nur.p.setViewportSize({ width: 1440, height: 900 });
   await fin.getByLabel(/Selesai sesuai rencana/).check();
-  await fin.getByRole("button", { name: "Simpan Hasil" }).click();
-  await nur.p.getByRole("alert").filter({ hasText: "belum dikeluarkan apoteker" }).first().waitFor();
-  flow.push(["finish refused while Bahan Tambahan is still open (P1-1)", true]);
+  // The button is off, in reach of the keyboard, says why and sends nothing. The refusal of the server itself: tests/treatment/treatment.test.ts ("an open request blocks the finish").
+  const save = fin.getByRole("button", { name: "Simpan Hasil" });
+  let sent = 0;
+  const count = (r: { method(): string; url(): string }) => { if (r.method() === "POST" && r.url().includes("/ruang/")) sent++; };
+  nur.p.on("request", count);
+  await save.focus();
+  const held = await save.evaluate((b: Element) => ({ off: b.getAttribute("aria-disabled") === "true", reached: b === document.activeElement, why: document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "" }));
+  await nur.p.keyboard.press("Enter");
+  await nur.p.waitForTimeout(500);
+  nur.p.off("request", count);
+  const look = (name: RegExp) => nur.p.getByRole("button", { name }).first().evaluate((b: Element) => getComputedStyle(b).backgroundColor);
+  flow.push(["finish waits while Bahan Tambahan is still open (P1-1): off, in reach, with its reason, nothing sent", held.off && held.reached && /Menunggu bahan dari apoteker/.test(held.why) && sent === 0 && await fin.isVisible()]);
+  flow.push(["the step button is as quiet as Jeda while the form of the end is open", (await look(/^(Lanjut ke |Lanjutkan$)/)) === (await look(/^Bahan Tambahan$/))]);
   await nur.c.close();
 
   // Pharmacist issues the extra request (via the database-backed module is not in this UI: the T-062 queue has no page

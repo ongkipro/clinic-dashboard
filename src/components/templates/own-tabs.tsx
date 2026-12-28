@@ -42,12 +42,13 @@ export function TabsLine({ tabs }: { tabs?: OwnTabs }) {
 }
 
 // The track asks for 10rem of a toolbar and grows to its own width where there is room. So it never goes to a second line and back when it folds into
-// its button after it was measured (tab-row.tsx): the rows under the toolbar stay where they were drawn first.
+// its button after it was measured (tab-row.tsx): the rows under the toolbar stay where they were drawn first. Beside an open record the toolbar
+// can be a column, where 10rem would be a height; there the track takes its own size and gives way to the narrow list, so it folds too.
 /** One choice of a set in the body of a page (a status, an order). Under a title that has tabs it is a button with a menu: two tracks never stand
  *  one above the other (ADAPTIVE.md 13, rule 5). A track of the title that is folded to a button itself (tab-row.tsx) does not count. */
 export function SecondTrack({ label, items, short = label, end = false }: { label: string; items: readonly LinkTabItem[]; /** before the chosen one on the button */ short?: string; /** at the right end of the toolbar on a wide screen (never a box of your own around it: its width would no longer count) */ end?: boolean }) {
   return items.length === 0 ? null : (
-    <div data-slot="second-track" className={cn("flex min-w-0 min-[700px]:max-w-max min-[700px]:flex-[1_1_10rem]", end && "min-[1180px]:ml-auto", "beside:flex-none")}>
+    <div data-slot="second-track" className={cn("flex min-w-0 min-[700px]:max-w-max min-[700px]:flex-[1_1_10rem]", end && "min-[1180px]:ml-auto", "beside:flex-initial")}>
       <span className={cn("grid min-w-0", UNDER_TABS.track)}><LinkTabs as="div" label={label} items={items} ariaCurrent="true" /></span>
       <span className={cn("hidden min-w-0", UNDER_TABS.menu)}><TabMenu label={short} items={items} named /></span>
     </div>

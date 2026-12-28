@@ -33,7 +33,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
             autentikator lama dan kode cadangan, lalu mengakhiri semua sesinya.
           </DrawerDescription>
         </DrawerHeader>
-        <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <Key key={`k${state.n ?? 0}`} />
@@ -107,7 +107,7 @@ export function AskHelp({ staffId, name, ctx }: { staffId: string; name: string;
           <DrawerTitle>Minta Bantuan KlinikMu</DrawerTitle>
           <DrawerDescription>Untuk {name} yang lupa kata sandi atau kehilangan aplikasi autentikator. Aksesnya belum berubah sampai KlinikMu memeriksa orangnya.</DrawerDescription>
         </DrawerHeader>
-        <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <Key key={`k${state.n ?? 0}`} />

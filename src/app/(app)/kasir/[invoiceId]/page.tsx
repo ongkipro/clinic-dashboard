@@ -155,6 +155,8 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
                 </div>
               </dl>
             </FormSection>
+            {/* before the money: this patient still waits for an answer */}
+            {i.counter && i.patient && i.state === "issued" && <Suspense fallback={null}><AskedBill ctx={d.ctx} invoice={i.id} /></Suspense>}
             {/* GF-1: somebody else may have paid for the last one since this bill was made */}
             {d.short.length > 0 && i.state === "issued" && <p role="status" className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">{`Stok tidak cukup. ${d.short.map(shortLine).join(" ")} Beri tahu pasien bahwa barangnya diambil nanti.`}</p>}
             {i.state === "void" ? <BlockedState reason="Tagihan dibatalkan" unblock="Buat tagihan baru bila perlu" />
@@ -186,7 +188,6 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
             {i.charges.filter((c) => c.review_flag).map((c) => (
               <p key={c.id} className={`${muted} tabular-nums`}>{`${c.channel.toUpperCase()} ${rp(c.amount)}: perlu ditinjau (${FLAG[c.review_flag!] ?? c.review_flag})${c.balance_pending ? ` · ${rp(c.balance_pending)} menunggu saldo pasien` : ""}.`}</p>
             ))}
-            {i.counter && i.patient && i.state === "issued" && <Suspense fallback={null}><AskedBill ctx={d.ctx} invoice={i.id} /></Suspense>}
             <FormSection title="Pasien" stacked>
               <PatientCell p={i.patient} href={i.patient && opensProfile ? `/pasien/${i.patient.id}` : undefined} />
               {owed && i.patient && i.number && PAYERS.has(d.role) && <Suspense fallback={null}><MoneyText invoice={i.id} bill={{ number: i.number, owed: i.outstanding }} /></Suspense>}

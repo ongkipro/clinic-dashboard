@@ -255,8 +255,8 @@ function ClosureFields({ state, pending, today }: { state: CabangState; pending:
       <div className="grid min-w-0 items-start gap-3 @[28rem]:grid-cols-2">
         <Field label="Tanggal libur">{(c) => <FormDatePicker {...c} name="date" min={today} defaultValue={v.date} onValueChange={set("date")} />}</Field>
         <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason} onChange={(e) => set("reason")(e.target.value)} placeholder="Contoh: Libur nasional / renovasi" />}</Field>
-        <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="from" placeholder="--.--" defaultValue={v.from} onValueChange={set("from")} />}</Field>
-        <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" allowMidnightEnd name="until" placeholder="--.--" defaultValue={v.until} onValueChange={set("until")} />}</Field>
+        <Field label="Mulai (opsional)" help="Kosongkan untuk sehari penuh">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" name="from" placeholder="Pilih jam" defaultValue={v.from} onValueChange={set("from")} />}</Field>
+        <Field label="Selesai (opsional)">{(c) => <FormTimePicker {...c} tzLabel="Waktu cabang" allowMidnightEnd name="until" placeholder="Pilih jam" defaultValue={v.until} onValueChange={set("until")} />}</Field>
       </div>
       {state.error && <FormNotice answer={state} />}
       <Conflicts s={state} />

@@ -61,7 +61,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   return (
     <ListPage as="section" title={TITLE} back={BACK} subtitle="Semua yang diberikan tanpa bayaran, alasannya, dan siapa yang menyetujui." state={{ kind: "rows" }}
       toolbar={<ReportFilter path={PATH} from={d.from} to={d.to} max={todayJakarta()} branches={d.branches} branchId={d.branchId} keep={{ dari: d.from, sampai: d.to }}
-        note={`Periode ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`} />}>
+        note={<span className="hidden print:inline">{`Periode ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`}</span>} />}>
       <Figures items={[
         { id: "jumlah", label: "Diberikan gratis", value: String(d.rows.length), note: "Tindakan dan produk pada periode ini" },
         { id: "nilai", label: "Nilai harga normal", value: rp(d.value), note: "Bukan uang keluar, hanya harga yang tidak ditagih" },

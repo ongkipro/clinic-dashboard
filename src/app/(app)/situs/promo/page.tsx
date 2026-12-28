@@ -11,6 +11,7 @@ import { SectionCard } from "../../../../components/dashboard/section-card";
 import { DataTable } from "../../../../components/templates/data-table";
 import { ItemCell } from "../../../../components/templates/person";
 import { ListPage } from "../../../../components/templates/templates";
+import { whole } from "../../../../components/templates/whole";
 import { buttonVariants } from "../../../../components/ui/button";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -52,7 +53,7 @@ async function Body({ searchParams }: { searchParams: Promise<{ status?: string 
         { id: "kode", label: "Kode", cell: (r) => <ItemCell name={r.code} href={`/situs/promo/${r.id}`} badge={<StatusBadge tone={r.facts.status.tone}>{r.facts.status.label}</StatusBadge>} /> },
         { id: "potongan", label: "Potongan", cell: (r) => (r.facts.terms ? <Two a={r.facts.discount} b={r.facts.terms} /> : r.facts.discount) },
         { id: "layanan", label: "Item dan cabang", cell: (r) => <Two a={r.facts.items} b={r.facts.where} /> },
-        { id: "berlaku", label: "Berlaku", cell: (r) => r.facts.period.replaceAll(" ", "\u00a0") },
+        { id: "berlaku", label: "Berlaku", cell: (r) => whole(r.facts.period) },
         { id: "terpakai", label: "Terpakai", numeric: true, cell: (r) => <Two a={`${r.used} dari ${r.quota}`} b={`Diskon ${rp(r.facts.given)}`} /> },
         { id: "aksi", label: "Aksi", cell: (r) => (
           <span className="flex min-w-0 flex-wrap items-start justify-end gap-2 @min-[48em]:flex-nowrap @min-[48em]:justify-start @min-[48em]:gap-1">

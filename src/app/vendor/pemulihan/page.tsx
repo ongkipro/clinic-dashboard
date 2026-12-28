@@ -64,7 +64,7 @@ export default async function RecoveryPage() {
         <PageHead
           href={HREF}
           lead="Untuk Owner, akun di beberapa klinik, dan anggota tim yang tidak bisa masuk lagi. Staf satu klinik dipulihkan oleh Owner kliniknya."
-          actions={<Link prefetch={false} className={s.primary} href={`${HREF}/ajukan`}>Ajukan Pemulihan</Link>}
+          actions={<Link prefetch={false} className={`${s.primary} ${s.givesWay}`} href={`${HREF}/ajukan`}>Ajukan Pemulihan</Link>}
         />
         <Attentions items={[
           r.data.approvers < 2 && { href: owner ? "/vendor/tim" : undefined, goes: "Buka Tim", text: ONE_APPROVER },

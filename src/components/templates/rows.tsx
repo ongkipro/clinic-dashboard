@@ -12,6 +12,7 @@ import { HeaderAnchor, type HeaderLink } from "./header-menu";
 import { ItemCell, PersonCell } from "./person";
 import { RowList } from "./templates";
 import { PICKED } from "./tiers";
+import { whole } from "./whole";
 import { WorkedItem, WorkedStep } from "./worked-row";
 
 export type LinkCard = { href: string; title: string; note?: string; icon: React.ReactElement };
@@ -75,13 +76,13 @@ export function WorkRow({ id, here = false, work, ownStep = false, name, href, p
     <>
       <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", mid && "@[46rem]/row:grid @[46rem]/row:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_12rem]", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_21em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
         <div className={cn("flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1", mid && "basis-full")}>
-          {lead && <span className="tabular shrink-0 text-sm font-medium text-foreground">{lead}</span>}
+          {lead && <span className="tabular min-w-0 max-w-full text-sm font-medium text-foreground">{whole(lead)}</span>}
           {/* 9rem: with large text the time goes above the name, so a word or badge never breaks in two */}
           <div className="min-w-0 flex-[1_1_9rem] rounded-sm" {...(work && { "data-work-name": "", tabIndex: -1 })}>
             {person ? <PersonCell name={name} staffId={staffId} role={role} href={href} detail={detail} badge={badge} /> : <ItemCell name={name} picture={picture} href={href} code={detail} badge={badge} />}
           </div>
         </div>
-        {cells && <div className="hidden min-w-0 auto-cols-fr grid-flow-col items-center gap-x-4 text-sm text-foreground [overflow-wrap:break-word] @t4/page:grid">{cells.map((c, i) => <div key={i} className="min-w-0">{c}</div>)}</div>}
+        {cells && <div className="hidden min-w-0 auto-cols-fr grid-flow-col items-center gap-x-4 text-sm text-foreground [overflow-wrap:break-word] @t4/page:grid">{cells.map((c, i) => <div key={i} className="min-w-0">{whole(c)}</div>)}</div>}
         {mid && <div className="min-w-0 flex-[1_1_12rem]">{mid}</div>}
         {(next || more) && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 print:hidden">{work && !ownStep ? <WorkedStep>{next}</WorkedStep> : next}{more}</div>}
       </div>

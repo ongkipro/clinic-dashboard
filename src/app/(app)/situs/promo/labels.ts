@@ -23,6 +23,6 @@ export function promoFacts(p: PromoCodeRow, items: Named[], branches: Named[], t
     terms: [...promoConditions(v), v.per_patient_limit ? `paling banyak ${v.per_patient_limit} kali per pasien` : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()),
     items: names.length > 2 ? `${names.slice(0, 2).join(", ")}, dan ${names.length - 2} item lain` : names.join(", "),
     where: v.branch_ids.length === 0 ? "Semua cabang" : v.branch_ids.map((id) => branches.find((b) => b.id === id)?.name ?? "Cabang lain").join(", "),
-    period: `${day(v.valid_from)}–${day(v.valid_to)}`,
+    period: `${day(v.valid_from)} – ${day(v.valid_to)}`,
   };
 }

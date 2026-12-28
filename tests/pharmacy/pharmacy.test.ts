@@ -25,7 +25,7 @@ import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/
 import { issueMaterials } from "../../src/modules/inventory/materials/materials";
 import { holdBatch, openVial, receiveStock, saveItem } from "../../src/modules/inventory/stock";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
-import { addPrescriptionItem, addSpecialItem, cancelDispensing, CHECKS, type Check, confirmSelection, createPrescription, getDispensing, getPrescription, handoverList, mapRecipe, prepareDispensing, prepareMaterials, prepList, printLabel, recallTrace, removePrescriptionItem, retireSpecialItem, signPrescription } from "../../src/modules/pharmacy/pharmacy";
+import { addPrescriptionItem, addSpecialItem, cancelDispensing, CHECKS, type Check, confirmSelection, createPrescription, getDispensing, getPrescription, handoverList, mapRecipe, prepareDispensing, prepareMaterials, prepList, unsignedNames, printLabel, recallTrace, removePrescriptionItem, retireSpecialItem, signPrescription } from "../../src/modules/pharmacy/pharmacy";
 import { handOver } from "../support/hand-over";
 import { handOver as bareHandOver } from "../../src/modules/pharmacy/pharmacy";
 import { cardPeriod } from "../../src/modules/inventory/card";
@@ -550,6 +550,16 @@ describe("prescription (DATA-26, SET-48) and special items", () => {
     const { itemId } = await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: serum, quantity: "1", externalUse: false, signa: "1x sehari", kfaCode: "93001234" }));
     const unsigned = (await as(PH, prepList)).unsigned.find((x) => x.prescription_id === prescriptionId);
     expect(unsigned).toMatchObject({ items: 1, blocker: "prescription_unsigned" });
+    // NH-13: the medicine is named to the roles that may read a prescription at its branch, and to nobody else
+    const names = async (p: P) => (await as(p, (db) => unsignedNames(db, [prescriptionId])))[prescriptionId];
+    const name = (await h.admin.query(`select v.name from prescription_items i join catalog_versions v on v.id = i.catalog_version_id where i.id = $1`, [itemId])).rows[0].name;
+    expect(await names(PH)).toEqual([name]);
+    for (const p of [await person(A, "fo_cashier", A.b1), await person(A, "nurse", A.b1), await person(A, "pharmacist", A.b2), BPH, RO]) expect(await names(p), p.role).toBeUndefined();
+    // a line the doctor took out again is not named
+    const out = await as(DOC, (db) => addPrescriptionItem(db, key(), prescriptionId, { catalogVersionId: serum, quantity: "2", externalUse: false, signa: "1x sehari" }));
+    expect(await names(PH)).toEqual([name, name]);
+    await as(DOC, (db) => removePrescriptionItem(db, key(), prescriptionId, out.itemId));
+    expect(await names(PH)).toEqual([name]);
     expect(await code(as(DOCB2, (db) => signPrescription(db, key(), prescriptionId, STEP)))).toBe("ERR_NOT_FOUND");
     const doc2 = await person(A, "doctor", A.b1);
     expect(await code(as(doc2, (db) => signPrescription(db, key(), prescriptionId, STEP)))).toBe("ERR_FORBIDDEN");

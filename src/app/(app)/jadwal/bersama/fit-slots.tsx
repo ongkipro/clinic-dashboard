@@ -10,13 +10,13 @@ import { LoadingList } from "../../../../components/ui/states";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { fitAction, type FitPart, type FitState } from "../actions";
 import { CHOICE, PERMIT_MARK, PermitWarning } from "../janji-forms";
-import { dayTitle } from "../labels";
+import { dayTitle, HOURS_BOX } from "../labels";
 
 // `id`: what the posted part names (the service version, or the appointment that moves); `prefer`: the person the patient has now.
 export type Wish = { id: string; name: string; versionId: string; staff: string; prefer?: string };
-type Props = { form: string; ctx: RenderedContext; branch: string; tz: string; wishes: Wish[]; date: string; onDate: (d: string) => void; answers: number; error?: string; moving?: boolean; wanted?: string };
+type Props = { form: string; ctx: RenderedContext; branch: string; tz: string; wishes: Wish[]; date: string; onDate: (d: string) => void; answers: number; error?: string; moving?: boolean; wanted?: string; /** the chosen start, "" while none stands */ onStart?: (start: string) => void };
 
-export function FitSlots({ form, ctx, branch, tz, wishes, date, onDate, answers, error, moving = false, wanted = "" }: Props) {
+export function FitSlots({ form, ctx, branch, tz, wishes, date, onDate, answers, error, moving = false, wanted = "", onStart }: Props) {
   const [s, act, pending] = useActionState<FitState, FormData>(fitAction, {});
   const [again, setAgain] = useState(0);
   const [at, setAt] = useState(""); // the chosen start
@@ -39,6 +39,7 @@ export function FitSlots({ form, ctx, branch, tz, wishes, date, onDate, answers,
   // The hour of Papan, or the one chosen before the services changed, stays chosen when it still fits.
   const picked = fits.find((x) => x.start === at) ?? (at ? fits.find((x) => x.label === hourOf(at, tz)) : fits.find((x) => x.label === wanted));
   const start = picked?.start ?? "";
+  useEffect(() => onStart?.(start), [start, onStart]);
   useEffect(() => { box.current?.querySelector("input:checked")?.closest("label")?.scrollIntoView({ block: "nearest" }); }, [start]);
   if (!asked) return <p className={FIELD_HINT}>Pilih tanggal untuk melihat jam yang kosong.</p>;
   if (pending || (!s.error && s.asked !== asked)) return <LoadingList rows={2} label="Memuat jam" />;
@@ -62,7 +63,7 @@ export function FitSlots({ form, ctx, branch, tz, wishes, date, onDate, answers,
       {lost && <p role="status" className="m-0 text-sm">{`Jam ${lost} tidak cukup untuk semua layanan ini. Pilih jam lain.`}</p>}
       <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={error && !picked ? `${id}-e` : undefined}>
         <legend className={FIELD_LABEL}>{`Jam mulai ${dayTitle(date)}`}</legend>
-        <div ref={box} className="mt-1.5 grid max-h-[22rem] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 overflow-y-auto p-0.5">
+        <div ref={box} className={HOURS_BOX}>
           {fits.map((x) => (
             <label key={x.start} className={CHOICE}>
               <input type="radio" name={`${id}-at`} value={x.start} checked={x === picked} onChange={() => setAt(x.start)} className="shrink-0" />

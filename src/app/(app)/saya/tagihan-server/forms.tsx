@@ -1,9 +1,8 @@
 "use client";
 // Saya › Tagihan Server forms (UX-49; T-103; 0331): Bayar, "Kami potong PPh 23", its slip and taking it back. Bayar posts its rendered context and a fresh idempotency key (remounted after every answer).
 // The channel list comes from the server (the provider's list at render); the database re-validates it against the runtime list.
-import { useActionState } from "react";
+import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
-import { Button } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { Field } from "../../../../components/ui/field";
 import { FileInput } from "../../../../components/ui/file-input";
@@ -20,16 +19,20 @@ import { Key } from "../../../../components/ui/form-key";
 
 export function BayarForm({ ctx, invoice, number, channels }: { ctx: RenderedContext; invoice: string; number: string; channels: string[] }) {
   const [s, act, pending] = useActionState<BayarState, FormData>(bayarAction, {});
+  const [picked, setPicked] = useState(s.channel ?? "");
+  const channel = channels.includes(picked) ? picked : ""; // a method that left the list is chosen again
+  const id = useId();
   return (
     <form action={act} key={`b${invoice}${s.n ?? 0}`} aria-label={`Bayar tagihan ${number}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
       <label className="grid gap-2 text-sm font-medium">Metode bayar
-        <FormSelect name="channel" required defaultValue={channels.some((c) => c === s.channel) ? s.channel : ""}>
+        <FormSelect name="channel" required value={channel} onChange={(e) => setPicked(e.target.value)}>
           <option value="" disabled>Pilih metode</option>
           {channels.map((c) => <option key={c} value={c}>{CHANNEL[c] ?? c}</option>)}
         </FormSelect>
       </label>
-      <Button type="submit" aria-disabled={pending}>Bayar</Button>
+      <SubmitButton aria-disabled={pending || !channel} aria-describedby={channel ? undefined : `${id}-w`} pendingLabel="Memproses…">Bayar</SubmitButton>
+      {!channel && <p id={`${id}-w`} className="m-0 text-xs text-muted-foreground min-[700px]:col-span-2">Pilih metode bayar lebih dulu.</p>}
       {s.error && <p role="alert" className="m-0 text-sm font-medium text-destructive min-[700px]:col-span-2 [overflow-wrap:anywhere]">{s.error}</p>}
     </form>
   );

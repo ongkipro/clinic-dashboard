@@ -10,6 +10,7 @@ import { type ConsoleDomain, consoleDomains } from "../../../modules/public-site
 import { REASON_CONSOLE, STATE } from "../../../modules/public-site/domains/rules";
 import { age, NO_NAME } from "../../../modules/vendor/home/labels";
 import { consoleGate, vendorPool } from "../_lib/server";
+import { Address } from "../_lib/address";
 import { DetailsMenu } from "../_lib/details-menu";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, SiteTabs, whenWib } from "../_lib/shell";
 import s from "../_lib/console.module.css";
@@ -48,7 +49,7 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
   const cells = (d: ConsoleDomain) => ({
     state: <><StatusBadge tone={STATE[d.state].tone}>{STATE[d.state].label}</StatusBadge>{d.reason && <p className={s.help}>{REASON_CONSOLE[d.reason]}</p>}</>,
     since: <span title={whenWib(d.since)}>{age(d.since, now)}</span>,
-    next: <><p className={s.boxText}>{nextStep(d, mode)}</p>{d.hand_by && d.state !== "removed" && <p className={s.help}>{d.hand_ok_by ? `Dicatat ${d.hand_by}, dipastikan ${d.hand_ok_by}` : `Dicatat ${d.hand_by}, ${whenWib(d.hand_at!)}`}</p>}</>,
+    next: <><p className={s.boxText}><Address text={nextStep(d, mode)} /></p>{d.hand_by && d.state !== "removed" && <p className={s.help}>{d.hand_ok_by ? `Dicatat ${d.hand_by}, dipastikan ${d.hand_ok_by}` : `Dicatat ${d.hand_by}, ${whenWib(d.hand_at!)}`}</p>}</>,
     act: <DomainActions d={{ id: d.id, name: d.name, state: d.state, step: d.step, mine: d.mine === true, slot: d.slot, noted: d.hand_scope }} scope={mode === "cloudflare" ? "turnstile" : "all"} mayStop={mayStop} />,
   });
   return (
@@ -64,7 +65,7 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
         <section className={s.section} aria-label={tab.label}>
           {/* The page has its row of tabs already (SiteTabs), so the state is a filter button with its list. */}
           <DetailsMenu key={tab.key} className={s.filterMenu}>
-            <summary className={s.plain}><span className="font-normal text-muted-foreground">Status:</span> {tab.label} ({all.filter(tab.has).length})<ChevronDown aria-hidden="true" className="size-4" /></summary>
+            <summary className={s.plain}><span className="font-normal whitespace-nowrap text-muted-foreground">Status:</span> {tab.label} ({all.filter(tab.has).length})<ChevronDown aria-hidden="true" className="size-4" /></summary>
             <ul className={`${s.popup} m-0 list-none`}>
               {TABS.map((t) => (
                 <li key={t.key}>
@@ -100,7 +101,7 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
                   const c = cells(d);
                   return (
                     <li key={d.id} className={s.card}>
-                      <p className={s.cardTitle}>{d.name}</p>
+                      <p className={s.cardTitle}><Address text={d.name} /></p>
                       <Link prefetch={false} className={s.rowLink} href={`/vendor/tenant/${d.tenant_id}`}>{d.clinic ?? NO_NAME}</Link>
                       <div>{c.state}</div>
                       <dl className={s.pairs}><div><dt>Sejak</dt><dd>{c.since}</dd></div><div><dt>Berikutnya</dt><dd>{c.next}</dd></div></dl>

@@ -67,7 +67,7 @@ async function Body({
         { label: "Log Audit", icon: <History aria-hidden="true" />, href: "/audit" },
       ]}
       toolbar={<ReportFilter path="/laporan/audit" from={d.from} to={d.to} max={todayJakarta()} branches={d.branches} branchId={d.branchId} keep={{ dari: d.from, sampai: d.to }}
-        note={`Periode ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`} />}
+        note={<span className="hidden print:inline">{`Periode ${d.from === d.to ? day(d.from) : `${day(d.from)} – ${day(d.to)}`}`}</span>} />}
     >
       {/* from t4 the stock count stands beside the table */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @t4/page:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">

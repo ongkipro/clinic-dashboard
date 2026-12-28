@@ -15,7 +15,8 @@
 }
 @media (min-width: 700px) {
   .shell {
-    grid-template-columns: 256px minmax(0, 1fr);
+    --side: max(256px, min(16rem, 26vw)); /* as the clinic's menu: wider with large text, so a name is not broken inside a word */
+    grid-template-columns: var(--side) minmax(0, 1fr);
     background: linear-gradient(var(--rail), var(--frame-2)) fixed;
   }
   .frame[data-rail="on"] .shell {
@@ -54,7 +55,7 @@
     flex-direction: column;
     position: sticky;
     top: var(--notice, 0px); /* the line of a lost connection (shell/connection.tsx) */
-    width: 256px;
+    width: var(--side);
     height: calc(100dvh - var(--notice, 0px));
     z-index: 20;
     padding: 8px;
@@ -957,6 +958,7 @@
 @media (max-width: 767px), (pointer: coarse) {
   .crumbLink {
     min-height: 44px;
+    margin-block: 6px; /* a name on two lines makes the bar taller, it never touches its edges */
   }
 }
 @media (max-width: 699px) {
@@ -1158,9 +1160,16 @@
 @media (max-width: 699px) {
   .attention {
     flex-wrap: nowrap;
+    align-items: flex-start; /* the sign stands beside the first line */
     gap: 8px;
     padding: 0;
     border: 0;
+  }
+  .attentionTitle {
+    min-height: 1lh;
+  }
+  .attention:has(.attentionLink:first-child) .attentionTitle {
+    min-height: 44px;
   }
   .attentionTitle span {
     position: absolute;
@@ -1332,8 +1341,7 @@
   margin: 0;
   min-width: 0;
   font-size: 0.875rem;
-  text-align: right;
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere; /* a short value stands at the right end of the row; a longer one goes under its label and reads from the left */
 }
 
 /* Full-screen states (Akses ditolak, errors, not found) as Volum's sign-in: the mark centred above one white card. */
@@ -2236,4 +2244,12 @@ form:is(.form, .fieldset) > .actions:last-child {
 .skeleton {
   border-radius: var(--radius-group);
   background: var(--surface-2);
+}
+
+/* One primary button at a time: while a one-time link stands open, copying it is the step, and the button that starts another one is plain. */
+.page:has([data-one-time-link]) .givesWay {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--label);
 }

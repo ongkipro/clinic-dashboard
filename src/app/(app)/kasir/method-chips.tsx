@@ -1,6 +1,6 @@
 "use client";
 // The ways to pay as buttons, one look for the bill, the online charge and piutang. DESIGN.md Kasir: the chosen one has a dark line and the pressed
-// neutral, never the accent (that is the button that takes the money); one that cannot be used is flat.
+// fill (--pressed), never the accent (that is the button that takes the money); one that cannot be used is flat.
 import { Banknote, CalendarClock, CreditCard, Landmark, Link2, QrCode, TicketCheck, Wallet } from "lucide-react";
 import type { TenderMethod } from "../../../modules/cashier/kasir/kasir";
 import { TENDER } from "./labels";

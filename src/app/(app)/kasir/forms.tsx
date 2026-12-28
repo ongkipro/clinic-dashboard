@@ -135,7 +135,7 @@ function ProductTiles({ options, finder, cari, chosen, onAdd }: { options: Count
         onAdd(hit);
         again();
       }}>
-        {finder ?? <FormInput type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari produk" placeholder="Nama, kode, atau barcode" className="min-[700px]:max-w-80"
+        {finder ?? <FormInput type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari produk" placeholder="Nama atau kode" className="min-[700px]:max-w-80"
           onKeyDown={(e) => {
             const hit = e.key === "Enter" ? scanned(e.currentTarget.value) : undefined;
             if (!hit) return;
@@ -259,7 +259,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
                 {!locked(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Kurangi jumlah ${r.name}`} disabled={r.quantity <= 1} onClick={() => patch(r.k, { quantity: Math.max(1, r.quantity - 1) })}><Minus aria-hidden="true" /></Button>}
                 <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1" readOnly={locked(r)}
                   onChange={(e) => { if (!e.target.value.startsWith("-")) patch(r.k, { quantity: Math.max(1, Math.min(99999, typedAmount(e.target.value) || 1)) }); }}
-                  className="w-[3.75rem] px-1 text-center tabular-nums" />
+                  className={`w-[3.75rem] px-1 text-center tabular-nums ${locked(r) ? "border-border bg-muted text-muted-foreground shadow-none" : ""}`} />
                 {!locked(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Tambah jumlah ${r.name}`} disabled={r.quantity >= 99999} onClick={() => patch(r.k, { quantity: r.quantity + 1 })}><Plus aria-hidden="true" /></Button>}
               </div>
               <span className="ml-auto min-w-[6.5rem] text-right text-sm font-medium tabular-nums">{r.price == null ? "" : rp((unit(r) ?? 0) * r.quantity)}</span>
@@ -730,6 +730,7 @@ export function ConsultationForms({ ctx, visit, controls, complaints = [], tz }:
   return (
     <div className="grid min-w-0 gap-2">
       <div className="flex min-w-0 flex-wrap items-end gap-2">
+        {options.length === 0 && <p className={`${hint} flex-[1_1_16rem] self-center`}>Tidak ada kontrol gratis atau keluhan kontrol gratis yang berlaku untuk pasien ini.</p>}
         <form action={act} key={`q${s.n ?? 0}`} aria-label="Tagih biaya konsultasi">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
           <Button type="submit" variant="outline" aria-disabled={pending}>Tagih Konsultasi</Button>
@@ -748,7 +749,6 @@ export function ConsultationForms({ ctx, visit, controls, complaints = [], tz }:
           </form>
         )}
       </div>
-      {options.length === 0 && <p className={hint}>Tidak ada kontrol gratis atau keluhan kontrol gratis yang berlaku untuk pasien ini.</p>}
       <FormNotice answer={s} /><FormNotice answer={es} />
     </div>
   );

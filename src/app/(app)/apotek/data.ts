@@ -11,7 +11,7 @@ import { openRefills, type Refill } from "../../../modules/inventory/rooms";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type PrescriptionCopy, prescriptionCopy } from "../../../modules/pharmacy/copy";
-import { type Blocker, type CallList, type DispensingDetail, type DispensingRow, getDispensing, handoverList, type HandoverList, type PatientRef, pharmacyCallList, prepList, type PrepList } from "../../../modules/pharmacy/pharmacy";
+import { type Blocker, type CallList, type DispensingDetail, type DispensingRow, getDispensing, handoverList, type HandoverList, type PatientRef, pharmacyCallList, prepList, type PrepList, unsignedNames } from "../../../modules/pharmacy/pharmacy";
 import { releaseOptions, type ReleaseOptions } from "../../../modules/pharmacy/product-bill";
 import { amount } from "../ruang/sisa/labels";
 import { orderedText } from "../stok/labels";
@@ -33,13 +33,13 @@ async function context(roles: ReadonlySet<string> = READERS) {
 
 // HYG-AUDIT-22: the open material requests of the branch (Ruang "Bahan Tambahan" included) from the pharmacist's issue
 // queue (material_issue_queue), so every request reaches the pharmacist.
-export type PrepData = Base | { kind: "ok"; ctx: RenderedContext; list: PrepList; requests: MaterialRequest[]; refills: Refill[]; issued: IssuedToday[]; /** per item without stock: what is on its way (GF-1) */ coming: Record<string, string> };
+export type PrepData = Base | { kind: "ok"; ctx: RenderedContext; list: PrepList; /** medicine names by unsigned prescription */ unsigned: Record<string, string[]>; requests: MaterialRequest[]; refills: Refill[]; issued: IssuedToday[]; /** per item without stock: what is on its way (GF-1) */ coming: Record<string, string> };
 export async function loadPrep(): Promise<PrepData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   return withTenantContext(await appPool(), x.c, async (db) => {
     const list = await prepList(db);
-    return { kind: "ok" as const, ctx: renderedContext(x.c), list, requests: (await issueQueue(db)).to_issue, refills: await openRefills(db), issued: await issuedToday(db), coming: await comingFor(db, x.c.activeBranchId!, list.products) };
+    return { kind: "ok" as const, ctx: renderedContext(x.c), list, unsigned: await unsignedNames(db, list.unsigned.map((u) => u.prescription_id)), requests: (await issueQueue(db)).to_issue, refills: await openRefills(db), issued: await issuedToday(db), coming: await comingFor(db, x.c.activeBranchId!, list.products) };
   });
 }
 

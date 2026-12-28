@@ -41,7 +41,7 @@ export function FollowForm({ id, on, assigned, staff, today, latest }: {
         <div className={s.field}>
           <label className={s.label} htmlFor="lanjut-orang">Ditangani oleh</label>
           <NativeSelect id="lanjut-orang" name="who" defaultValue={assigned?.id ?? ""}>
-            <option value="">Belum ditentukan</option>
+            <option value="">Belum dipilih</option>
             {people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </NativeSelect>
         </div>

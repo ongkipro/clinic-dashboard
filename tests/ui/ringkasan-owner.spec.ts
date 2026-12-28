@@ -128,17 +128,17 @@ try {
     if (document.documentElement) apply();
     else new MutationObserver((_, o) => { if (document.documentElement) { apply(); o.disconnect(); } }).observe(document, { childList: true });
   });
-  // The header's two links and the primary are in the page at every width; on a phone the links show their icon and keep their name.
-  for (const [w, icons] of [[390, true], [1180, false]] as const) {
+  // The header's two links and the primary are in the page at every width, and the links show their words on a phone too (NH-11).
+  for (const w of [390, 1180]) {
     await page.setViewportSize({ width: w, height: 900 });
     await open(page);
     const head = page.locator("main:visible [data-slot=page-header]");
     const links = [head.getByRole("link", { name: "Ekspor" }), head.getByRole("link", { name: "Rekap Harian" })];
     const shown = await Promise.all(links.map((l) => l.isVisible()));
-    const text = await Promise.all(links.map((l) => l.locator("span").first().evaluate((e) => e.getBoundingClientRect().width > 2)));
+    const text = await Promise.all(links.map((l) => l.innerText()));
     const flows = await head.locator("[data-slot=page-primary]").evaluate((e) => getComputedStyle(e).position !== "fixed");
-    flow.push([`header at ${w} px: both links ${icons ? "as icons with their name" : "with their text"}, the primary beside them`,
-      shown.every(Boolean) && text.every((v) => v !== icons) && flows]);
+    flow.push([`header at ${w} px: both links with their text, the primary beside them`,
+      shown.every(Boolean) && text[0].trim() === "Ekspor" && text[1].trim() === "Rekap Harian" && flows]);
   }
   for (const [w, zoom] of [[390, 1], [390, 2], [820, 1], [1180, 1], [1440, 1]] as const) {
     const pg: Page = zoom === 2 ? big : page;

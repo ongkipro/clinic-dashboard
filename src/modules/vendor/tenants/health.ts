@@ -44,7 +44,7 @@ const HELP: Record<string, string> = {
   audit_broken: "Ada catatan yang diubah atau hilang di luar aplikasi. Jangan ubah database; bandingkan dengan salinan dan cadangan.",
   export_failed: "Klinik belum menerima salinan datanya. Cari sebabnya di log dengan kode klinik, lalu minta Owner memulai ekspor baru.",
   events_waiting: "Pemberitahuan, angka, atau jurnal di klinik terlambat berubah. Lihat dulu tanda proses latar belakang. Bila proses itu berjalan, minta pengelola server membaca log dengan kode klinik.",
-  events_failed: "Satu perubahan tidak diteruskan, misalnya pemberitahuan atau jurnal, dan tidak dicoba lagi. Minta pengelola server memperbaiki sebabnya, lalu menjalankan pnpm events:retry.",
+  events_failed: "Satu perubahan tidak diteruskan, misalnya pemberitahuan atau jurnal, dan tidak dicoba lagi. Minta pengelola server memperbaiki sebabnya, lalu memproses ulang yang tertahan.",
   whatsapp_waiting: "Pasien belum menerima pengingat atau kabar. Lihat tanda proses latar belakang dan akun WhatsApp di halaman klinik. Kabari klinik bila lebih dari satu jam.",
   whatsapp_failed: "Pasien tidak menerima pesannya, klinik melihatnya di Pesan. Cocokkan kode gagalnya, lalu periksa mutu nomor dan batas kirim di halaman klinik.",
   satusehat_waiting: "Pelayanan klinik tetap berjalan, tetapi datanya belum sampai ke SATUSEHAT. Lihat tanda proses latar belakang, lalu kodenya bila ada.",

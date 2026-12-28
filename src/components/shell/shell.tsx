@@ -73,6 +73,7 @@ import {
 import { clinicInitials, PersonAvatar } from "../templates/person";
 import { Tile } from "../ui/tile";
 import "../ui/layer-press";
+import { useGlide } from "../ui/tab-row";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AREA_ICON } from "../art/icons";
 import { PATIENT_SEARCHERS } from "../../modules/patients/search/roles";
@@ -589,8 +590,9 @@ function Tree({ groups, saya, current, here, staffId, counts, pin, sidebar = fal
   // The groups the person had opened come with the first script: the chip does not slide then.
   const track = useRef<HTMLDivElement>(null);
   useEffect(() => still(track.current), []);
+  useGlide(track, `${here}|${current}`);
   return (
-    <div ref={track} className={`${s.tree} chip-track`} data-still="">
+    <div ref={track} className={`${s.tree} chip-track`} data-still="" data-glide="off">
       {saya && (
         <Section label="Akun">
           <Group id="saya" subject="main" label="Saya" items={saya.map((p) => ({ id: p.id, label: p.label, href: p.href, pages: [p] }))} current={current} here={here} onNavigate={onNavigate}>

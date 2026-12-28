@@ -44,8 +44,8 @@ export function NoteFields({ category, value, onChange, missing, signing }: { ca
     <div className="@container grid min-w-0 gap-4">
       <input type="hidden" name="category" value={category ?? ""} />
       <input type="hidden" name="details" value={JSON.stringify(value)} />
-      {own.length > 0 && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[32rem]:grid-cols-2">{own.map((f) => one(f))}</div>}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[32rem]:grid-cols-2">
+        {own.map((f) => one(f))}
         {one(REACTION, signing)}
         {reaction && reaction !== "none" && one(CARE)}
       </div>
