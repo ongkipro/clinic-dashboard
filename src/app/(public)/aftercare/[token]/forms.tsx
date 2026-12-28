@@ -230,7 +230,7 @@ export function Instructions({ items }: { items: { name: string; aftercare: stri
       {items.length > 5 && (
         <div className="grid gap-2">
           <label htmlFor="cari" className="text-[0.94rem] font-semibold">Cari panduan</label>
-          <input ref={box} id="cari" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+          <input ref={box} id="cari" type="search" placeholder="Contoh: facial" value={q} onChange={(e) => setQ(e.target.value)}
             className="min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 [&::-webkit-search-cancel-button]:ml-2" />
         </div>
       )}
