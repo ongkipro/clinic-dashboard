@@ -31,7 +31,7 @@ import { clockAt } from "../../branch-time";
 import { loadRunning, RunningNow, runningOf } from "../running";
 import { loadSpots, SpotLine, TestSpotSection } from "../test-spot";
 import { ExtraMaterialForm, FinishForm, OpenRequestForm, StartForm, TimerControls } from "../forms";
-import { BLOCKER_LABEL, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, CLINICAL_LINK, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { BLOCKER_LABEL, consentOpen, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
 import { RoomSoon } from "../../antrean/room-soon";
 import { AboutPatient } from "../../pasien/about";
 import { FreeCareMark } from "../free-care";
@@ -191,7 +191,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   };
   const waitingList = (list: Item[]) => {
     // The consent may be captured by the nurse too (DEC-065): one button for the visit, on whose page all of them stand.
-    const consent = !v.visit.closed && (d.role === "doctor" || d.role === "nurse") && list.some((i) => (refused(i) || !skipped(i)) && i.blockers.some((b) => CLINICAL_LINK[b]));
+    const consent = !v.visit.closed && (d.role === "doctor" || d.role === "nurse") && list.some((i) => (refused(i) || !skipped(i)) && consentOpen(i.blockers));
     // Nothing here waits for anybody when the patient took none of them: no word that promises a start.
     const title = v.visit.closed ? "Tidak dilakukan" : list.every(skipped) ? "Tidak dikerjakan hari ini" : "Belum bisa dimulai";
     return (

@@ -1,8 +1,11 @@
 "use client";
 // Pasangkan DP awal (HYG-AUDIT-114, DEC-133): an imported deposit has no appointment, so it is attached once to one of the patient's own
 // appointments at its branch; it then pays that visit's bill like any booking deposit.
+import { cn } from "cn";
+import Link from "next/link";
 import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../components/context-fields";
+import { buttonVariants } from "../../../../components/ui/button";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { Field } from "../../../../components/ui/field";
 import { FormInput } from "../../../../components/ui/form-input";
@@ -15,15 +18,22 @@ import { useKept } from "../kept";
 import { rp, when } from "../labels";
 import { attachOpeningDepositAction, type PaketState } from "./actions";
 
-// `match`: front office types what the old list says (rulebook 14); the database compares it, and a difference goes to the manager.
-export function OpeningDepositForm({ ctx, deposit, amount, appointments, match, tz }: {
+// `amount` null: front office types what the old list says (rulebook 14) and never gets the amount from the page; the database compares it, and a
+// difference goes to the manager.
+export function OpeningDepositForm({ ctx, deposit, amount, appointments, book, tz }: {
   tz: string;
-  ctx: RenderedContext; deposit: string; amount: number; appointments: { id: string; starts_at: string; service: string }[]; match: boolean;
+  ctx: RenderedContext; deposit: string; amount: number | null; appointments: { id: string; starts_at: string; service: string }[]; /** where this role books */ book: string | null;
 }) {
   const [s, act] = useActionState<PaketState, FormData>(attachOpeningDepositAction, {});
   const kept = useKept(s);
   const id = useId();
-  if (appointments.length === 0) return <p className={FIELD_HINT}>Buat janji pasien di cabang ini dulu, lalu pasangkan DP ke janji itu.</p>;
+  const match = amount === null;
+  if (appointments.length === 0) return (
+    <div className="grid min-w-0 justify-items-start gap-2">
+      <p className={FIELD_HINT}>Buat janji pasien di cabang ini dulu, lalu pasangkan DP ke janji itu.</p>
+      {book && <Link href={book} prefetch={false} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Buat Janji</Link>}
+    </div>
+  );
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label={match ? "Pasangkan DP awal" : `Pasangkan DP awal ${rp(amount)}`} className="grid min-w-0 gap-3">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="deposit" value={deposit} />

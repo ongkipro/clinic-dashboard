@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
@@ -82,8 +83,7 @@ function DelegationFields({ o, typed }: { o: DelegationOverview; typed: Typed })
             </FormSelect>
           )}</Field>
         )}
-        <Field label="Berlaku mulai">{(c) => <FormDatePicker {...c} name="valid_from" required defaultValue={typed("valid_from", o.today)} />}</Field>
-        <Field label="Berlaku sampai" help="Paling lama satu tahun.">{(c) => <FormDatePicker {...c} name="valid_until" required min={o.today} defaultValue={typed("valid_until")} />}</Field>
+        <Field label="Masa berlaku" help="Paling lama satu tahun.">{(c) => <FormDateRangePicker {...c} typed fromName="valid_from" toName="valid_until" required minEnd={o.today} defaultFrom={typed("valid_from", o.today)} defaultTo={typed("valid_until")} />}</Field>
       </div>
       <Field label="Nomor atau tempat menyimpan surat">{(c) => <input {...c} name="paper_ref" required minLength={2} maxLength={200} defaultValue={typed("paper_ref")} placeholder="Contoh: Map perawat, lembar 3" className={FIELD_INPUT} />}</Field>
     </>

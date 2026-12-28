@@ -28,6 +28,7 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
 export const KIND_ICON: Record<string, ReactNode> = { service: <Sparkles />, product: <Package />, package: <Layers />, material: <FlaskConical /> };
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const at = (d: Date) => `${fmt.format(d)}\u00a0WIB`;
 /** Riwayat versi of an item or a service; `minutes` adds a service's duration. */
 export function VersionList<V extends { id: string; version: number; state: string; createdAt: Date; decidedAt: Date | null; normalPrice: number; reason: string }>({ versions, minutes, priced = true }: {
   priced?: boolean; // false: a material, which is not sold
@@ -42,7 +43,7 @@ export function VersionList<V extends { id: string; version: number; state: stri
             <StatusBadge tone={v.state === "active" ? "success" : v.state === "pending_review" ? "warning" : "neutral"}>{STATE_LABEL[v.state] ?? v.state}</StatusBadge>
           </div>
           <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            {[fmt.format(v.createdAt), priced && rupiah(v.normalPrice), minutes && `${minutes(v)} menit`, v.reason, v.decidedAt && `diputuskan ${fmt.format(v.decidedAt)}`].filter(Boolean).join(" · ")}
+            {[at(v.createdAt), priced && rupiah(v.normalPrice), minutes && `${minutes(v)} menit`, v.reason, v.decidedAt && `diputuskan ${at(v.decidedAt)}`].filter(Boolean).join(" · ")}
           </p>
         </li>
       ))}

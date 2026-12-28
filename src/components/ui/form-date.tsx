@@ -256,8 +256,28 @@ export function useTypedText({ parse, commit, filled, required = false, disabled
 }
 
 const dayIn = (box: ParentNode | null, iso: string) => box?.querySelector<HTMLElement>(`[data-date="${iso}"]:not(:disabled)`) ?? null;
-// A calendar opened by key: its chosen day, or today, takes the focus once it is drawn, and the arrow keys go on from there.
-export const intoCalendar = (iso: string) => setTimeout(() => dayIn(document.querySelector('[data-slot="popover-content"][data-state="open"]'), iso)?.focus({ preventScroll: true }), 50);
+/** A picker opened by key: once it is drawn, the first of `choices` (selectors) that is there takes the focus, and the arrow keys go on from it. */
+export const intoPanel = (...choices: string[]) => setTimeout(() => {
+  const box = document.querySelector('[data-slot="popover-content"][data-state="open"]');
+  for (const c of choices) {
+    const el = box?.querySelector<HTMLElement>(`${c}:not(:disabled)`);
+    if (el) return el.focus({ preventScroll: true });
+  }
+}, 50);
+// The chosen day, or today; the chosen year where the years come first; else the first day that can be chosen.
+export const intoCalendar = (iso: string) => intoPanel(`[data-date="${iso}"]`, '[data-year][aria-pressed="true"]', "[data-date]");
+/** Arrow keys inside a grid of buttons (years, months, hours): one step, or one row of `columns`. A button that is off is passed over. */
+export function stepFocus(e: React.KeyboardEvent<HTMLElement>, columns: number) {
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key];
+  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+  let at = all.indexOf(e.target as HTMLButtonElement);
+  if (!step || at < 0) return;
+  e.preventDefault();
+  do at += step; while (all[at]?.disabled);
+  all[at]?.focus();
+}
+/** Where an empty picker opens: today, or the nearest day (month) that can be chosen. */
+export const nearest = (today: string, min?: string, max?: string) => (min && today < min ? min : max && today > max ? max : today);
 
 // ---------------------------------------------------------------------------
 // Shared Calendar Grid (Apple iOS / macOS inline Month-Year switcher + 7-col)
@@ -276,6 +296,7 @@ export function CalendarPanel({
   onSelectDate,
   onClear,
   showClear,
+  birth = false,
 }: {
   viewY: number;
   viewM: number;
@@ -290,17 +311,24 @@ export function CalendarPanel({
   onSelectDate: (iso: string) => void;
   onClear?: () => void;
   showClear?: boolean;
+  /** A date of birth: an empty field starts with the year, and all years stand in one list that scrolls. */
+  birth?: boolean;
 }) {
-  const [mode, setMode] = React.useState<"days" | "monthYear">("days");
+  const [mode, setMode] = React.useState<"days" | "monthYear">(birth && !selected ? "monthYear" : "days");
   const cells = React.useMemo(() => buildMonthGrid(viewY, viewM), [viewY, viewM]);
 
   // Arrow keys go from day to day and from week to week, also over the edge of the month: the next month is drawn first.
   const days = React.useRef<HTMLDivElement>(null);
   const goTo = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (goTo.current) dayIn(days.current, goTo.current)?.focus();
+    if (goTo.current) (dayIn(days.current, goTo.current) ?? days.current?.querySelector<HTMLElement>("[data-date]:not(:disabled)"))?.focus();
     goTo.current = null;
-  }, [viewY, viewM]);
+  }, [viewY, viewM, mode]);
+  const years = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const [box, on] = [years.current, years.current?.querySelector<HTMLElement>('[aria-pressed="true"]')];
+    if (birth && box && on) box.scrollTop = on.offsetTop - box.clientHeight / 2 + on.clientHeight / 2;
+  }, [birth, mode]);
   const onDayKey = (e: React.KeyboardEvent) => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
     const from = (e.target as HTMLElement).dataset.date;
@@ -314,7 +342,7 @@ export function CalendarPanel({
     onViewChange(to.y, to.m);
   };
 
-  const minY = min ? Number(min.slice(0, 4)) : 1920;
+  const minY = min ? Number(min.slice(0, 4)) : birth ? 1900 : 1920;
   const maxY = max ? Number(max.slice(0, 4)) : 2040;
   const [yearPageStart, setYearPageStart] = React.useState(() => Math.floor(viewY / 12) * 12);
 
@@ -341,6 +369,7 @@ export function CalendarPanel({
           aria-label={mode === "days" ? "Bulan sebelumnya" : "12 tahun sebelumnya"}
           className={cn(
             touchLarge ? "size-11" : "size-8",
+            birth && mode === "monthYear" && "invisible",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
@@ -349,6 +378,7 @@ export function CalendarPanel({
 
         <button
           type="button"
+          aria-expanded={mode === "monthYear"}
           onClick={() => {
             setMode((m) => {
               const next = m === "days" ? "monthYear" : "days";
@@ -374,6 +404,7 @@ export function CalendarPanel({
           aria-label={mode === "days" ? "Bulan berikutnya" : "12 tahun berikutnya"}
           className={cn(
             touchLarge ? "size-11" : "size-8",
+            birth && mode === "monthYear" && "invisible",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
@@ -386,14 +417,16 @@ export function CalendarPanel({
           {/* Year quick-pick grid (12 years per page — instant birthdate/expiry jump) */}
           <div className="grid gap-1.5">
             <p className="m-0 px-1 text-xs font-medium text-muted-foreground">Tahun</p>
-            <div className="grid grid-cols-4 gap-1">
-              {Array.from({ length: 12 }, (_, i) => yearPageStart + i).map((yr) => {
+            <div ref={years} onKeyDown={(e) => stepFocus(e, 4)} className={cn("grid grid-cols-4 gap-1", birth && cn(touchLarge ? "max-h-60" : "max-h-48", "relative overflow-y-auto overscroll-contain rounded-md border border-border p-1"))}>
+              {(birth ? Array.from({ length: maxY - minY + 1 }, (_, i) => minY + i) : Array.from({ length: 12 }, (_, i) => yearPageStart + i)).map((yr) => {
                 const disabledYr = yr < minY || yr > maxY;
                 const active = yr === viewY;
                 return (
                   <button
                     key={yr}
                     type="button"
+                    data-year={yr}
+                    aria-pressed={active}
                     disabled={disabledYr}
                     onClick={() => onViewChange(yr, viewM)}
                     className={cn(
@@ -414,7 +447,7 @@ export function CalendarPanel({
           {/* Month quick-pick grid */}
           <div className="grid gap-1.5 border-t border-border pt-2.5">
             <p className="m-0 px-1 text-xs font-medium text-muted-foreground">Bulan</p>
-            <div className="grid grid-cols-4 gap-1">
+            <div onKeyDown={(e) => stepFocus(e, 4)} className="grid grid-cols-4 gap-1">
               {MONTHS_SHORT.map((lbl, idx) => {
                 const mNum = idx + 1;
                 const disabledMo = isMonthDisabled(toIsoMonth(viewY, mNum), min, max);
@@ -424,7 +457,10 @@ export function CalendarPanel({
                     key={lbl}
                     type="button"
                     disabled={disabledMo}
+                    aria-label={MONTHS_FULL[idx]}
+                    aria-pressed={active}
                     onClick={() => {
+                      goTo.current = selected?.startsWith(toIsoMonth(viewY, mNum)) ? selected : toIsoDate(viewY, mNum, 1); // this button goes away
                       onViewChange(viewY, mNum);
                       setMode("days");
                     }}
@@ -470,8 +506,8 @@ export function CalendarPanel({
                   key={c.iso}
                   className={cn(
                     // Compact sheet: no side padding, so a 44 px day fits the 1/7 column (390 px sheet: 47.4 px). With p-0.5 the
-                    // flex button shrank to 43.4 px wide (HYG-AUDIT-61). lazy: viewports under 366 px still squeeze it; the
-                    // upgrade is narrower sheet padding there.
+                    // flex button shrank to 43.4 px wide (HYG-AUDIT-61). Under 366 px the sheet and its card give up side
+                    // padding instead (360 px: 47.1 px). lazy: under 338 px a day is still narrower than 44.
                     touchLarge ? "flex items-center justify-center py-0.5" : "flex items-center justify-center p-0.5",
                     inRange && "bg-tint-select",
                     isRangeStart && hi && lo !== hi && "rounded-l-md bg-tint-select",
@@ -550,6 +586,8 @@ export type FormDatePickerProps = {
   max?: string;
   required?: boolean;
   disabled?: boolean;
+  /** A date of birth: the calendar starts with the year and offers no day after today. */
+  birth?: boolean;
   placeholder?: string;
   sheetTitle?: string;
   className?: string;
@@ -568,7 +606,8 @@ export function FormDatePicker({
   onValueChange,
   onChange,
   min,
-  max,
+  max: latest,
+  birth = false,
   required = false,
   disabled = false,
   placeholder = "Pilih tanggal",
@@ -594,6 +633,8 @@ export function FormDatePicker({
   const resolvedIso = isControlled ? (parseIsoDate(value) ? value : value === "" ? "" : value) : (internalIso ?? initialIso);
 
   const todayIso = React.useMemo(() => todayJakartaIso(), []);
+  const max = latest ?? (birth ? todayIso : undefined);
+  const startIso = parseIsoDate(resolvedIso) ? resolvedIso : nearest(todayIso, min, max);
   const seedParts = parseIsoDate(resolvedIso) ?? parseIsoDate(max) ?? parseIsoDate(min) ?? parseIsoDate(todayIso) ?? { y: 2026, m: 1, d: 1 };
   const [viewY, setViewY] = React.useState(seedParts.y);
   const [viewM, setViewM] = React.useState(seedParts.m);
@@ -627,9 +668,9 @@ export function FormDatePicker({
   const openPicker = React.useCallback(
     (nextOpen: boolean) => {
       if (nextOpen) {
-        const p = parseIsoDate(resolvedIso) ?? parseIsoDate(todayIso);
+        const p = parseIsoDate(startIso);
         if (p) {
-          setViewY(p.y);
+          setViewY(birth && !resolvedIso ? p.y - 30 : p.y); // the list of years opens in the middle of the usual ages
           setViewM(p.m);
         }
         if (isMobile && !sheetTitle) {
@@ -638,7 +679,7 @@ export function FormDatePicker({
       }
       setOpen(nextOpen);
     },
-    [resolvedIso, todayIso, isMobile, sheetTitle, inputRef],
+    [resolvedIso, startIso, birth, isMobile, sheetTitle, inputRef],
   );
 
   const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -685,7 +726,7 @@ export function FormDatePicker({
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            if (open) intoCalendar(parseIsoDate(resolvedIso) ? resolvedIso : todayIso);
+            if (open) intoCalendar(startIso);
             else openPicker(true);
           } else if (e.key === "Escape" && open) {
             setOpen(false);
@@ -700,7 +741,7 @@ export function FormDatePicker({
           e.preventDefault();
           e.stopPropagation();
           openPicker(!open);
-          if (e.detail === 0 && !open) intoCalendar(parseIsoDate(resolvedIso) ? resolvedIso : todayIso);
+          if (e.detail === 0 && !open) intoCalendar(startIso);
         }}
         className={cn(FRAME_BUTTON, "self-stretch min-w-[var(--target)]")}
       >
@@ -723,6 +764,7 @@ export function FormDatePicker({
       min={min}
       max={max}
       touchLarge={isMobile}
+      birth={birth}
       showClear={!required && Boolean(resolvedIso)}
       onSelectDate={(iso) => {
         typed.pick(iso);
@@ -766,8 +808,8 @@ export function FormDatePicker({
           description="Pilih tanggal pada kalender."
           onCloseAutoFocus={typed.backToField}
         >
-          <div className="overflow-y-auto p-[16px]">
-            <div className="rounded-[var(--radius-group)] border border-border bg-card p-[12px]">
+          <div className="overflow-y-auto p-[16px] max-[365px]:px-[8px]">
+            <div className="rounded-[var(--radius-group)] border border-border bg-card p-[12px] max-[365px]:px-[6px]">
               {calendarNode}
             </div>
           </div>

@@ -8,6 +8,10 @@
   border-top: 1px solid var(--border);
   padding: 16px;
 }
+/* A sentence among the rows starts and ends where they do; the page's reading measure (65ch) would leave it half as wide as its hairline. */
+.list > p {
+  max-width: none;
+}
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

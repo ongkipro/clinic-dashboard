@@ -71,7 +71,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <DashboardCell key={kind} span={span}>
           <Section id={kind} title={`${title} (${count(kind)})`} description={kind === "near_expiry" && term ? `Diperingatkan ${term} sebelum kedaluwarsa.` : note} link={kind === "low" && ask && !orders ? { href: ASK, label: "Minta Barang" } : undefined}>
             {kind !== "low" && d.role === "pharmacist" && rows.some((a) => a.kind === "vial_lapsed" || (a.days_left ?? 1) <= 0) && (
-              <Link href={kind === "near_expiry" ? "/stok/pemusnahan" : `/stok/item/${rows[0].item_id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start no-underline")}>{kind === "near_expiry" ? "Buka Pemusnahan" : "Buka Itemnya"}</Link>
+              <Link href={kind === "near_expiry" ? "/stok/pemusnahan" : `/stok/item/${rows[0].item_id}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "self-start justify-self-start no-underline")}>{kind === "near_expiry" ? "Buka Pemusnahan" : "Buka Itemnya"}</Link>
             )}
             {/* N09: who may order fills a PO from this list, per branch: each item up to its target. GF-3: or ask another branch or Pembelian for them */}
             {kind === "low" && orders && (

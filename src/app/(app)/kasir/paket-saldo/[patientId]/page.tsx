@@ -15,6 +15,7 @@ import { PersonCell } from "../../../../../components/templates/person";
 import { DetailPage } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { Announcement, Announcer } from "../../../../../components/ui/announcer";
+import { Disclosure } from "../../../../../components/ui/disclosure";
 import { EmptyState, LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge, type StatusTone } from "../../../../../components/ui/status-badge";
 import type { PackageRow } from "../../../../../modules/packages/packages";
@@ -49,9 +50,10 @@ const KIND: Record<string, string> = {
 const kindOf = (e: { kind: string; source_id: string | null }, all: { kind: string; source_id: string | null }[]) =>
   e.kind === "cash_refund" && !all.some((x) => x.kind === "from_refund" && x.source_id === e.source_id) ? "Dicairkan" : KIND[e.kind] ?? e.kind;
 const SHOWN = 20; // balance entries
+const FIRST = 5; // of them in sight, the rest behind one press
 const DEPOSIT: Record<string, { label: string; tone: StatusTone }> = {
   held: { label: "Ditahan", tone: "warning" }, applied: { label: "Dipakai di tagihan", tone: "success" }, moved_to_balance: { label: "Pindah ke saldo", tone: "neutral" },
-  forfeited: { label: "Hangus", tone: "danger" }, refunded: { label: "Dikembalikan", tone: "neutral" },
+  forfeited: { label: "Hangus", tone: "danger" }, refunded: { label: "Dikembalikan", tone: "neutral" }, opening_reversed: { label: "Impor dibatalkan", tone: "neutral" },
 };
 
 // BILL-8: a session is redeemable only when the paid value covers it. Single-treatment package: walk the available sessions in
@@ -134,7 +136,7 @@ async function Body({ params, searchParams }: Props) {
                 const swap = u && (u.state === "pending" ? `tukar ke ${d.names[u.new_service_item_id] ?? "layanan lain"} menunggu dokter`
                   : u.state === "declined" ? "tukar ditolak dokter" : u.difference > 0 && !u.billed ? `tukar disetujui · selisih ${rp(u.difference)} belum ditagih` : null);
                 const meta = [s.redeemed_at && day(s.redeemed_at, tz), s.redeemed_branch, other && `oleh ${other}`, swap, s.replaces_seq && `pengganti sesi ${s.replaces_seq}`].filter(Boolean).join(" · ");
-                const canSwap = p.can_reserve && d.swap.length > 0 && (s.state === "available" || s.state === "reserved") && !s.pending_substitution && !(u?.state === "approved" && u.difference > 0); // review H1: one dearer swap per session (0159)
+                const canSwap = p.can_reserve && d.swap.length > 0 && (s.state === "reserved" || (s.state === "available" && s.value <= x.unlocked_value)) && !s.pending_substitution && !(u?.state === "approved" && u.difference > 0); // 0348: an unpaid session is not swapped; review H1: one dearer swap per session (0159)
                 return (
                   <li key={s.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5">
                     <span className="grid min-w-0 gap-0.5">
@@ -208,7 +210,7 @@ async function Body({ params, searchParams }: Props) {
                   <a href="#cabang-lain" className={`${buttonVariants({ variant: "outline" })} no-underline`}>{owes(x) ? `Bayar Paket · ${rp(x.outstanding)}` : `Bayar Cicilan · sisa ${rp(x.outstanding)}`}</a>
                 ) : d.ctx.b && x.sold_branch.id !== d.ctx.b ? <p className={muted}>{`Sisa ${rp(x.outstanding)} belum bisa diterima di sini. Hubungi ${x.sold_branch.name}.`}</p> : (
                   <Link href={`/kasir/${x.invoice_id}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>
-                    {owes(x) ? `Bayar Paket · ${rp(x.outstanding)}` : `Bayar Cicilan · sisa ${rp(x.outstanding)}`}
+                    {!PAYERS.has(d.role) ? `Lihat Tagihan · sisa ${rp(x.outstanding)}` : owes(x) ? `Bayar Paket · ${rp(x.outstanding)}` : `Bayar Cicilan · sisa ${rp(x.outstanding)}`}
                   </Link>
                 ))}
                 {/* a session is left and the patient is not here: the next step is an appointment */}
@@ -257,6 +259,14 @@ async function Body({ params, searchParams }: Props) {
       )}
     </div>
   );
+  const entry = (e: (typeof b.entries)[number]) => (
+    <li key={e.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 py-2.5">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{kindOf(e, b.entries)}</span>
+      <span className={`text-right font-medium tabular-nums ${e.amount < 0 ? "text-foreground" : "text-success"}`}>{`${e.amount < 0 ? "" : "+"}${rp(e.amount)}`}</span>
+      <span className={`${muted} col-span-2`}>{`${when(e.created_at, tz)}${e.branch ? ` · ${e.branch.name}` : ""}`}</span>
+      {e.source_id && d.receipts[e.source_id] && <Link href={`/kasir/struk/${d.receipts[e.source_id]}`} prefetch={false} aria-label={`Lihat Struk isi saldo ${rp(e.amount)}, ${when(e.created_at, tz)}`} className={`${link} col-span-2 justify-self-start text-sm`}>Lihat Struk</Link>}
+    </li>
+  );
   const balance = (
     <div className="grid min-w-0 gap-3">
       <p className="m-0 text-2xl font-bold leading-8 tabular-nums">{rp(b.balance)}</p>
@@ -266,15 +276,13 @@ async function Body({ params, searchParams }: Props) {
       {b.balance > 0 && PAYERS.has(d.role) && <Link href={`/kasir/paket-saldo/${owner}/cairkan`} className={`${buttonVariants({ variant: "outline" })} justify-self-start no-underline`}>Cairkan Saldo</Link>}
       {b.entries.length === 0 ? <p className={muted}>Belum ada saldo yang masuk atau dipakai.</p> : (
         <ul aria-label="Mutasi saldo" className="m-0 grid min-w-0 list-none divide-y divide-border border-t border-border p-0 text-sm">
-          {b.entries.slice(0, SHOWN).map((e) => (
-            <li key={e.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 py-2.5">
-              <span className="min-w-0 [overflow-wrap:anywhere]">{kindOf(e, b.entries)}</span>
-              <span className={`text-right font-medium tabular-nums ${e.amount < 0 ? "text-foreground" : "text-success"}`}>{`${e.amount < 0 ? "" : "+"}${rp(e.amount)}`}</span>
-              <span className={`${muted} col-span-2`}>{`${when(e.created_at, tz)}${e.branch ? ` · ${e.branch.name}` : ""}`}</span>
-              {e.source_id && d.receipts[e.source_id] && <Link href={`/kasir/struk/${d.receipts[e.source_id]}`} prefetch={false} aria-label={`Lihat Struk isi saldo ${rp(e.amount)}, ${when(e.created_at, tz)}`} className={`${link} col-span-2 justify-self-start text-sm`}>Lihat Struk</Link>}
-            </li>
-          ))}
+          {b.entries.slice(0, FIRST).map(entry)}
         </ul>
+      )}
+      {b.entries.length > FIRST && (
+        <Disclosure summary="Mutasi sebelumnya" count={Math.min(b.entries.length, SHOWN) - FIRST}>
+          <ul aria-label="Mutasi saldo sebelumnya" className="m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm">{b.entries.slice(FIRST, SHOWN).map(entry)}</ul>
+        </Disclosure>
       )}
       {/* balance_get answers at most 50 entries, so 50 is "at least 50" */}
       <Pager shown={SHOWN} total={b.entries.length < 50 ? b.entries.length : "lebih"} noun="mutasi terbaru" />
@@ -325,15 +333,15 @@ async function Body({ params, searchParams }: Props) {
           <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
             {d.opening.map((x) => (
               <li key={x.id} className="grid min-w-0 gap-3 py-3 first:pt-0 last:pb-0">
-                <span className={`${muted} tabular-nums`}>{d.role === "fo_cashier" ? `DP dari data awal · diterima ${when(x.received_at, tz)}` : `DP ${rp(x.amount)} · diterima ${when(x.received_at, tz)}`}</span>
-                <OpeningDepositForm tz={tz} ctx={d.ctx} deposit={x.id} amount={x.amount} appointments={x.appointments} match={d.role === "fo_cashier"} />
+                <span className={`${muted} tabular-nums`}>{x.amount === null ? `DP dari data awal · diterima ${when(x.received_at, tz)}` : `DP ${rp(x.amount)} · diterima ${when(x.received_at, tz)}`}</span>
+                <OpeningDepositForm tz={tz} ctx={d.ctx} deposit={x.id} amount={x.amount} appointments={x.appointments} book={BOOKERS.includes(d.role) ? `/jadwal/baru?pasien=${owner}` : null} />
                 {DP_REFUNDERS.has(d.role) && <div><ToBalance ctx={d.ctx} deposit={x.id} who="pasien" amount={rp(x.amount)} group="imported" /></div>}
               </li>
             ))}
           </ul>
         </section>
       )}
-      {d.deposits.length === 0 ? <p className={muted}>Belum ada DP booking untuk pasien ini. DP diminta saat membuat janji, hanya untuk layanan yang memakai DP.</p> : (
+      {d.deposits.length === 0 ? d.opening.length === 0 && <p className={muted}>Belum ada DP booking untuk pasien ini. DP diminta saat membuat janji, hanya untuk layanan yang memakai DP.</p> : (
         <ul aria-label="DP booking" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
           {d.deposits.map((x) => (
             <li key={x.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">

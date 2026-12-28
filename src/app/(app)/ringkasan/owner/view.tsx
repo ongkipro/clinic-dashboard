@@ -1,5 +1,5 @@
 // Ringkasan Owner (UX-20) and Cabang league / branch detail (UX-37), PR-33a (T-109). Presentational server components: props in, markup out;
-// no data access. Order: compact header, "Perlu ditangani" strip, main figures, setup line, trend beside league and aging, funnel, the
+// no data access. Order: compact header, "Perlu ditangani" strip, setup line, main figures, trend beside league and aging, funnel, the
 // remaining figures (kit: components/dashboard; the arrangement per page width: cells.ts). Every figure links to the records behind it through a caller-supplied href (PR-33); an
 // unavailable figure reads "Belum tersedia" with its reason, never Rp0. States other than ready are the ListPage template's.
 import { BranchTargetCard } from "../../../../components/dashboard/branch-target";
@@ -202,6 +202,7 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
   return (
     <>
       <Attention items={d.attention} />
+      {setup && <SetupCard items={setup} />}
       <KpiGrid label="Angka utama" cols={4}>
         <KpiCard id="k1" label="Uang masuk" basis={period.label} href={d.k1.href} {...shown(d.k1.amount)} delta={compared(d.k1, period)} trend={trendOf("k1")} detail={perBranchAndWeek("k1", d.trend, league, period)} />
         <KpiCard id="k2" label="Layanan selesai" basis={period.label} href={d.k2.href} {...shown(d.k2.amount)} delta={compared(d.k2, period)} trend={trendOf("k2")} detail={perBranchAndWeek("k2", d.trend, league, period)} />
@@ -218,7 +219,6 @@ function SummaryBody({ d, period, setup, league, leagueHref, target, one }: { d:
         <KpiCard id="k3" label="Penjualan" basis={period.label} href={d.k3.href} {...shown(d.k3.amount)} delta={compared(d.k3, period)} />
         <KpiCard id="k17" label="Komisi terutang" basis="Posisi hari ini" href={d.k17.href} {...shown(d.k17.amount)} note={d.k17.staffDebt ? `Piutang staf: ${money({ state: "value", rp: d.k17.staffDebt })}` : undefined} />
       </KpiGrid>
-      {setup && <SetupCard items={setup} />}
       <BranchTargetCard data={target} one={one} />
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>
       <div className="grid min-w-0 gap-1 @t3/page:grid-cols-2 @t3/page:gap-x-4">

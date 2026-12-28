@@ -33,7 +33,7 @@ export const OBJECT_LABEL: Record<string, string> = {
   branch: "Cabang", room: "Ruang", branch_device: "Alat cabang", queue_ticket: "Nomor antrean", control_visit_request: "Permintaan kontrol",
   treatment_note: "Catatan tindakan", stock_sample: "Sampel stok", invoice_line: "Baris tagihan", deposit_legal_approval: "Syarat DP",
   pharmacy_rule_start: "Mulai aturan apotek",
-  point_pattern: "Pola titik", rx_preset: "Paket resep", record_access_check: "Pemeriksaan akses rekam medis", account: "Akun", account_recovery: "Pemulihan akses", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
+  point_pattern: "Pola titik", rx_preset: "Paket resep", record_access_check: "Pemeriksaan akses rekam medis", medical_record: "Rekam medis", account: "Akun", account_recovery: "Pemulihan akses", addition_release: "Izin tindakan tambahan", appointment: "Reservasi", approval: "Persetujuan", gateway_settlement: "Setoran QRIS/EDC", automation_scenario_draft: "Draf otomasi",
   billing_read: "Tagihan server", branch_paper: "Dokumen cabang", credential_proof: "Berkas pemeriksaan izin", booking_deposit: "DP reservasi", branch_closure: "Hari tutup cabang", branch_price: "Harga cabang", breach: "Kebocoran data", breach_notice: "Pemberitahuan kebocoran",
   bank_account: "Rekening bank klinik", cash_move: "Perpindahan kas", petty_cash_count: "Hitungan kas kecil",
   clinical_values_adopted: "Angka awal klinis", filler_rescue_answer: "Penawar filler",

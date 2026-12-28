@@ -20,7 +20,8 @@ export function Payouts({ desk, branches, ctx, clearing, page, open, href }: { p
   const machine = (id: string | null | undefined) => clearing?.machines.find((m) => m.id === id)?.name;
   const groups = openGroups(clearing?.days ?? []);
   type Group = (typeof groups)[number];
-  const perDay = (g: Group) => `${g.days.slice(0, 3).map((d) => `${formatDay(d.day)} ${rp(d.amount)}${d.late ? " (lewat)" : ""}`).join(", ")}${g.days.length > 3 ? `, ${g.days.length - 3} hari lain` : ""}`;
+  // One day: its amount is the whole one, which stands beside it already.
+  const perDay = (g: Group) => `${g.days.slice(0, 3).map((d) => `${formatDay(d.day)}${g.days.length > 1 ? ` ${rp(d.amount)}` : ""}${d.late ? " (lewat)" : ""}`).join(", ")}${g.days.length > 3 ? `, ${g.days.length - 3} hari lain` : ""}`;
   const state = (g: Group) => (g.late > 0 ? <StatusBadge tone="warning">{`${rp(g.late)} lewat hari biasanya`}</StatusBadge> : <StatusBadge tone="neutral">{g.oldest === 0 ? "Hari ini" : `Paling lama ${g.oldest} hari`}</StatusBadge>);
   const waiting: [DataColumn<Group>, ...DataColumn<Group>[]] = [
     { id: "dari", label: "Dari", fill: true, cell: (g) => <ItemCell name={[methodLabel(g.method as Payout["method"]), machine(g.machine_id)].filter(Boolean).join(" · ")} code={name(g.branch_id)} /> },

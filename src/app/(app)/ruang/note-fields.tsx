@@ -16,8 +16,8 @@ export const typedDetails = (category?: string | null, d?: NoteDetails | null): 
   Object.fromEntries(noteFields(category).filter((f) => d?.[f.key]).map((f) => [f.key, f.kind === "number" ? typedValue(d![f.key]) : d![f.key]]));
 
 function One({ f, v, set, required }: { f: NoteField; v: string; set: (v: string) => void; required?: boolean }) {
-  // Three short answers fit in one row of buttons; a longer list is a menu.
-  if (f.kind === "choice" && f.options!.length <= 3 && f.options!.every(([, l]) => l.length < 15)) return (
+  // Three short answers fit in one row of buttons as wide as the longest; a longer list, or a long answer among three, is a menu.
+  if (f.kind === "choice" && f.options!.length <= 3 && f.options!.every(([, l]) => l.length * f.options!.length <= 33)) return (
     <div className="grid min-w-0 content-start gap-1">
       <p className="m-0 text-sm font-medium">{f.label}</p>
       <FormSegmented clinical allowEmpty aria-label={f.label} value={v} onValueChange={set} options={f.options!.map(([value, l]) => ({ value, label: upper(l) }))} />

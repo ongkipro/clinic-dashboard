@@ -32,7 +32,7 @@ export async function controlAction(p: PaperState, f: FormData): Promise<PaperSt
   const [execution, day] = [str(f, "execution"), str(f, "wanted_on")];
   if (!UUID.test(execution)) return stay(p, "Tindakan tidak ditemukan. Muat ulang halaman.");
   if (!DATE.test(day)) return stay(p, reasons.wanted_on);
-  return runPaper(p, f, "Permintaan kontrol dikirim ke resepsionis.", { path, reasons }, (db, key) => askControl(db, key, execution, day));
+  return runPaper(p, f, "Permintaan kontrol dikirim ke front office.", { path, reasons }, (db, key) => askControl(db, key, execution, day));
 }
 export async function controlWithdrawAction(p: PaperState, f: FormData): Promise<PaperState> {
   const id = str(f, "request");

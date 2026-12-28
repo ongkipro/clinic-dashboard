@@ -63,7 +63,7 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
       <div className={s.page}>
         {head}
         <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Dokumen klinik belum dapat dimuat.</p>
+          <p className={s.boxText}>Dokumen klinik belum bisa dimuat.</p>
           <Link prefetch={false} href={HREF} className={s.plain}>
             Coba Lagi
           </Link>

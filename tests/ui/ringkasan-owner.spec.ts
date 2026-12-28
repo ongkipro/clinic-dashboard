@@ -51,7 +51,7 @@ type Page = {
   addStyleTag(o: { content: string }): Promise<unknown>; keyboard: { press(k: string): Promise<void> }; mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
 };
-const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, ""); // model.ts rp
+const rp = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n).replace(/\s/g, "").replace("-", "\u2212"); // model.ts rp and chart-format.ts: one minus on the whole page
 const NEG = seed.expected.findIndex(([k1]) => k1 < 0);
 const PATH = "/ringkasan/owner";
 const TREND = "section[aria-labelledby=tren-h]";

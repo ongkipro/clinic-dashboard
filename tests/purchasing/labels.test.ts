@@ -10,7 +10,7 @@ it("Kirim Transfer says why it cannot open: no destination before no stock", () 
 });
 it("one page alone gets no tab row: finance has Utang only", () => {
   expect(SEGMENTS("finance", "utang")).toEqual([]);
-  expect(SEGMENTS("manager", "utang").map((t) => t.label)).toEqual(["Pemasok", "PO", "Penerimaan", "Retur", "Transfer", "Utang"]);
+  expect(SEGMENTS("manager", "utang").map((t) => t.label)).toEqual(["PO", "Penerimaan", "Transfer", "Retur", "Pemasok", "Utang"]);
   expect(SEGMENTS("purchasing", "po").map((t) => t.label)).toEqual(["PO", "Penerimaan"]); // the rest is in the shared tab bar
   for (const r of ["manager", "purchasing", "pharmacist"]) expect(SEGMENTS(r, "transfer"), r).toEqual([]); // Transfer is in that bar: no second bar repeats it
 });

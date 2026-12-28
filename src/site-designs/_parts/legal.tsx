@@ -38,8 +38,9 @@ export function legalBlocks(text: string): { list: boolean; lines: string[] }[] 
 }
 
 const withPhones = (text: string): ReactNode =>
-  text.split(/(\+62\d{8,12})(?!\d)/).map((part, i) =>
-    i % 2 === 1 ? <a key={i} href={`tel:${part}`} className="whitespace-nowrap font-medium text-tint-ink underline underline-offset-4">{formatPhone(part)}</a> : part);
+  text.split(/(\+62\d{8,12})(?!\d)/).map((part, i, all) =>
+    // "lewat WhatsApp +62..." opens the chat; any other number is dialled
+    i % 2 === 1 ? <a key={i} {...(/WhatsApp\s$/.test(all[i - 1]) ? { href: `https://wa.me/${part.slice(1)}`, target: "_blank", rel: "noopener noreferrer" } : { href: `tel:${part}` })} className="whitespace-nowrap font-medium text-tint-ink underline underline-offset-4">{formatPhone(part)}</a> : part);
 
 export function LegalText({ title, kind, brand, page, builtAt }: { title: string; kind: LegalTemplateKind; brand: string; page: { body: string; version: number }; builtAt: string }) {
   const own = DEFAULT_LEGAL_TEMPLATES[kind].split("\n", 1)[0].replaceAll("{{klinik.nama}}", brand); // our template repeats the title in its first line

@@ -113,6 +113,7 @@ export function VisitActions({ token, visit, today, last }: { token: string; vis
               <Button type="button" className={button} aria-disabled={busy} onClick={() => run({ action: "move", appointment: visit.id, start: pick.starts_at }, "Jadwal sudah dipindah.", close)}>{busy ? "Memindahkan…" : "Pindahkan Jadwal"}</Button>
             </>
           )}
+          <Button type="button" variant="outline" className={button} onClick={close}>Kembali</Button>
         </div>
       )}
       {open === "cancel" && (
@@ -183,7 +184,7 @@ export function PrevisitForm({ token, female, before }: { token: string; female:
         <Textarea id="isi-note" name="note" maxLength={500} defaultValue={before?.note ?? ""} className="min-h-16 text-[1rem] leading-normal" />
       </div>
       <Say {...said} />
-      <Button type="submit" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : before ? "Kirim Jawaban Baru" : "Kirim Jawaban"}</Button>
+      <Button type="submit" variant="secondary" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : before ? "Kirim Jawaban Baru" : "Kirim Jawaban"}</Button>
     </form>
   );
 }
@@ -200,7 +201,7 @@ export function AskForm({ token }: { token: string }) {
       <label htmlFor="pesan" className={label}>{kind === "keluhan" ? "Apa yang Anda rasakan, dan sejak kapan?" : "Pesan Anda"}</label>
       <Textarea id="pesan" name="note" required minLength={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={area} />
       <Say {...said} />
-      <Button type="submit" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : "Kirim ke Klinik"}</Button>
+      <Button type="submit" variant="secondary" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : "Kirim ke Klinik"}</Button>
     </form>
   );
 }
@@ -229,8 +230,8 @@ export function Instructions({ items }: { items: { name: string; aftercare: stri
       {items.length > 5 && (
         <div className="grid gap-2">
           <label htmlFor="cari" className="text-[0.94rem] font-semibold">Cari panduan</label>
-          <input ref={box} id="cari" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari panduan perawatan"
-            className="min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3" />
+          <input ref={box} id="cari" type="search" placeholder="Contoh: facial" value={q} onChange={(e) => setQ(e.target.value)}
+            className="min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 [&::-webkit-search-cancel-button]:ml-2" />
         </div>
       )}
       {shown.length === 0 ? (

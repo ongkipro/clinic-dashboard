@@ -45,7 +45,7 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
         ]}
       />
       <Split
-        side={collects ? <FormSection title="Terima Pembayaran" stacked><CollectForm ctx={d.ctx} receivable={r.id} open={r.open} office={d.role === "finance"} paylater={d.paylater} /></FormSection> : undefined}
+        side={collects ? <FormSection title="Terima Pembayaran" stacked><CollectForm ctx={d.ctx} receivable={r.id} open={r.open} balance={d.balance} office={d.role === "finance"} paylater={d.paylater} /></FormSection> : undefined}
         rest={(
           <>
             {(r.state === "open" || d.schedule.schedules.length > 0) && (
@@ -61,13 +61,15 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
             )}
           </>
         )}>
-        <FormSection title="Asal tagihan" stacked>
+        <FormSection title="Tagihan kunjungan" stacked>
           {d.invoices.map((i) => (
             <div key={i.id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <ItemCell name={i.number ?? "Tagihan"} code={i.issued_at ? `Tagihan kunjungan · ${when(i.issued_at, tz)}` : "Tagihan kunjungan"} href={`/kasir/${i.id}`} />
+              <ItemCell name={i.number ?? "Tagihan"} code={i.issued_at ? when(i.issued_at, tz) : undefined} href={`/kasir/${i.id}`} />
               <Link href={`/kasir/${i.id}`} aria-label={`Lihat tagihan ${i.number ?? ""}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Lihat Tagihan</Link>
             </div>
           ))}
+          {d.invoices.length === 0 && (r.visit_id === null ? <p className={muted}>Piutang ini berasal dari data awal klinik, jadi tidak ada tagihannya di sini.</p>
+            : <p className={muted}>Tagihannya sudah lama selesai dan tidak tampil di sini. Cari di <Link href="/kasir#cari-tagihan" prefetch={false} className={link}>Tagihan selesai</Link>.</p>)}
           {d.lines.length > 0 && (
             <ul className={`${rows} border-t border-border pt-3`}>{d.lines.map((l, i) => <li key={i} className={`${pair} py-2.5 tabular-nums`}><span className="min-w-0 [overflow-wrap:anywhere]">{l.name}</span><span className="font-medium">{rp(l.amount)}</span></li>)}</ul>
           )}

@@ -1,5 +1,6 @@
 "use client";
 // The evidence of one identity check. No picture and no number of the identity card is asked for or stored.
+import Link from "next/link";
 import { NativeSelect } from "../../../../components/ui/native-select";
 import { MET, REACHED } from "../../../../modules/vendor/recovery/labels";
 import { usePost } from "../../_lib/use-post";
@@ -64,6 +65,7 @@ export function AskForm({ request, clinic, team, people, picked }: { request: st
       </div>
       {alert}
       <div className={s.actions}>
+        <Link prefetch={false} className={s.plain} href="/vendor/pemulihan">Batal</Link>
         <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Pemilik Platform"}</button>
       </div>
     </form>

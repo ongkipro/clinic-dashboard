@@ -264,6 +264,8 @@ export function Shell(props: ShellProps) {
   const sidebarRef = useRef<HTMLElement>(null);
   const renderedRail = useRenderedRail(sidebarRef);
   const rail = mode === "true" || renderedRail;
+  // Also when the window, not the button, folds the menu: the chip stays on its row instead of sliding in from where the wide row stood.
+  useLayoutEffect(() => still(sidebarRef.current?.querySelector<HTMLElement>(".chip-track")), [rail]);
   const setRail = (next: boolean) => {
     const focus = document.querySelector("[data-shell-focus]") !== null;
     if (!focus) document.cookie = sidebarCookie(!next);

@@ -10,10 +10,13 @@ import { useOffline } from "next/offline";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { onStuck, stuck } from "../../lib/resend";
 
+// The screens on a wall say it themselves, in letters for a waiting room; nobody types there, so this line has nothing to add.
+export const SCREEN = /^\/layar-(antrean|kehadiran)\//;
+
 export function Connection() {
   const offline = useOffline();
   const cut = useSyncExternalStore(onStuck, stuck, () => false); // the server is there, this sending is cut off each time
-  const shown = offline || cut;
+  const shown = (offline || cut) && !SCREEN.test(window.location.pathname); // both are false on the server and in the first render, so window is not read there
   const line = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     const p = line.current;

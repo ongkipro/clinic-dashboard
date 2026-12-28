@@ -11,7 +11,7 @@ export default function KesehatanError({ error, retry }: { error: unknown; retry
         <ScreenBrand />
         <h1 className={s.title}>Kesehatan Sistem</h1>
         <div className={s.box} role="alert">
-          <p className={s.boxText}>Data kesehatan belum dapat dimuat.</p>
+          <p className={s.boxText}>Data kesehatan belum bisa dimuat.</p>
           <button type="button" className={s.retry} onClick={retry}>Coba Lagi</button>
         </div>
         <FailureCode error={error} />

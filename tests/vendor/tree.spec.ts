@@ -411,7 +411,7 @@ describe("Sesi Dukungan (existing reader, safe fields only)", () => {
     ]) {
       h.sessions = bad;
       const html = main(await open(SesiPage));
-      expect(html, JSON.stringify(bad).slice(0, 40)).toContain("Daftar sesi dukungan belum dapat dimuat.");
+      expect(html, JSON.stringify(bad).slice(0, 40)).toContain("Daftar sesi dukungan belum bisa dimuat.");
       expect(html).toContain("Coba Lagi");
       expect(html).not.toContain("SENTINEL");
     }
@@ -484,8 +484,7 @@ describe("wired HYG-024 vendor console pages (0140 readers & actions)", () => {
     expect(audHtml).toContain("Unduh CSV");
     // One pair of dates: the export uses the period the page has applied.
     expect(audHtml.match(/<input type="hidden" name="(dari|sampai)"/g)).toHaveLength(2);
-    expect(audHtml).toContain('id="audit-dari"');
-    expect(audHtml).toContain('id="audit-sampai"');
+    expect(audHtml).toContain('id="audit-periode"');
 
     h.gate = signedIn("platform_owner");
     const tplHtml = main(await open(TemplatPage));

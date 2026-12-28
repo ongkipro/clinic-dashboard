@@ -94,7 +94,7 @@ export function Home(model: HomePage) {
               }
             : null;
           const gridClass =
-            model.treatments.length === 2
+            model.treatments.length === 2 || model.treatments.length === 4
               ? "grid gap-6 min-[700px]:grid-cols-2"
               : "grid gap-6 min-[700px]:grid-cols-2 min-[1024px]:grid-cols-3";
 

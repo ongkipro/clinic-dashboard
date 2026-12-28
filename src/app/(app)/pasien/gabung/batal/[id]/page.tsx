@@ -47,7 +47,7 @@ export default async function BatalGabungPage({ params, searchParams }: { params
         back={{ label: "Gabung Data Ganda", href: `/pasien/gabung?${new URLSearchParams({ a: v.survivor.id, b: v.merged.id })}` }} />
       {v.undone_at && q.ok === "1" && <SuccessNotice message="Penggabungan dibatalkan. Uang yang belum terpakai sudah kembali ke pemiliknya." />}
       {v.undone_at ? <Undone v={v} tz={d.tz} /> : <UndoForm ctx={d.ctx} v={v} />}
-      {desk && <p className={muted}>{`${desk} ${v.undone_at ? "masih" : "akan tetap"} atas nama ${v.survivor.name}. Bila milik ${v.merged.name}, minta resepsionis membuat yang baru atas nama ${v.merged.name}, supaya alergi yang tampil benar.${v.appointments ? " Janji yang lama dibatalkan manajer cabang sebagai kendala klinik, supaya DP tidak hangus." : ""}`}</p>}
+      {desk && <p className={muted}>{`${desk} ${v.undone_at ? "masih" : "akan tetap"} atas nama ${v.survivor.name}. Bila milik ${v.merged.name}, minta front office membuat yang baru atas nama ${v.merged.name}, supaya alergi yang tampil benar.${v.appointments ? " Janji yang lama dibatalkan manajer cabang sebagai kendala klinik, supaya DP tidak hangus." : ""}`}</p>}
       {v.visits > 0 && <p className={muted}>{`${v.visits} kunjungan yang dibuat selama digabung ${v.undone_at ? "tetap" : "akan tetap"} tercatat pada ${v.survivor.name}. Minta dokter memeriksa rekam medisnya dan menambahkan adendum bila isinya milik ${v.merged.name}.`}</p>}
     </main>
   );

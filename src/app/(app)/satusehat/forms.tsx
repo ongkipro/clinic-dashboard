@@ -145,8 +145,8 @@ export function LookupForm({ ctx, cabang, staff, name }: Base & { staff: string;
 export function CodeMapForm({ ctx, cabang, item, name, map }: Base & { item: string; name: string; map: { code: string; display: string } | null }) {
   const [s, act] = useActionState<SatusehatState, FormData>(codeMapAction, {});
   return (
-    <FormSheet label={`Kode ICD-9 CM untuk ${name}`} note="Contoh: 86.3, Other local excision or destruction of lesion." button={map ? "Ubah kode" : "Isi kode"}
-      buttonLabel={`${map ? "Ubah kode" : "Isi kode"} ${name}`} answer={s}>
+    <FormSheet label={`Kode ICD-9 CM untuk ${name}`} note="Contoh: 86.3, Other local excision or destruction of lesion." button={map ? "Ubah Kode" : "Isi Kode"}
+      buttonLabel={`${map ? "Ubah Kode" : "Isi Kode"} ${name}`} answer={s}>
       {(key, fresh) => (
         <form action={act} key={`c${item}${s.n ?? 0}`} aria-label={`Kode ICD-9 CM untuk ${name}`} className="grid min-w-0 gap-4">
           <Hidden ctx={ctx} cabang={cabang} />{key}<input type="hidden" name="item" value={item} />

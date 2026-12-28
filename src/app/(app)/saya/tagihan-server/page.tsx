@@ -165,8 +165,18 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                       </div>
                       {a.state === "pending" && a.instruction && (
                         <div className="grid min-w-0 content-start gap-1">
-                          {a.instruction.virtual_account && <p className="m-0 [overflow-wrap:anywhere]">{`Nomor VA: ${a.instruction.virtual_account}`}</p>}
-                          {a.instruction.payment_code && <p className="m-0 [overflow-wrap:anywhere]">{`Kode bayar: ${a.instruction.payment_code}`}</p>}
+                          {a.instruction.virtual_account && (
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                              <p className="m-0 min-w-0 [overflow-wrap:anywhere]">{`Nomor VA: ${a.instruction.virtual_account}`}</p>
+                              <CopyText text={a.instruction.virtual_account} name="Nomor VA" label="Salin Nomor" size="sm" />
+                            </div>
+                          )}
+                          {a.instruction.payment_code && (
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                              <p className="m-0 min-w-0 [overflow-wrap:anywhere]">{`Kode bayar: ${a.instruction.payment_code}`}</p>
+                              <CopyText text={a.instruction.payment_code} name="Kode bayar" label="Salin Kode" size="sm" />
+                            </div>
+                          )}
                           {a.instruction.qr && <QrisCode payload={a.instruction.qr} label={`Kode QRIS untuk ${i.number}`} />}
                           {a.instruction.url && /^https:\/\//.test(a.instruction.url) && <a href={a.instruction.url} rel="noopener noreferrer" className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Buka halaman pembayaran</a>}
                           <p className={muted}>{`Total dibayar ${rupiah(a.total ?? a.amount)}, tanpa biaya tambahan. Bayar sebelum ${when(a.expires_at)}.`}</p>

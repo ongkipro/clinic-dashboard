@@ -54,7 +54,7 @@ export function AcceptForm({ token, email, onGone }: { token: string; email: str
           {error}
         </p>
       )}
-      <NewPassword email={email} />
+      <NewPassword email={email} error={error} />
       <button className={s.primary} type="submit" aria-disabled={busy}>
         {state.done ? "Membuka…" : pending ? "Menyimpan…" : "Terima Undangan"}
       </button>

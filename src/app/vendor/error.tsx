@@ -14,7 +14,7 @@ export default function VendorError({ error, retry }: { error: unknown; retry: (
     <main className={s.screen}>
       <div className={s.panel}>
         <ScreenBrand />
-        <h1 className={s.title}>Halaman belum dapat ditampilkan</h1>
+        <h1 className={s.title}>Halaman belum bisa dimuat</h1>
         <div className={s.box} role="alert">
           <SentNote className={s.boxText} />
           <div className={s.actions}>

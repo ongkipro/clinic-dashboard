@@ -6,7 +6,7 @@ import { ZONE } from "../jadwal/labels";
 
 export const NOTE_KIND: Record<NoteKind, string> = { original: "Catatan tindakan", correction: "Koreksi", addendum: "Adendum" };
 export const NOTE_ROLE = { doctor: "dokter", nurse: "perawat", therapist: "terapis" } as const;
-export const CONTROL_OUTCOME = { booked: "Janji kontrol sudah dibuat resepsionis.", dropped: "Pasien tidak ingin kontrol.", withdrawn: "Permintaan kontrol dibatalkan." } as const;
+export const CONTROL_OUTCOME = { booked: "Janji kontrol sudah dibuat front office.", dropped: "Pasien tidak ingin kontrol.", withdrawn: "Permintaan kontrol dibatalkan." } as const;
 // The control visit on the paper the patient takes home: the appointment once it is made, else the day the room asked for.
 export const controlForPatient = (c: { wanted_on: string; outcome: string | null; starts_at?: string | null } | null, tz: string): string =>
   !c || c.outcome === "dropped" || c.outcome === "withdrawn" ? "" : c.starts_at ? `Janji kontrol Anda: ${moment(c.starts_at, tz)}.` : `Kontrol yang disarankan: ${day(c.wanted_on)}. Resepsionis menghubungi Anda untuk jamnya.`;

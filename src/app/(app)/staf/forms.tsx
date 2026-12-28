@@ -258,7 +258,7 @@ export function CancelInvite({ id, name, ctx }: { id: string; name: string; ctx:
       <input type="hidden" name="id" value={id} />
       <ContextFields ctx={ctx} />
       <Key key={`k${state.n ?? 0}`} />
-      <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="ghost" pending={pending}
+      <ConfirmSubmit key={state.n ?? 0} label="Batalkan" variant="outline" pending={pending}
         ask={`Batalkan undangan untuk ${name}? Tautannya tidak bisa dipakai lagi; untuk mengundang lagi perlu undangan baru.`} />
       <FormNotice answer={state} />
     </form>
@@ -274,7 +274,7 @@ export function RevokeSession({ staffId, sessionId, label, ask, quiet = false, c
       <ContextFields ctx={ctx} />
       <input type="hidden" name="session" value={sessionId ?? ""} />
       <Key key={`k${state.n ?? 0}`} />
-      <ConfirmSubmit key={state.n ?? 0} label={label} variant={quiet ? "ghost" : "destructive"} pending={pending} ask={ask} />
+      <ConfirmSubmit key={state.n ?? 0} label={label} variant={quiet ? "outline" : "destructive"} pending={pending} ask={ask} />
       <FormNotice answer={state} />
     </form>
   );
@@ -331,7 +331,7 @@ export function RemoveRole({ staffId, role, label, branches, left, ctx }: {
           </div>
         </>
       ) : (
-        <Button type="button" variant="ghost" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
+        <Button type="button" variant="outline" onClick={() => setConfirm(true)}>{`Cabut ${label}`}</Button>
       )}
       {state.error && <FormNotice answer={state} />}
     </form>
@@ -349,7 +349,7 @@ export function DutyToggle({ staffId, name, duty, assigned, label, ctx }: { staf
       <input type="hidden" name="assign" value={assigned ? "0" : "1"} />
       <Key key={`k${state.n ?? 0}`} />
       {assigned ? (
-        <ConfirmSubmit key={state.n ?? 0} label={`Akhiri ${label}`} variant="ghost" pending={pending}
+        <ConfirmSubmit key={state.n ?? 0} label={`Akhiri ${label}`} variant="outline" pending={pending}
           ask={`Akhiri tugas ${label} untuk ${name}? Semua sesi ${name} ikut dicabut; ia perlu masuk lagi.`} />
       ) : (
         <Button type="submit" variant="outline" className="justify-self-start" aria-disabled={pending}>{`Tugaskan ${label}`}</Button>
@@ -445,7 +445,7 @@ export function DecideRoleRequest({ id, ctx }: { id: string; ctx: RenderedContex
       {!state.ok && (
         <div className="flex flex-wrap gap-2">
           <Button type="submit" name="answer" value="setujui" variant="outline" aria-disabled={pending}>Setujui</Button>
-          <Button type="submit" name="answer" value="tolak" variant="ghost" aria-disabled={pending}>Tolak</Button>
+          <Button type="submit" name="answer" value="tolak" variant="outline" aria-disabled={pending}>Tolak</Button>
         </div>
       )}
       <FormNotice answer={state} />

@@ -27,7 +27,7 @@ const SEND_COPY: Record<string, { error: string; blocked?: boolean }> = {
   otp_locked: { error: "Terlalu banyak percobaan. Coba lagi dalam 15 menit atau hubungi klinik.", blocked: true },
   rate_limited: { error: "Kode sudah dikirim beberapa kali. Tunggu beberapa menit, lalu coba lagi." },
   number_not_sending: { error: "Kode tidak dapat dikirim saat ini. Minta kode baru ke klinik.", blocked: true },
-  send_failed: { error: "Kode belum terkirim. Coba Lagi." },
+  send_failed: { error: "Kode belum terkirim. Coba lagi." },
 };
 
 const VERIFY_COPY: Record<string, { error: string; blocked?: boolean }> = {
@@ -104,7 +104,7 @@ export async function handleAftercarePost(
   }
   const mediaType = (request.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (mediaType !== "application/json") {
-    return NextResponse.json({ step: "send", error: "Format permintaan tidak valid." } satisfies OtpState, {
+    return NextResponse.json({ step: "send", error: "Halaman ini perlu dimuat ulang. Muat ulang, lalu coba lagi." } satisfies OtpState, {
       status: 415,
       headers: SEC_HEADERS,
     });
@@ -113,7 +113,7 @@ export async function handleAftercarePost(
   if (!sent) return new NextResponse(null, { status: 413, headers: SEC_HEADERS });
   const body = (await sent.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ step: "send", error: "Permintaan tidak valid." } satisfies OtpState, {
+    return NextResponse.json({ step: "send", error: "Halaman ini perlu dimuat ulang. Muat ulang, lalu coba lagi." } satisfies OtpState, {
       status: 400,
       headers: SEC_HEADERS,
     });

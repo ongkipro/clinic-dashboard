@@ -16,7 +16,7 @@ export function ScopeDecision({ sessionId, ctx, label }: { sessionId: string; ct
       <ContextFields ctx={ctx} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" name="decision" value="approve" aria-disabled={pending}>Setujui Akses</Button>
-        <Button type="submit" name="decision" value="reject" variant="ghost" aria-disabled={pending}>Tolak</Button>
+        <Button type="submit" name="decision" value="reject" variant="outline" aria-disabled={pending}>Tolak</Button>
       </div>
       <FormNotice answer={state} />
     </form>
@@ -54,7 +54,7 @@ export function DualIdentityDecision({ requestId, ctx, label }: { requestId: str
       <ContextFields ctx={ctx} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" name="decision" value="approve" variant="outline" aria-disabled={pending}>Setujui</Button>
-        <Button type="submit" name="decision" value="reject" variant="ghost" aria-disabled={pending}>Tolak</Button>
+        <Button type="submit" name="decision" value="reject" variant="outline" aria-disabled={pending}>Tolak</Button>
       </div>
       <FormNotice answer={state} />
     </form>

@@ -2,7 +2,7 @@
 // Kasir forms (UX-12; T-072). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key
 // (remounted after every answer: n). The tender sheet: method chips (unavailable ones say why), the amount, cash
 // tendered and change, EDC/transfer details, the manual QRIS reference (HYG-AUDIT-35), the remaining amount in Title 1, one prominent "Terima Rp…".
-import { AlertTriangle, Ban, Banknote, CalendarClock, CreditCard, Landmark, Link2, Minus, Plus, QrCode, ReceiptText, Search, Send, Tag, TicketCheck, Trash2, TriangleAlert, Wallet } from "lucide-react";
+import { AlertTriangle, Ban, Minus, Plus, ReceiptText, Search, Send, Tag, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -29,6 +29,7 @@ import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { PAYLATER_PROVIDERS } from "../../../modules/cashier/kasir/tender";
 import { CardFields } from "./card-fields";
 import { MachineField } from "./machines";
+import { chip, MethodChips, TENDER_ICON } from "./method-chips";
 import { ConfirmSubmit } from "./confirm";
 import { DiscountWhyFields, NO_WHY } from "./discount-why";
 import { memberCode, offersFor, PromoOffers } from "./promo-offers";
@@ -59,15 +60,7 @@ const pay2 = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1
 const listBox = "m-0 grid min-w-0 list-none divide-y divide-border p-0";
 // Label left, value right, as the total of Volum's order page.
 const sumLine = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 tabular-nums";
-// A choice among buttons: the chosen one in the soft accent (the full accent stays for the one button that takes the money).
-const chip = (on: boolean) => `press inline-flex min-h-9 max-md:min-h-[44px] pointer-coarse:min-h-[44px] min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-1 text-left text-sm font-medium [&_svg]:size-4 [&_svg]:shrink-0 ${
-  on ? "border-transparent bg-tint-select text-tint-ink forced-colors:border-[Highlight]" : "border-border bg-background text-foreground hover:bg-accent active:bg-pressed"
-} disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none`;
 const chips = "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2";
-const TENDER_ICON: Record<TenderMethod, React.ReactNode> = {
-  cash: <Banknote aria-hidden="true" />, qris: <QrCode aria-hidden="true" />, qris_manual: <QrCode aria-hidden="true" />, edc: <CreditCard aria-hidden="true" />,
-  transfer: <Landmark aria-hidden="true" />, va: <Landmark aria-hidden="true" />, payment_link: <Link2 aria-hidden="true" />, balance: <Wallet aria-hidden="true" />, paylater: <CalendarClock aria-hidden="true" />, voucher: <TicketCheck aria-hidden="true" />,
-};
 
 // ── Jual Cepat: the optional patient (PR-19 "patient optional"; T-072 plan "optional patient search") ────────────
 // The search is a POST action (no patient names in the URL); without a pick the sale stays anonymous ("Tanpa pasien").
@@ -200,11 +193,12 @@ function RequestBilled({ bill, later }: NonNullable<KasirFormState["billed"]>) {
 
 // Both forms are Volum's two columns: what is sold at the left, the total and the one button at the right. `second`: the page has its main
 // button elsewhere.
-export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, buyer: asked = null, request, touchUps = [], former = {}, offers = [], tz }: {
+export function IssueForm({ ctx, branch, visit, patient, initial, options, label, finder, cari, second = false, products = false, buyer: asked = null, request, touchUps = [], former = {}, offers = [], undo = [], packaged = {}, tz }: {
   tz: string;
   ctx: RenderedContext; branch: string | null; visit?: string; patient?: string | null; initial: (LineOpt & { quantity: number })[]; options?: CounterItem[]; label: string;
   /** Jual Cepat for a request of the Halaman Pasien (0654): who asked, and the request the bill is noted at (0656) */ buyer?: Buyer | null; request?: string;
   finder?: React.ReactNode; cari?: string; second?: boolean; /** MW-12: a visit bill that may take a product nobody chose yet */ products?: boolean; touchUps?: TouchUpOption[]; /** per item the lower prices it had (P09) */ former?: Record<string, FormerPrice[]>; /** the promo codes that run here today */ offers?: PromoOffer[];
+  /** treatments with Tidak Jadi on this page: that is kept, a row taken off here is not */ undo?: string[]; /** treatments chosen more than once while a package holds them: item to package */ packaged?: Record<string, string>;
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(issueAction, {});
   // a selection row keeps its link only at its selected quantity (T-105 G-Q4 S1); an edited quantity bills the row unlinked.
@@ -226,6 +220,9 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
   const add = (o: CounterItem) => setRows((x) => (x.some((y) => y.item_id === o.item_id) ? x.map((y) => (y.item_id === o.item_id ? { ...y, quantity: y.quantity + 1 } : y))
     : [...x, { item_id: o.item_id, name: o.name, price: o.price, ended: o.ended, stock: o.stock, kind: "product", quantity: 1, k: Date.now(), sq: 1, ...fresh }]));
   const fixed = (r: LineOpt) => !!(r.plan_item_id || r.dispensing_id);
+  // a smaller number here would bill the treatment and still not use the package: the session follows the choice, not this bill
+  const held = (r: LineOpt) => r.kind === "service" && packaged[r.item_id] || null;
+  const locked = (r: LineOpt) => fixed(r) || !!held(r);
   const addOne = (o: CounterItem) => {
     const has = rows.find((r) => r.item_id === o.item_id);
     if (has) return fixed(has) ? `${o.name} sudah ada di tagihan ini.` : `${o.name} sudah ada di tagihan ini. Ubah jumlahnya di daftar.`;
@@ -253,18 +250,23 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
               <StockMark stock={r.stock} />
               {r.ended && <span className="text-xs text-destructive [overflow-wrap:anywhere]">{`Izin edar berakhir ${endDay(r.ended)}. Tanyakan apoteker dulu sebelum menjualnya.`}</span>}
               {r.listed && r.price != null && <span className={hint}>{`Harga lama di daftar. Harga sekarang ${rp(r.price_today ?? r.price)}.`}</span>}
+              {held(r) && <span className={hint}>{`Jumlah mengikuti pilihan pasien. Mengubahnya di tagihan tidak memakai sesi ${held(r)}: tandai Tidak Jadi, lalu minta dokter menambah tindakan ini 1 kali.`}</span>}
+              {!counter && r.quantity !== r.sq && (r.selection_item_id || r.kind === "service") && <span role="status" className="text-xs text-warning [overflow-wrap:anywhere]">{`Pasien memilih ${r.sq}. Tagihan ini memakai jumlah yang Anda ubah.`}</span>}
               {r.price_today != null && !r.listed && <span className={hint}>{`Harga saat pasien memesan. Sekarang ${rp(r.price_today)}.`}</span>}
             </div>
             <div className="flex min-w-0 flex-[0_1_auto] flex-wrap items-center gap-2 max-[699px]:basis-full">
               <div className="flex shrink-0 items-center gap-1">
-                {!fixed(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Kurangi jumlah ${r.name}`} disabled={r.quantity <= 1} onClick={() => patch(r.k, { quantity: Math.max(1, r.quantity - 1) })}><Minus aria-hidden="true" /></Button>}
-                <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1" readOnly={fixed(r)}
+                {!locked(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Kurangi jumlah ${r.name}`} disabled={r.quantity <= 1} onClick={() => patch(r.k, { quantity: Math.max(1, r.quantity - 1) })}><Minus aria-hidden="true" /></Button>}
+                <FormInput name={`qty:${i}`} lock="digits" aria-label={`Jumlah ${r.name}`} value={r.quantity} placeholder="1" readOnly={locked(r)}
                   onChange={(e) => { if (!e.target.value.startsWith("-")) patch(r.k, { quantity: Math.max(1, Math.min(99999, typedAmount(e.target.value) || 1)) }); }}
                   className="w-[3.75rem] px-1 text-center tabular-nums" />
-                {!fixed(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Tambah jumlah ${r.name}`} disabled={r.quantity >= 99999} onClick={() => patch(r.k, { quantity: r.quantity + 1 })}><Plus aria-hidden="true" /></Button>}
+                {!locked(r) && <Button type="button" variant="outline" size="icon-sm" aria-label={`Tambah jumlah ${r.name}`} disabled={r.quantity >= 99999} onClick={() => patch(r.k, { quantity: r.quantity + 1 })}><Plus aria-hidden="true" /></Button>}
               </div>
               <span className="ml-auto min-w-[6.5rem] text-right text-sm font-medium tabular-nums">{r.price == null ? "" : rp((unit(r) ?? 0) * r.quantity)}</span>
-              <Button type="button" variant="ghost" size="icon-sm" className="text-destructive" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}><Trash2 aria-hidden="true" /></Button>
+              {undo.includes(r.name) && r.kind === "service" ? <span className={hint}>Tidak jadi? Tandai di Tindakan yang dipilih.</span>
+                // chosen, prescribed or approved: off this bill it waits on this page for the next one, so it is not deleted
+                : r.selection_item_id || fixed(r) ? <Button type="button" variant="outline" size="sm" aria-label={`Tagih nanti ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}>Tagih Nanti</Button>
+                : <Button type="button" variant="ghost" size="icon-sm" className="text-destructive" aria-label={`Hapus ${r.name}`} onClick={() => setRows((x) => x.filter((y) => y.k !== r.k))}><Trash2 aria-hidden="true" /></Button>}
             </div>
           </div>
           {/* q-market-2: the codes of this item are tapped, not typed; one kind of price cut per row, so a manual discount hides them. */}
@@ -305,6 +307,7 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
       ))}
     </ul>
   );
+  const asksSecond = !!s.billed && rows.length > 0;
   const end = (
     <>
       {rows.length > 0 && (
@@ -317,16 +320,17 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
         </div>
       )}
       <FormNotice answer={s} />
-      {s.billed && <RequestBilled {...s.billed} />}
+      {asksSecond && <RequestBilled {...s.billed!} />}
       {s.short && <ShortStock key={`s${s.n ?? 0}-${s.short.map((x) => x.itemId).join()}`} short={s.short} patient={patient ?? buyer?.id ?? null} onDrop={(ids) => setRows((x) => x.filter((r) => !ids.includes(r.item_id)))} />}
-      <div className="grid min-w-0 gap-2">
+      {/* while it asks about a second bill, its own button is the only one that makes one */}
+      {!asksSecond && <div className="grid min-w-0 gap-2">
         <SubmitButton variant={second ? "outline" : "default"} pendingLabel="Memproses…" aria-disabled={rows.length === 0} aria-describedby={rows.length === 0 ? `${id}-why` : undefined} className="w-full">Terbitkan Tagihan</SubmitButton>
         {rows.length === 0 && (
           <p id={`${id}-why`} className={hint}>
             {counter ? "Tambah produk dulu untuk menerbitkan tagihan." : initial.length > 0 ? "Semua item sudah dihapus. Muat ulang halaman untuk memulihkannya." : products ? "Pasien belum memilih tindakan atau produk. Tambah produk bila pasien mau membeli." : "Pasien belum memilih tindakan atau produk di kunjungan ini."}
           </p>
         )}
-      </div>
+      </div>}
     </>
   );
   const hidden = (
@@ -376,7 +380,8 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
 const LOST: Record<string, string> = { promo_with_item: "item pasangannya dibatalkan", promo_min_items: "jumlah tindakannya sudah kurang" };
 // d: the EDC, transfer and QRIS details of the row, kept here so a refusal does not empty them (React resets the form after every answer).
 type Row = { k: number; method: TenderMethod; amount: string; tendered: string; d: Record<string, string> };
-export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false }: {
+export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false, anonymous = false }: {
+  /** a sale without a patient: no balance to pay from */ anonymous?: boolean;
   /** MF-6: the voucher platforms that are on */ platforms?: string[];
   ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null; /** a package sale: all sessions can be scheduled at once (FF-8) */ course?: boolean; /** promo codes that ask for a payment of their own */ due?: PromoDue[]; /** codes whose terms no longer hold: nothing can be paid until they are off */ lost?: PromoLost[]; /** the least first payment of a package; 0: none */ minDp?: number; /** what the patient has left in the clinic; null: not known here */ balance?: number | null;
 }) {
@@ -443,7 +448,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
   const set = (k: number, p: Partial<Row>) => setRows((x) => x.map((r) => (r.k === k ? { ...r, ...p } : r)));
   const detail = (r: Row, key: string) => ({ value: r.d[key] ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(r.k, { d: { ...r.d, [key]: e.target.value } }) });
   // One line per reason, with every method it closes.
-  const reason = (t: (typeof tenders)[number]) => (t.available ? null : TENDER_BLOCKED[t.blocked ?? ""] ?? TENDER_BLOCKED.method_disabled);
+  const reason = (t: (typeof tenders)[number]) => (t.available ? null : anonymous && t.blocked === "balance" ? "Hanya untuk tagihan dengan nama pasien" : TENDER_BLOCKED[t.blocked ?? ""] ?? TENDER_BLOCKED.method_disabled);
   const blocked = [...new Set(tenders.map(reason))].filter((x) => x !== null);
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" onKeyDown={enterMoves} className="min-w-0">
@@ -476,16 +481,8 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
         <fieldset key={r.k} className={`m-0 grid min-w-0 gap-4 border-0 border-border p-0 ${i > 0 ? "border-t pt-4" : ""}`}>
           <legend className="sr-only">{`Metode ${i + 1}`}</legend>
           <input type="hidden" name={`m:${i}`} value={r.method} />
-          <div role="group" aria-label={`Metode bayar ${i + 1}`} className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,7rem),1fr))] gap-2">
-            {tenders.map((t) => (
-              <button key={t.method} type="button" disabled={!t.available} aria-pressed={r.method === t.method}
-                onClick={() => t.method !== r.method && set(r.k, { method: t.method, d: {}, tendered: "", ...(t.method === "balance" && balance !== null && typedAmount(r.amount) > balance ? { amount: thousands(balance) } : {}) })}
-                className={chip(r.method === t.method)}>
-                {TENDER_ICON[t.method]}
-                {TENDER[t.method]}
-              </button>
-            ))}
-          </div>
+          <MethodChips label={`Metode bayar ${i + 1}`} methods={tenders} value={r.method}
+            onPick={(method) => set(r.k, { method, d: {}, tendered: "", ...(method === "balance" && balance !== null && typedAmount(r.amount) > balance ? { amount: thousands(balance) } : {}) })} />
           <div className={pay2}>
             <Field label={r.method === "cash" ? "Dibayar tunai" : `Jumlah ${TENDER[r.method]}`} error={err[`a:${i}`]}>
               {(c) => <FormInput {...c} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value })} />}

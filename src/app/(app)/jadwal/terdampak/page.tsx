@@ -13,7 +13,7 @@ import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { Button } from "../../../../components/ui/button";
 import { CopyText } from "../../../../components/ui/copy-text";
 import { Disclosure } from "../../../../components/ui/disclosure";
-import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_LABEL, SECTION_H2, SURFACE_CARD } from "../../../../components/ui/form-styles";
 import { StateTile } from "../../../../components/ui/state-tile";
@@ -85,14 +85,13 @@ function Check({ p }: { p: Ok }) {
   return (
     <form method="get" action="/jadwal/terdampak" aria-label="Cari janji terdampak" key={`${p.branch.id}|${p.cause ? causeValue(p.cause) : ""}|${p.from}|${p.to}`} className={`${SURFACE_CARD} @container min-w-0`}>
       <input type="hidden" name="cabang" value={p.branch.id} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 @min-[36rem]:grid-cols-2 @min-[52rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-4 @min-[36rem]:grid-cols-2 @min-[52rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
         <div className="grid min-w-0 gap-1.5 @min-[36rem]:col-span-2 @min-[52rem]:col-span-1">
           <label htmlFor="sebab" className={FIELD_LABEL}>Periksa janji petugas, ruang, atau alat</label>
           <FormSelect id="sebab" name="sebab" required requiredMessage="Pilih petugas, ruang, atau alat." placeholder="Pilih salah satu" defaultValue={p.cause ? causeValue(p.cause) : ""}
             options={[{ value: "", label: "Pilih salah satu", disabled: true }, ...opt("staff", "Petugas", p.options.performers), ...opt("room", "Ruang", p.options.rooms), ...opt("device", "Alat", p.options.devices)]} />
         </div>
-        <div className="grid min-w-0 gap-1.5"><label htmlFor="dari" className={FIELD_LABEL}>Dari tanggal</label><FormDatePicker id="dari" name="dari" min={p.today} defaultValue={p.from} /></div>
-        <div className="grid min-w-0 gap-1.5"><label htmlFor="sampai" className={FIELD_LABEL}>Sampai tanggal</label><FormDatePicker id="sampai" name="sampai" min={p.today} defaultValue={p.to} /></div>
+        <div className="grid min-w-0 gap-1.5"><label htmlFor="periode" className={FIELD_LABEL}>Periode</label><FormDateRangePicker typed id="periode" min={p.today} defaultFrom={p.from} defaultTo={p.to} /></div>
         <Button type="submit" variant="outline" className="@min-[36rem]:col-start-2 @min-[36rem]:justify-self-end @min-[52rem]:col-start-auto"><Search aria-hidden="true" />Lihat Janji</Button>
       </div>
     </form>

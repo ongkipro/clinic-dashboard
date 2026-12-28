@@ -55,7 +55,7 @@ function Fields({ ctx, id, label, depots, cold, n, s, act, pending }: { ctx: Ren
             <SubmitButton name="outcome" value="usable" aria-label={`Terima ke stok ${label}`} variant="outline" aria-disabled={pending}>Terima ke Stok</SubmitButton>
           </>
         )}
-        <ConfirmSubmit label="Buang" name="outcome" value="waste" variant={depots.length > 0 ? "ghost" : "outline"} ariaLabel={`Buang ${label}`} pending={pending}
+        <ConfirmSubmit label="Buang" name="outcome" value="waste" variant="outline" ariaLabel={`Buang ${label}`} pending={pending}
           ask={`Buang ${label}? Stok ruang berkurang dan tidak dapat dikembalikan.`} />
       </div>
     </form>

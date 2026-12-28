@@ -39,12 +39,12 @@ export function Treatment(model: TreatmentPage) {
           <div className={short ? "grid gap-6" : "grid gap-10 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,360px)] min-[1000px]:items-start min-[1000px]:gap-12"}>
             {/* Placed first in DOM so phone readers see price, actions, and facts right after purpose; pinned beside text from 1000 px. */}
             <aside
-              aria-labelledby="ringkasan-tindakan"
+              aria-labelledby="ringkasan-perawatan"
               className={`${CARD} p-[var(--site-card-pad)] ${short ? "grid gap-x-12 min-[700px]:grid-cols-2" : "min-[1000px]:sticky min-[1000px]:top-24 min-[1000px]:col-start-2 min-[1000px]:row-start-1"}`}
             >
               <div className="min-w-0">
-              <h2 id="ringkasan-tindakan" className="text-[length:var(--site-h3)]">
-                Ringkasan Tindakan
+              <h2 id="ringkasan-perawatan" className="text-[length:var(--site-h3)]">
+                Ringkasan Perawatan
               </h2>
 
               <div className="mt-3">
@@ -130,7 +130,7 @@ export function Treatment(model: TreatmentPage) {
               {model.caution ? (
                 <section
                   aria-labelledby="perhatian-kontraindikasi"
-                  className="rounded-[var(--site-r-card)] border border-[var(--separator)] bg-[var(--site-ground)] p-6"
+                  className="rounded-[var(--site-r-card)] border border-[var(--separator)] bg-[var(--site-ground)] p-[min(1.5rem,6.5vw)]"
                 >
                   <h2 id="perhatian-kontraindikasi" className="text-[length:var(--site-h3)]">Perhatian &amp; Kontraindikasi</h2>
                   <p className="mt-3 max-w-[68ch] whitespace-pre-line text-[1rem] leading-relaxed text-[var(--label)]">

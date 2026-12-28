@@ -70,6 +70,12 @@ describe("the list: figures, clinics, then the billing values, each said once", 
     expect(t).toContain("2 transfer menunggu konfirmasi, 1 bukti potong perlu diperiksa");
     expect(text(await list(OPEN, [{ ...tenant, first_bill: { ...first, held: true } }]))).toContain("Tertahan: pajak belum lengkap");
   });
+  it("requests that wait and reviews are each said with their own number, beside at most four figures (A15-26)", async () => {
+    const html = await list(ALL, [{ ...tenant, reviews: 1, pending_requests: 2 }]);
+    expect(text(html)).toContain("2 pengajuan perubahan biaya atau pembebasan menunggu persetujuan.");
+    expect(text(html)).toContain("1 hal perlu ditinjau di PT Klinik Sintetis");
+    expect(html).not.toContain("perlu-tinjauan");
+  });
   it("near Rp4,8 miliar a vendor that is not PKP is warned, a PKP is not", async () => {
     expect(text(await list(ALL, [tenant], { billed_this_year: 3_900_000_000 }))).toContain("mendekati batas wajib PKP");
     expect(text(await list(ALL, [tenant], { billed_this_year: 3_800_000_000 }))).not.toContain("batas wajib PKP");
@@ -114,6 +120,16 @@ describe("Pajak & Rekening", () => {
 });
 
 describe("the clinic page", () => {
+  it("a review names its bill and payment and leads to the card, which stays outside the fold (A15-27)", async () => {
+    const paid = { ...invoice, state: "paid", outstanding: 0, payable: 0, vat_status: "non_pkp" };
+    const reviews = [{ kind: "attempt_unknown", subject_id: invoice.attempts[0].id, period: null, created_at: "2026-12-12T02:00:00Z" }];
+    const html = await detail({ invoices: [paid], reviews });
+    expect(html).toContain(`href="#tagihan-${paid.id}"`);
+    expect(html).toContain(`id="tagihan-${paid.id}"`);
+    expect(text(html)).toContain("VND-202612-0001 · KM-0001");
+    expect(html).not.toContain("tagihan selesai");
+    expect(await detail({ invoices: [paid] })).toContain("1 tagihan selesai");
+  });
   it("the header holds the clinic status and Terbitkan Tagihan, only for the roles that may issue; no invented next date", async () => {
     for (const [role, may] of [["platform_owner", true], ["vendor_finance", true], ["vendor_auditor", false]] as const) {
       h.roles = [role];

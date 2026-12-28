@@ -136,7 +136,7 @@ async function Body() {
                   {ready(x) && x.suggestion && <p className={muted}>{batchLine(x.suggestion, x.item.unit)}</p>}
                   {x.blocker === "stock_unavailable" && <p className={muted}>{d.coming[x.item.stock_item_id] ? `${d.coming[x.item.stock_item_id]}.` : "Belum ada order pembelian atau kiriman untuk barang ini."}</p>}
                 </div>
-                <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+                <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
                   {x.blocker === "not_compounded" && <Button asChild variant="outline" size="sm"><Link href={`/apotek/serahkan/${x.id}/racik`} prefetch={false} className="no-underline">Pilih atau Buat Racikan</Link></Button>}
                   {(x.blocker === null || x.blocker === "stock_unavailable") && <PrepareForm ctx={d.ctx} dispensing={x.id} name={x.item.name} depots={l.depots} depot={x.depot?.id ?? null} short={x.blocker === "stock_unavailable"} />}
                   {/* the labels are those of everything this patient takes home (GW-3) */}

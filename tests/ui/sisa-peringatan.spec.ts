@@ -129,7 +129,7 @@ try {
   await nur.p.getByRole("navigation", { name: "Halaman terkait" }).getByRole("link", { name: "Sisa Bahan" }).click();
   await nur.p.getByRole("heading", { name: "Sisa Bahan", level: 1 }).waitFor(); await loaded(nur.p);
   const list = await main(nur.p);
-  flow.push(["leftovers of treated visits listed; the visit still in treatment is not", /Ayu Lestari[\s\S]*Perlu dicatat[\s\S]*Serum Vitamin C 4 ml/.test(list) && /Bunga Citra[\s\S]*Menunggu apoteker/.test(list) && !/Citra Dewi/.test(list)]);
+  flow.push(["leftovers of treated visits listed; the visit still in treatment is not", /Ayu Lestari[\s\S]*Perlu dicatat[\s\S]*Serum Vitamin C · 4 ml/.test(list) && /Bunga Citra[\s\S]*Menunggu apoteker/.test(list) && !/Citra Dewi/.test(list)]);
   await layouts(nur.p, "/ruang/sisa", "sisa");
   await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-detail");
   await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-kembali", async () => { await nur.p.getByText("Kembalikan ke apoteker", { exact: true }).click(); await nur.p.getByText("Belum dibuka", { exact: true }).click(); });
@@ -177,10 +177,10 @@ try {
   await ph.p.goto(`${BASE}/apotek/pengembalian`);
   await ph.p.getByRole("heading", { name: "Pengembalian Bahan", level: 1 }).waitFor(); await loaded(ph.p);
   await layouts(ph.p, "/apotek/pengembalian", "pengembalian");
-  const opened = ph.p.getByRole("form", { name: "Keputusan Gel Pendingin 8 ml" });
+  const opened = ph.p.getByRole("form", { name: "Keputusan Gel Pendingin · 8 ml" });
   flow.push(["an opened tube offers Buang only, with the reason", (await opened.getByRole("button").count()) === 1 && /Sudah dibuka, jadi tidak kembali ke stok/.test(await main(ph.p))]);
   // One row per material and batch: each is decided on its own.
-  for (const name of [/Keputusan Serum Vitamin C 4 ml batch SRM-A/, /Keputusan Toksin Botulinum 100 U 100 U batch TOX-A/]) {
+  for (const name of [/Keputusan Serum Vitamin C · 4 ml batch SRM-A/, /Keputusan Toksin Botulinum 100 U · 100 U batch TOX-A/]) {
     const back = ph.p.getByRole("form", { name });
     await back.getByRole("button", { name: /Terima ke stok/i }).click();
     await back.waitFor({ state: "detached" });

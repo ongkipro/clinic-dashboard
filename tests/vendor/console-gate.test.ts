@@ -35,7 +35,7 @@ it("a failed read keeps the page; the closed bell says that it could not be read
   log.mockRestore();
   if (g.kind !== "ok") throw new Error(g.kind);
   const bell = (user: typeof g.user) => /<summary[^>]*aria-label="(Perlu ditangani[^"]*)"[\s\S]*?<\/summary>/.exec(renderToStaticMarkup(ConsoleShell({ user, current: "/vendor", children: null })))!;
-  expect(bell(g.user)[1]).toBe("Perlu ditangani, belum dapat dimuat");
+  expect(bell(g.user)[1]).toBe("Perlu ditangani, belum bisa dimuat");
   expect(bell(g.user)[0]).toContain(">!<");
   expect(bell({ ...g.user, around: { todo: {}, clinics: [] } })[1]).toBe("Perlu ditangani");
 });

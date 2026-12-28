@@ -153,6 +153,9 @@
   padding-right: 44px;
 }
 .input::placeholder { color: var(--label-2); opacity: 1; }
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
 .input:focus-visible {
   border-color: var(--tint);
   outline: 2px solid color-mix(in srgb, var(--tint) 35%, transparent);

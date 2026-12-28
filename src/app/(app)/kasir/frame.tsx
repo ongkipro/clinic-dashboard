@@ -29,7 +29,7 @@ export const BranchFirst = ({ branch, what }: { branch: string; what: string }) 
 );
 /** AU-money-13: a package leaves its bill in Paket & Saldo, by the owner or a manager (package_cancel), never by Batalkan Item or Ajukan Refund. */
 export const PackageLine = ({ patient, role }: { patient: string | null | undefined; role: string }) => (
-  <>{role === "owner" || role === "manager" ? "Paket dibatalkan di " : "Paket dibatalkan oleh Manajer di "}{patient
+  <>{role === "owner" || role === "manager" ? "Untuk membatalkan paket ini, buka " : "Hanya Manajer atau Owner yang bisa membatalkan paket ini, di "}{patient
     ? <Link href={`/kasir/paket-saldo/${patient}`} prefetch={false} className="font-medium text-primary underline underline-offset-2">Paket &amp; Saldo</Link> : "Paket & Saldo"}.</>
 );
 export const wide = (role: string) => !["manager", "fo_cashier"].includes(role);

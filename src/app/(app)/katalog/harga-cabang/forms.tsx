@@ -94,7 +94,7 @@ export function CancelScheduled({ ctx, itemId, id, label }: { ctx: RenderedConte
       <ContextFields ctx={ctx} />
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="item" value={itemId} />
-      <ConfirmSubmit key={state.n} label="Batalkan" variant="ghost" pending={pending}
+      <ConfirmSubmit key={state.n} label="Batalkan" variant="outline" pending={pending}
         ask={`Batalkan jadwal harga ${label}? Harga cabang tetap seperti sekarang pada tanggal itu.`} />
       <FormNotice answer={state} />
     </form>

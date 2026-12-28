@@ -257,10 +257,20 @@ try {
   const janji = cs.p.url().slice(BASE.length);
   await layouts(cs.p, `/lead/${seed.lead}/janji`, "janji-pasien");
   await layouts(cs.p, janji, "janji-slot", slots);
-  await cs.p.getByRole("button", { name: "Simpan Janji" }).click();
-  await cs.p.getByRole("alert").filter({ hasText: /layanan|slot/i }).first().waitFor();
-  flow.push(["Simpan Janji without a slot is refused in words", true]);
+  // Without a slot the button stays in reach, says what is missing and sends nothing (the server's own refusal: tests/ui/a15-clinic.test.ts).
+  const save = cs.p.getByRole("button", { name: "Simpan Janji" });
+  const missing = () => save.evaluate((b: Element) => (b.getAttribute("aria-disabled") === "true" ? document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "" : "can be pressed"));
+  let sent = 0;
+  const count = (r: { method(): string; url(): string }) => { if (r.method() === "POST" && r.url().startsWith(`${BASE}/lead/`)) sent++; };
+  cs.p.on("request", count);
+  await save.focus();
+  const reached = await save.evaluate((b: Element) => b === document.activeElement);
+  await cs.p.keyboard.press("Enter");
+  await cs.p.waitForTimeout(500);
+  cs.p.off("request", count);
+  flow.push(["Simpan Janji without a slot: in reach, says what is missing, a press sends nothing", reached && sent === 0 && (await missing()) === "Pilih layanan dan jam lebih dulu." && cs.p.url() === `${BASE}${janji}`]);
   await slots();
+  flow.push(["with a service and no hour it asks for the hour only", (await missing()) === "Pilih jam lebih dulu."]);
   await cs.p.getByRole("group", { name: /^Jam kosong/ }).getByRole("radio").nth(3).check();
   await cs.p.getByRole("button", { name: "Simpan Janji" }).click();
   await cs.p.waitForURL(/ok=janji/);

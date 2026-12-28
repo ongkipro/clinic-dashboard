@@ -170,7 +170,7 @@ export function SettlementForm({ ctx, branches, today, clearing, open, at, machi
             )}</Field>
           )}
           <Field label="Tanggal masuk rekening">{(c) => <FormDatePicker {...c} name="date" defaultValue={v.date ?? today} max={today} required />}</Field>
-          <Field label="Nomor referensi di rekening koran">{(c) => <input {...c} name="reference" minLength={3} maxLength={80} defaultValue={v.reference ?? ""} placeholder="Contoh: STL-20261204-001" required className={input} />}</Field>
+          <Field label="Nomor referensi di rekening koran">{(c) => <input {...c} name="reference" minLength={3} maxLength={80} defaultValue={v.reference ?? ""} placeholder="STL-20261204-001" required className={input} />}</Field>
           <Field label="Jumlah transaksi yang dicairkan (Rp)" help="Jumlah pembayaran pasien sebelum dipotong biaya MDR, lihat laporan pencairan dari bank atau penyedia.">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="gross" value={gross} onChange={(e) => setGross(e.target.value)} placeholder="Contoh: 1.000.000" required />}</Field>
           <Field label="Masuk rekening (Rp)" help={<span aria-live="polite">{typedAmount(gross) > 0 && typedAmount(received) > 0 ? (fee >= 0 ? `Biaya MDR: ${rp(fee)}` : "Masuk rekening melebihi jumlah dicairkan.") : "Biaya MDR = dicairkan − masuk rekening."}</span>}>{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="received" value={received} onChange={(e) => setReceived(e.target.value)} placeholder="Contoh: 993.000" required />}</Field>
         </div>

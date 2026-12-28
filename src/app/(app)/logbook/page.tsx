@@ -161,6 +161,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       state={(seg === "sterilization" || seg === "b3_waste") && o.entries.length === 0 ? { kind: "empty", message: EMPTY[seg] } : { kind: "rows" }}>
       {seg === "sterilization" ? [entries, more] : seg !== "calibration" ? (
         <>
+          {seg === "temperature" && !o.can_write && <p className={muted}>Suhu dicatat oleh Dokter, Perawat, Terapis, Apoteker, atau Manajer cabang ini.</p>}
           {seg === "b3_waste" ? <StoredSection stored={o.stored} today={o.today} /> : seg === "emergency_kit" ? <KitSection o={o} common={form} /> : at === 1 && <PlaceSection o={o} common={form} />}
           <FormSection stacked title="Catatan">
             {o.entries.length === 0 ? <p className={muted}>{EMPTY[seg]}</p> : entries}

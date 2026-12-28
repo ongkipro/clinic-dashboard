@@ -37,7 +37,7 @@ async function Body({ params, searchParams }: Props) {
   const lines = [...cancelLines(r, tz), ...receiptLines(r.body, r.cancel?.state === "approved"), ...changeLines(r), ...correctionLines(r, tz)];
   const owes = PAYERS.has(d.role) && d.owes > 0 && !!r.invoice_id;
   const gone = r.cancel?.state === "approved", asked = r.cancel?.state === "pending";
-  const cash = r.payments.filter((x) => x.method === "cash" && (x.change ?? 0) > 0);
+  const cash = r.payments.filter((x) => !r.is_simulated && x.method === "cash" && (x.change ?? 0) > 0);
   const change = cash.reduce((t, x) => t + x.change!, 0);
   return (
     <>
@@ -56,6 +56,7 @@ async function Body({ params, searchParams }: Props) {
       {/* One path (N01): what is left to pay, else the visit's next step. Not part of the printed slip. */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 print:hidden">
         <FormSection title="Pembayaran" stacked>
+          {r.is_simulated && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">Ini pembayaran simulasi. Uangnya belum diterima, jadi sisa tagihan tidak berkurang.</p>}
           <dl className="m-0 grid min-w-0 gap-2 text-sm tabular-nums">
             {r.payments.map((x) => <div key={x.seq} className={pair}><dt className="text-muted-foreground">{TENDER[x.method]}{x.first_method && ` (dikoreksi dari ${tenderName(x.first_method)})`}</dt><dd className="m-0 font-medium">{rp(x.amount)}</dd></div>)}
             {cash.map((x) => <div key={`tunai-${x.seq}`} className={pair}><dt className="text-muted-foreground">Uang diterima</dt><dd className="m-0 font-medium">{rp(x.amount + x.change!)}</dd></div>)}

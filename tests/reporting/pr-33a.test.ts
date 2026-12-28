@@ -258,10 +258,11 @@ describe("UX-20 sections and drill-down", () => {
     expect(out).not.toMatch(/ min-\[\d+px\]:grid-cols/);
   });
 
-  it("the setup line sits under the main figures, closed, and only when something is missing", () => {
+  it("the setup line sits above the main figures (a new clinic has only zeros there), closed, and only when something is missing", () => {
     const page = (setup: { key: string; group: string; text: string; href?: string }[]) => html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", setup, state: { kind: "ready", data: summary() } }));
     const some = page([{ key: "pajak", group: "Pajak dan uang", text: "Profil pajak belum diisi", href: "/pengaturan/pajak" }]);
-    expect(some.indexOf("data-setup=")).toBeGreaterThan(some.indexOf('id="kpi-k5"'));
+    expect(some.indexOf("data-setup=")).toBeGreaterThan(-1);
+    expect(some.indexOf("data-setup=")).toBeLessThan(some.indexOf('id="kpi-k1"'));
     expect(some.slice(some.indexOf("data-setup="))).toMatch(/<details(?![^>]*\sopen)[^>]*>/);
     expect(page([])).not.toContain("data-setup=");
   });

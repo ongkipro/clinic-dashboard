@@ -11,13 +11,15 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import {
   collectAction, convertAction, type PiutangState, requestWriteOffAction, writeOffAction,
 } from "./actions";
-import { FormSelect } from "../../../components/ui/form-select";
-import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
+import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
-import { rp, thousands } from "../kasir/labels";
+import { typedAmount } from "../../../lib/form";
+import type { TenderMethod } from "../../../modules/cashier/kasir/kasir";
+import { rp, TENDER_BLOCKED, thousands } from "../kasir/labels";
 import { CardFields, ReferenceFields } from "../kasir/card-fields";
 import { enterMoves } from "../kasir/enter";
 import { useKept, useKeptCard } from "../kasir/kept";
+import { MethodChips } from "../kasir/method-chips";
 import { PrintSlip } from "../kasir/print-slip";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Field } from "../../../components/ui/field";
@@ -39,35 +41,48 @@ export function ConvertForm({ ctx, visit, amount }: { ctx: RenderedContext; visi
 }
 
 // office: finance mostly records a transfer; cash would open a drawer of its own, which is said before it happens.
-export function CollectForm({ ctx, receivable, open, office = false, paylater = false }: { ctx: RenderedContext; receivable: string; open: number; office?: boolean; paylater?: boolean }) {
+// balance: what the patient has left; null when it is not known here. The server checks every amount again.
+export function CollectForm({ ctx, receivable, open, balance = null, office = false, paylater = false }: { ctx: RenderedContext; receivable: string; open: number; balance?: number | null; office?: boolean; paylater?: boolean }) {
   const [s, act] = useActionState<PiutangState, FormData>(collectAction, {});
   const kept = useKept(s);
-  const [method, setMethod] = useState(office ? "transfer" : "cash");
+  const usual: TenderMethod = office ? "transfer" : "cash";
+  const [method, setPicked] = useState<TenderMethod>(usual);
   const [card, setCard] = useKeptCard(s);
+  const empty = balance !== null && balance < 1;
+  if (method === "balance" && empty) setPicked(usual); // the balance is gone: moved once, so a later balance does not choose Saldo by itself
   const err = s.fields ?? {};
+  const amount = kept("amount", thousands(method === "balance" && balance !== null ? Math.min(open, balance) : open)), tendered = kept("tendered");
+  const sum = typedAmount(amount.value), given = typedAmount(tendered.value);
+  const short = method === "balance" && balance !== null && sum > balance; // a warning: the balance is as old as the page, the server decides
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" onKeyDown={enterMoves} className="grid min-w-0 gap-4">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} />
-      <Field label="Metode" help={office && method === "cash" ? "Uangnya masuk ke laci atas nama Anda. Hitung dan tutup laci itu di Shift Kasir." : undefined} error={err.method}>
-        {(c) => (
-          <FormSelect {...c} name="method" value={method} onChange={(e) => setMethod(e.target.value)}>
-            <option value="cash">Tunai</option><option value="qris_manual">QRIS</option><option value="edc">EDC</option><option value="transfer">Transfer</option><option value="balance">Saldo pasien</option>{paylater && <option value="paylater">Paylater</option>}
-          </FormSelect>
-        )}
-      </Field>
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} /><input type="hidden" name="method" value={method} />
+      <div className="grid min-w-0 gap-2">
+        <MethodChips label="Metode bayar" value={method} methods={[...(["cash", "qris_manual", "edc", "transfer"] as const).map((m) => ({ method: m, available: true })), { method: "balance", available: !empty }, ...(paylater ? [{ method: "paylater" as const, available: true }] : [])]}
+          onPick={(m) => { setPicked(m); if (m === "balance" && balance !== null && sum > balance) amount.onChange({ target: { value: thousands(balance) } } as React.ChangeEvent<HTMLInputElement>); }} />
+        {err.method && <p role="alert" className="m-0 text-sm text-destructive">{err.method}</p>}
+        {office && method === "cash" && <p className={FIELD_HINT}>Uangnya masuk ke laci atas nama Anda. Hitung dan tutup laci itu di Shift Kasir.</p>}
+        {empty ? <p className={FIELD_HINT}>{`Saldo: ${TENDER_BLOCKED.balance}. Muat ulang halaman setelah saldo diisi.`}</p> : balance !== null && <p className={`${FIELD_HINT} tabular-nums`}>{`Pasien punya saldo ${rp(balance)}.`}</p>}
+      </div>
       <Field label={`Jumlah (sisa ${rp(open)})`} error={err.amount}>
-        {(c) => <FormInput {...c} lock="rupiah" name="amount" {...kept("amount", thousands(open))} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
+        {(c) => <FormInput {...c} lock="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
       </Field>
       {method === "edc" && <CardFields value={card} onChange={setCard} />}
       <ReferenceFields method={method} kept={kept} errors={err} />
       {method === "cash" && (
-        <Field label="Uang diterima dari pasien" help="Kosongkan jika uang pas." error={err.tendered}>
-          {(c) => <FormInput {...c} lock="rupiah" name="tendered" {...kept("tendered")} placeholder="Contoh: 500.000" className="tabular-nums" />}
+        <Field label="Uang diterima dari pasien" help={given > sum ? <span className="tabular-nums">{`Kembalian ${rp(given - sum)}`}</span> : tendered.value === "" ? "Kosongkan jika uang pas." : undefined} error={err.tendered}>
+          {(c) => <FormInput {...c} lock="rupiah" name="tendered" value={tendered.value} onChange={tendered.onChange} placeholder="Contoh: 500.000" className="tabular-nums" />}
         </Field>
       )}
+      <p className="m-0 flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm tabular-nums">
+        <span className="text-muted-foreground">Sisa setelah pembayaran ini</span> <span className="font-semibold" aria-live="polite">{rp(Math.max(0, open - sum))}</span>
+      </p>
       <FormNotice answer={s} />
       {s.receipt && <div className="justify-self-start"><PrintSlip receipt={s.receipt} size="sm" /></div>}
-      <SubmitButton pendingLabel="Memproses…" className="w-full">Terima Pembayaran</SubmitButton>
+      <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > open} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
+      {sum > open && <p role="alert" className="m-0 text-sm text-destructive">Jumlahnya melebihi sisa piutang.</p>}
+      {short && <p role="status" className="m-0 text-sm text-warning">{`Saldo pasien ${rp(balance)}. Kurangi jumlahnya, sisanya diterima dengan cara lain.`}</p>}
+      {sum < 1 && <p className={FIELD_HINT}>Isi jumlah yang diterima dulu.</p>}
     </form>
   );
 }
@@ -100,7 +115,7 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
           <FormNotice answer={s} />
           <AlertDialogFooter>
             <AlertDialogCancel type="button">Batal</AlertDialogCancel>
-            <SubmitButton variant={owner ? "destructive" : "default"} pendingLabel="Memproses…">{owner ? `Ya, ${label}` : label}</SubmitButton>
+            <SubmitButton variant={owner ? "destructive" : "default"} pendingLabel="Memproses…">{label}</SubmitButton>
           </AlertDialogFooter>
         </form>
       </AlertDialogContent>

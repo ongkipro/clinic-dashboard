@@ -52,8 +52,10 @@ describe.skipIf(process.env.RUN_NFR2 !== "1")("NFR-2 local baseline with a year 
   // Every row written since transaction `since`, copied VISITS times over the year before.
   async function year(since: string) {
     const src: { t: string; n: number }[] = [];
+    // shared by every visit of the year and not copied: a price version and the open shift. Copied rows keep pointing at the real ones (with new ids they pointed at nothing, and the readers dropped them early).
+    const SHARED = ["catalog_versions", "cash_shifts"];
     for (const { t } of await q(`select c.table_name::text t from information_schema.columns c join information_schema.tables b using (table_schema, table_name)
-         where c.table_schema = 'public' and c.column_name = 'tenant_id' and b.table_type = 'BASE TABLE' order by 1`)) {
+         where c.table_schema = 'public' and c.column_name = 'tenant_id' and b.table_type = 'BASE TABLE' and c.table_name <> all($1) order by 1`, [SHARED])) {
       await q(`create temp table "src_${t}" as select * from public."${t}" where tenant_id = $1 and xmin::text::bigint >= $2`, [w.A.tenantId, since]);
       const n = Number((await q(`select count(*) from "src_${t}"`))[0].count);
       if (n > 0) src.push({ t, n });

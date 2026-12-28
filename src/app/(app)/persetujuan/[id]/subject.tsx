@@ -33,8 +33,8 @@ function Line({ l }: { l: SubjectLine }) {
 }
 
 const SHOWN = 20; // the rest folds open: every changed line stays readable here
-export function SubjectSection({ v }: { v: SubjectView | null }) {
-  if (!v) return <p className="m-0 text-muted-foreground">Data di balik permintaan ini tidak dapat ditampilkan. Hubungi pengaju sebelum memutuskan.</p>;
+export function SubjectSection({ v, own = false }: { v: SubjectView | null; /** the reader asked for it: nobody to call, nothing to decide */ own?: boolean }) {
+  if (!v) return <p className="m-0 text-muted-foreground">Data di balik permintaan ini tidak dapat ditampilkan.{!own && " Hubungi pengaju sebelum memutuskan."}</p>;
   return (
     <div className="grid min-w-0 gap-4">
       {v.facts.length > 0 && (

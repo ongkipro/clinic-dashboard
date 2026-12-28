@@ -4,7 +4,7 @@
 // its own page, PLAN 22), Jadikan Lead in the side column (PLAN 4), and no clinical content anywhere (W-05, W-10). NAV-7 panes by the tier of
 // the page (ADAPTIVE.md 4.9): phone = the thread alone; t2 and t3 the list beside it and the side cards in pairs under both; t4 three columns.
 import { cn } from "cn";
-import { CalendarPlus, UserRound } from "lucide-react";
+import { CalendarPlus, Flag, UserRound } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SectionCard } from "../../../../components/dashboard/section-card";
@@ -76,7 +76,7 @@ function Messages({ messages, now, tz, canFlag, cleared }: { messages: ThreadMes
                   <span className="min-w-0 [overflow-wrap:anywhere]">{[<time key="t" dateTime={m.at}>{clockAt(m.at, tz)}</time>, mine ? (m.sent_via === "business_app" ? "Dari aplikasi WhatsApp Business" : m.author_name) : null].filter(Boolean).flatMap((x, k) => (k ? [" · ", x] : [x]))}</span>
                   {mine && <StatusBadge tone={tone}>{label}</StatusBadge>}
                 </p>
-                {!mine && canFlag && <Link href={`/keluhan/lapor?pesan=${m.id}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-1.5 px-1.5 text-xs text-muted-foreground no-underline hover:text-foreground")}>Laporkan Keluhan</Link>}
+                {!mine && canFlag && <Link href={`/keluhan/lapor?pesan=${m.id}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-1.5 px-1.5 text-xs text-muted-foreground no-underline hover:text-foreground")}><Flag aria-hidden="true" className="size-3.5" />Laporkan Keluhan</Link>}
               </li>
             </Fragment>
           );

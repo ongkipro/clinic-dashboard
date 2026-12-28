@@ -65,7 +65,7 @@ export function CallerForm({ ctx, branch, here = false, preset, full = "/pasien/
       <div className="grid min-w-0 items-start gap-4 @min-[30rem]:grid-cols-2">
         <Field label="Nama lengkap" error={e.full_name}>{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={preset?.name} maxLength={120} autoComplete="off" placeholder="Masukkan nama lengkap pasien" />}</Field>
         <Field label="Nomor HP (WhatsApp)" error={e.phone}>{(c) => <FormInput {...c} lock="phone" name="phone" defaultValue={preset?.phone} autoComplete="off" placeholder="Contoh: 081234567890" />}</Field>
-        <Field label="Tanggal lahir" error={e.birth_date}>{(c) => <FormDatePicker {...c} name="birth_date" value={birth} onChange={(x) => setBirth(x.target.value)} />}</Field>
+        <Field label="Tanggal lahir" error={e.birth_date}>{(c) => <FormDatePicker {...c} birth name="birth_date" value={birth} onChange={(x) => setBirth(x.target.value)} />}</Field>
         <Field label="Jenis kelamin" error={e.sex}>
           {(c) => (
             <FormSelect {...c} name="sex" defaultValue="">

@@ -88,7 +88,7 @@ export function ArchiveSegment({ ctx, segment, archive }: { ctx: RenderedContext
   return (
     <form action={act} key={`a${segment.id}${s.n ?? 0}`} aria-label={`${archive ? "Arsipkan" : "Pakai lagi"} segmen ${segment.name}`} className="grid min-w-0 justify-items-end gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={segment.id} /><input type="hidden" name="archive" value={archive ? "1" : "0"} />
-      <SubmitButton size="sm" variant={archive ? "ghost" : "outline"} aria-disabled={pending}>{archive ? "Arsipkan" : "Pakai Lagi"}<span className="sr-only">{` ${segment.name}`}</span></SubmitButton>
+      <SubmitButton size="sm" variant="outline" aria-disabled={pending}>{archive ? "Arsipkan" : "Pakai Lagi"}<span className="sr-only">{` ${segment.name}`}</span></SubmitButton>
       <FormNotice answer={s} />
     </form>
   );

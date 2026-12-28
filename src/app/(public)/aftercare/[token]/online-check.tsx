@@ -22,7 +22,7 @@ export function PhoneNow({ phone, sent }: { phone: string | null; sent?: boolean
   return (
     <div role="alert" className="grid gap-3 rounded-[var(--radius-field)] bg-[var(--danger-soft)] p-3 text-[var(--danger)]">
       <p className="m-0 flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-1 size-4 shrink-0" />{sent ? "Terkirim. Telepon klinik sekarang, jangan menunggu balasan." : "Ini tanda bahaya. Telepon klinik sekarang, jangan menunggu balasan."}</p>
-      {phone && <a href={`tel:${phone}`} className="inline-flex min-h-[var(--target)] items-center justify-center gap-2 rounded-[var(--radius-field)] bg-[var(--danger)] px-4 font-semibold text-white no-underline"><Phone aria-hidden className="size-4" />Telepon Klinik</a>}
+      {phone && <a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="inline-flex min-h-[var(--target)] items-center justify-center gap-2 rounded-[var(--radius-field)] bg-[var(--danger)] px-4 font-semibold text-white no-underline"><Phone aria-hidden className="size-4" />Telepon Klinik</a>}
       <p className="m-0 text-[0.94rem]">Klinik tidak mengangkat, atau sesak dan penglihatan terganggu? Pergi ke IGD terdekat.</p>
     </div>
   );
@@ -39,9 +39,9 @@ export function OnlineCheckForm({ token, phone, hours }: { token: string; phone:
   const [done, setDone] = useState(false);
   const key = useRef<string>(undefined);
   const add = (files: FileList | null) => {
-    const list = [...(files ?? [])].slice(0, 4 - photos.length);
+    const all = [...(files ?? [])], list = all.slice(0, 4 - photos.length);
     if (list.length) read(async () => {
-      setSaid({}); // the refusal "add a photo" is over
+      setSaid(all.length > list.length ? { error: "Paling banyak 4 foto. Yang lebih tidak ikut." } : {}); // the refusal "add a photo" is over
       const made: Photo[] = [];
       for (const f of list) {
         const p = await preparePhoto(f).catch(() => null);

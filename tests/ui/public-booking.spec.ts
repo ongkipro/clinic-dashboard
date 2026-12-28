@@ -184,9 +184,9 @@ async function run() {
     if (privacyHref !== "/kebijakan-privasi") throw new Error(`G-33 privacy link missing, got: ${privacyHref}`);
     await page.locator('input[name="nama"]').fill("Pasien Sintetis Uji");
     await page.locator('input[name="hp"]').fill("081200000081");
-    await page.locator('input[name="lahir_hari"]').fill("15");
+    await page.locator('select[name="lahir_hari"]').selectOption("15");
     await page.locator('select[name="lahir_bulan"]').selectOption("1");
-    await page.locator('input[name="lahir_tahun"]').fill("1990");
+    await page.locator('select[name="lahir_tahun"]').selectOption("1990");
     await page.locator('select[name="jenis_kelamin"]').selectOption("female");
     // G-07 (review fix): with TURNSTILE_SITE_KEY set on the server (use Cloudflare's always-pass test key
     // 1x00000000000000000000AA and NO secret outside production, so siteverify is never called), the page CSP admits
@@ -202,9 +202,9 @@ async function run() {
       }
       await page.locator('input[name="nama"]').fill("Pasien Sintetis Uji");
       await page.locator('input[name="hp"]').fill("081200000081");
-      await page.locator('input[name="lahir_hari"]').fill("15");
+      await page.locator('select[name="lahir_hari"]').selectOption("15");
       await page.locator('select[name="lahir_bulan"]').selectOption("1");
-      await page.locator('input[name="lahir_tahun"]').fill("1990");
+      await page.locator('select[name="lahir_tahun"]').selectOption("1990");
       await page.locator('select[name="jenis_kelamin"]').selectOption("female");
       await page.waitForFunction(
         () => {

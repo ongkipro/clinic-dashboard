@@ -52,7 +52,7 @@ export function LinkPasswordForm({ base, action, token, email, label, words, don
           {error}
         </p>
       )}
-      <NewPassword email={email} />
+      <NewPassword email={email} error={error} />
       <button className={s.primary} type="submit" aria-disabled={busy}>
         {busy ? "Menyimpan…" : label}
       </button>

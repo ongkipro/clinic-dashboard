@@ -290,7 +290,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, sourc
         )}
         <Field label="Nama lengkap" error={err.full_name}>{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={v.full_name ?? ""} placeholder="Masukkan nama lengkap pasien" autoComplete="off" />}</Field>
         <div className="grid min-w-0 gap-4 min-[700px]:grid-cols-2 items-start">
-          <Field label="Tanggal lahir" error={err.birth_date}>{(c) => <FormDatePicker {...c} name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)}  />}</Field>
+          <Field label="Tanggal lahir" error={err.birth_date}>{(c) => <FormDatePicker {...c} birth name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)}  />}</Field>
           <Field label="Jenis kelamin" error={err.sex}>
             {(c) => (
               <FormSelect {...c} name="sex" defaultValue={v.sex ?? ""}>

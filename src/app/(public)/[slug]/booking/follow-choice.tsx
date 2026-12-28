@@ -29,7 +29,7 @@ export function FollowChoice({ hours }: { hours: string }) {
       if (!changed()) return shown();
       below.inert = true;
       const branch = form.querySelector<HTMLSelectElement>("select[name=cabang]")?.selectedOptions[0]?.text.trim();
-      if (!form.matches(":valid")) return setSaid("Lengkapi tanggalnya untuk melihat jam.");
+      if (!form.matches(":valid")) return setSaid(form.querySelector<HTMLInputElement>("input[type=date]")?.validity.rangeOverflow ? "Tanggal itu terlalu jauh. Pilih yang lebih dekat." : "Lengkapi tanggalnya untuk melihat jam.");
       setSaid(`Memuat jam${branch ? ` di ${branch}` : ""}…`);
       timer = window.setTimeout(() => form.requestSubmit(), WAIT_MS);
     };

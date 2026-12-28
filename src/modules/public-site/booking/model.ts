@@ -164,8 +164,8 @@ export type TenantPublic = { state: TenantState; sitePublished: boolean; brand: 
 
 export const NEUTRAL = Object.freeze({
   kind: "unavailable" as const,
-  title: "Halaman tidak ditemukan", // one wording with the site's not-found page ([slug]/not-found.tsx, NEUTRAL_NOT_FOUND_META)
-  body: "Alamat ini tidak ada atau sudah tidak berlaku. Periksa lagi tautan dari klinik Anda.",
+  title: "Halaman tidak ditemukan", // title and body: one wording with the not-found page of this host (lib/not-found-page.ts, "booking")
+  body: "Halaman ini tidak ada atau sedang tidak dibuka. Periksa lagi tautannya, atau hubungi klinik Anda langsung.",
 });
 
 export type PublicState = { kind: "open"; brand: string; whatsapp: string | null } | typeof NEUTRAL;

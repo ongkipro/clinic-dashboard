@@ -1,7 +1,7 @@
 "use client";
 // Permintaan Klinis forms (UX-27; T-056). Every write form posts its rendered context (HYG-009 B2-1) and a fresh
 // idempotency key (remounted after every answer: n); forms stay mounted after success so the result shows. The
-// list uses an outline Setujui and a quiet Tolak; the detail has the one prominent Setujui.
+// list uses an outline Setujui and an outline Tolak; the detail has the one prominent Setujui.
 import { cn } from "cn";
 import { FileSignature } from "lucide-react";
 import Link from "next/link";
@@ -33,7 +33,7 @@ function ConsentLink({ s, consent }: { s: RequestFormState; consent: boolean }) 
     : null;
 }
 
-// Setujui / Tolak. `prominent`: the detail's primary Setujui; in the list it is an outline button and Tolak a quiet one. Kept mounted once decided.
+// Setujui / Tolak. `prominent`: the detail's primary Setujui; in the list it is an outline button, as Tolak is in both. Kept mounted once decided.
 export function DecideForm({ ctx, request, visit, prominent, open, label, consent }: {
   ctx: RenderedContext; request: string; visit: string; prominent: boolean; open: boolean; label: string; consent: boolean;
 }) {
@@ -61,7 +61,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label, consen
               {/* A mis-tap on Tolak backs out without a reload (UI-13: destructive actions always offer Batal). */}
               <Button type="button" variant="ghost" onClick={() => setDeclining(false)}>Batal</Button>
             </>
-          : <Button type="button" variant={prominent ? "outline" : "ghost"} onClick={() => setDeclining(true)}>Tolak</Button>}
+          : <Button type="button" variant="outline" onClick={() => setDeclining(true)}>Tolak</Button>}
       </div>
     </form>
   );
@@ -236,7 +236,7 @@ export function SubstitutionSection({ ctx, rows }: { ctx: RenderedContext; rows:
                         </>
                       : <>
                           <SubmitButton name="decision" value="approve" variant="outline" pendingLabel="Menyetujui…">Setujui</SubmitButton>
-                          <Button type="button" variant="ghost" onClick={() => { setWhy(""); setDeclining(r.id); }}>Tolak…</Button>
+                          <Button type="button" variant="outline" onClick={() => { setWhy(""); setDeclining(r.id); }}>Tolak…</Button>
                         </>}
                   </div>
                 </form>

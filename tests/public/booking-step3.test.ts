@@ -90,7 +90,10 @@ describe("what was typed survives a refusal (A4 F17)", () => {
       actions: { step1: "/", step2: "/", step3: "/", step4: "/", resend: "/" }, state: { kind: "error", message: "x", retryHref: "/" }, privacyHref: "/", typed: { ...personal, promo: "ya" },
     } as unknown as BookingViewProps));
     const input = (name: string) => html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
-    for (const k of ["nama", "hp", "lahir_hari", "lahir_tahun"] as const) expect(input(k), k).toContain(`value="${personal[k]}"`);
+    for (const k of ["nama", "hp"] as const) expect(input(k), k).toContain(`value="${personal[k]}"`);
+    // day and year are chosen from lists, back to the oldest year the table takes
+    for (const k of ["lahir_hari", "lahir_tahun"] as const) expect(html.match(new RegExp(`<select[^>]*name="${k}".*?</select>`))?.[0], k).toContain(`<option selected="">${personal[k]}</option>`);
+    expect(html).toContain("<option>1900</option>");
     expect(input("promo")).toContain("checked");
     expect(html).toMatch(/<option value="8" selected="">/);
     expect(html).toMatch(/<option value="female" selected="">/);

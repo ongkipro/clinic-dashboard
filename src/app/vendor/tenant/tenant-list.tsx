@@ -32,7 +32,7 @@ export const STATE: Record<State, { label: string; badgeTone: StatusTone }> = {
   closed: { label: "Ditutup", badgeTone: "neutral" },
 };
 
-// The tab filters (?status=): one word per filter. "Perlu tindakan" goes across the states, so it counts more than the clinics that need a look on Beranda and Kesehatan Sistem: trouble, a step that waits for KlinikMu, or preparation without a change for days.
+// The tab filters (?status=): one word per filter. "Perlu ditangani" goes across the states, so it counts more than the clinics that need a look on Beranda and Kesehatan Sistem: trouble, a step that waits for KlinikMu, or preparation without a change for days.
 export const needsLook = (r: Pick<TenantRow, "state" | "health" | "stage">): boolean =>
   (r.state !== "closed" && r.health !== "ok") || (r.stage !== null && (stageView(r.stage).turn === "KlinikMu" || r.stage.still_days > STILL_DAYS));
 // Trouble first, then what waits for KlinikMu, then the rest by name.
@@ -40,7 +40,7 @@ const rank = (r: TenantRow) => (r.state === "closed" ? 5 : r.health === "alert" 
 export const STATUS_FILTER = {
   aktif: { label: "Aktif", of: (r) => r.state === "live" },
   "belum-aktif": { label: "Belum aktif", of: (r) => r.state === "provisioning" || r.state === "onboarding" },
-  "perlu-dicek": { label: "Perlu tindakan", of: needsLook },
+  "perlu-dicek": { label: "Perlu ditangani", of: needsLook },
   ditangguhkan: { label: "Ditangguhkan", of: (r) => r.state === "suspended" },
   keluar: { label: "Keluar", of: (r) => r.state === "exit" || r.state === "closed" },
 } as const satisfies Record<string, { label: string; of: (r: TenantRow) => boolean }>;
@@ -70,6 +70,8 @@ export const wibDay = (iso: string) => WIB_DAY.format(new Date(iso));
 export const openedThisWeek = (goLive: string, now = Date.now()) => now - Date.parse(goLive) < 7 * 86_400_000;
 export const usedWords = (n: number, goLive: string) =>
   openedThisWeek(goLive) ? (n === 0 ? "Baru dibuka, belum dipakai" : `Baru dibuka, dipakai ${n} hari`) : n === 0 ? "Tidak dipakai 7 hari ini" : `Dipakai ${n} dari 7 hari terakhir`;
+
+const usage = (t: TenantRow) => (t.go_live ? usedWords(t.used_days_7, t.go_live) : "Belum beroperasi");
 
 const lineOf = (t: TenantRow) =>
   [`${count.format(t.branches)} cabang`, t.go_live ? `beroperasi sejak ${dayWords(t.go_live)}` : null].filter(Boolean).join(" · ");
@@ -199,11 +201,11 @@ export function TenantList({ rows, status = null, search = "", healthLink = fals
                       <Link prefetch={false} className={s.rowLink} href={`${HREF}/${t.id}`}>{t.name ?? NO_NAME}</Link>
                       <p className={s.help}>{lineOf(t)}</p>
                       {twin(t) && <p className={s.help}>{twin(t)}</p>}
-                      {t.go_live && <UntilTier at="t4">{usedWords(t.used_days_7, t.go_live)}</UntilTier>}
+                      <UntilTier at="t4">{usage(t)}</UntilTier>
                     </th>
                     <td><StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge></td>
                     <td className="min-w-56"><Condition t={t} linked={healthLink} /></td>
-                    <td className={AT.t4}>{t.go_live ? usedWords(t.used_days_7, t.go_live) : <span className={s.boxMuted}>Belum beroperasi</span>}</td>
+                    <td className={AT.t4}>{t.go_live ? usage(t) : <span className={s.boxMuted}>{usage(t)}</span>}</td>
                     {money && (
                       <td className="whitespace-nowrap">
                         {t.fee === null ? "" : rupiah(t.fee)}
@@ -227,7 +229,7 @@ export function TenantList({ rows, status = null, search = "", healthLink = fals
                 {twin(t) && <p className={s.boxMuted}>{twin(t)}</p>}
                 <Condition t={t} linked={healthLink} />
                 <dl className={s.pairs}>
-                  {t.go_live && <div><dt>Pemakaian</dt><dd>{usedWords(t.used_days_7, t.go_live)}</dd></div>}
+                  <div><dt>Pemakaian</dt><dd>{usage(t)}</dd></div>
                   {t.fee !== null && <div><dt>Biaya bulanan</dt><dd className={s.num}>{rupiah(t.fee)}{t.fee_source === "default" ? " (standar)" : ""}</dd></div>}
                   {t.payment && <div><dt>Status bayar</dt><dd><StatusBadge tone={PAYMENT[t.payment].badgeTone}>{PAYMENT[t.payment].label}</StatusBadge></dd></div>}
                 </dl>

@@ -23,7 +23,7 @@ import { CopyWeek } from "./copy-button";
 import { dayLabel, LEAVE_LABEL, ROLE_LABEL, rosterRows, SUDDEN } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
-import { FormDatePicker } from "../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../components/ui/form-date-range";
 import { FormTimePicker } from "../../../components/ui/form-time";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
@@ -242,8 +242,7 @@ export function AddLeaveForm({ ctx, branch, staff, today, start }: { ctx: Render
             </FormSelect>
           )}
         </Field>
-        <Field label="Dari tanggal">{(c) => <FormDatePicker {...c} name="from" min={today} defaultValue={v.from ?? ""}  />}</Field>
-        <Field label="Sampai tanggal">{(c) => <FormDatePicker {...c} name="to" min={today} defaultValue={v.to ?? ""}  />}</Field>
+        <Field label="Tanggal" help="Untuk satu hari, pilih harinya saja.">{(c) => <FormDateRangePicker {...c} typed fromName="from" toName="to" min={today} defaultFrom={v.from ?? ""} defaultTo={v.to || v.from || ""} />}</Field>
       </div>
       <Field label="Alasan">{(c) => <input {...c} className={input} name="reason" defaultValue={v.reason ?? ""} placeholder="Tulis alasan ketidakhadiran" />}</Field>
       <FormNotice answer={state} />

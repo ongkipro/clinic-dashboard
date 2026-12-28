@@ -21,7 +21,7 @@ describe("a rejected answer in plain words", () => {
     expect(JSON.stringify(out)).not.toMatch(/Period|invalid/);
   });
   it("an unknown code falls back to the support line; an unknown field has no part", () => {
-    expect(explain("x-baru", "Encounter.xyz")).toEqual({ part: null, cause: "SATUSEHAT menolak data ini.", todo: "Hubungi dukungan." });
+    expect(explain("x-baru", "Encounter.xyz")).toEqual({ part: null, cause: "SATUSEHAT menolak data ini.", todo: "Hubungi KlinikMu." });
     expect(explain(null, "constructor.constructor").part).toBeNull();
   });
   it("the same summary once, errors before warnings, indexes in the path ignored", () => {

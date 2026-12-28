@@ -7,7 +7,7 @@ export function ScreenBrand() {
   return (
     <p className={s.eyebrow}>
       <Shield aria-hidden="true" />
-      {PRODUCT} <span>Konsol Pengelola</span>
+      {PRODUCT} <span aria-hidden="true">·</span> <span>Konsol Pengelola</span>
     </p>
   );
 }

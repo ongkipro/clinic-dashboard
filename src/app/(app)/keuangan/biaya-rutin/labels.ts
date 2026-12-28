@@ -5,8 +5,8 @@ export const TITLE = "Biaya Rutin";
 export const PATH = "/keuangan/biaya-rutin";
 const MONTH = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
 export const monthName = (m: string) => MONTH.format(new Date(`${m}-01T00:00:00Z`));
-/** `n` months from `month` ("YYYY-MM"), in order. */
-export const monthsFrom = (month: string, n: number) => Array.from({ length: n }, (_, i) => shift(month, i));
+/** The day of the month something falls due, as options. */
+export const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 export const shift = (month: string, by: number) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7);
 const SHORT = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
 export const shortDay = (iso: string) => SHORT.format(new Date(`${iso}T00:00:00Z`));

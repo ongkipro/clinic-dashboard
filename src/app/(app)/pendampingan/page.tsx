@@ -49,7 +49,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       title="Pendampingan"
       subtitle={d.choosing === null ? "Daftar pasien yang masih harus memilih belum bisa dibaca, jadi sebagian status belum pasti. Muat ulang halaman." : "Pasien hari ini. Yang menunggu Anda ada di atas."}
       state={
-        open.length === 0 ? { kind: "empty", message: `Belum ada pasien yang check-in hari ini di ${d.queue.branchName}. Pasien masuk ke daftar ini setelah check-in di resepsionis.`, art: <HariTenangScene /> }
+        open.length === 0 ? { kind: "empty", message: `Belum ada pasien yang check-in hari ini di ${d.queue.branchName}. Pasien masuk ke daftar ini setelah check-in di front office.`, art: <HariTenangScene /> }
         : shown.length === 0 ? { kind: "filtered-empty", message: "Tidak ada pasien dengan status ini.", clearHref: "/pendampingan" }
         : { kind: "rows" }
       }

@@ -142,7 +142,7 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
           aria-label="Buat janji atau hubungi klinik"
           className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--separator)] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
         >
-          <a href={site.book} className={siteButton("default", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-1 text-center [overflow-wrap:normal]")}>
+          <a href={site.book} className={siteButton("default", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-3 text-center [overflow-wrap:normal]")}>
             Buat Janji
           </a>
           {site.whatsapp ? (
@@ -150,7 +150,7 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
               href={site.whatsapp.href}
               target="_blank"
               rel="noopener noreferrer"
-              className={siteButton("outline", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-1 text-center [overflow-wrap:normal]")}
+              className={siteButton("outline", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-3 text-center [overflow-wrap:normal]")}
             >
               WhatsApp
             </a>

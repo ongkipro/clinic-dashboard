@@ -81,7 +81,7 @@ export function WaitlistAdd({ ctx, branch, services, performers }: { ctx: Render
               <Button type="button" variant="outline" size="sm" onClick={() => setPicked(null)}>Ganti Pasien</Button>
             </div>
           ) : <FindPatient ctx={ctx} onPick={setPicked} />}
-          {services.length === 0 ? <p className="m-0 text-sm">Cabang ini belum menawarkan layanan. Atur di Pengaturan › Cabang.</p> : picked && (
+          {services.length === 0 ? <p className="m-0 text-sm">Cabang ini belum menawarkan layanan. Minta Owner atau Admin Pusat mengaturnya di Pengaturan › Data Cabang.</p> : picked && (
             <form action={act} aria-label="Tambah ke daftar tunggu" className="grid min-w-0 gap-3">
               <ContextFields ctx={ctx} />{key}
               <input type="hidden" name="branch" value={branch} /><input type="hidden" name="patient" value={picked.id} />

@@ -6,7 +6,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { PickerSheet } from "./picker-sheet";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover";
 import { useIsPhone } from "./use-mobile";
-import { FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, MONTHS_FULL, MONTHS_SHORT, isMonthDisabled, isWrong, resolveLabelForInput, toIsoMonth, todayJakartaIso, useTypedText } from "./form-date";
+import { FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, MONTHS_FULL, MONTHS_SHORT, intoPanel, isMonthDisabled, isWrong, nearest, resolveLabelForInput, stepFocus, toIsoMonth, todayJakartaIso, useTypedText } from "./form-date";
 
 const ISO_MONTH_RE = /^(\d{4})-(\d{2})$/;
 
@@ -66,6 +66,8 @@ export type FormMonthPickerProps = {
   required?: boolean;
   disabled?: boolean;
   placeholder?: string;
+  /** Words of the button that empties the field, where empty means something ("Terus berjalan"). Without it the calendar has no such button. */
+  clearLabel?: string;
   sheetTitle?: string;
   className?: string;
   wrapperClassName?: string;
@@ -85,6 +87,7 @@ export function FormMonthPicker({
   required = false,
   disabled = false,
   placeholder = "Pilih bulan",
+  clearLabel,
   sheetTitle,
   className,
   wrapperClassName,
@@ -98,11 +101,13 @@ export function FormMonthPicker({
 
   const isControlled = value !== undefined;
   const initialIso = parseIsoMonth(defaultValue) ? defaultValue! : "";
-  const [internalIso, setInternalIso] = React.useState(initialIso);
-  const resolvedIso = isControlled ? value : internalIso;
+  // null follows the current defaultValue, and a form reset returns to null (the rule of FormDatePicker).
+  const [internalIso, setInternalIso] = React.useState<string | null>(null);
+  const resolvedIso = isControlled ? value : (internalIso ?? initialIso);
 
   const thisMonthIso = React.useMemo(() => todayJakartaIso().slice(0, 7), []);
-  const seed = parseIsoMonth(resolvedIso) ?? parseIsoMonth(max) ?? parseIsoMonth(thisMonthIso) ?? { y: 2026, m: 11 };
+  const startIso = parseIsoMonth(resolvedIso) ? resolvedIso : nearest(thisMonthIso, min?.slice(0, 7), max?.slice(0, 7));
+  const seed = parseIsoMonth(startIso) ?? { y: 2026, m: 11 };
   const [viewY, setViewY] = React.useState(seed.y);
 
   const commitMonth = React.useCallback(
@@ -120,18 +125,21 @@ export function FormMonthPicker({
     required,
     disabled,
     says: { unreadable: "Bulan tidak terbaca. Contoh: 12/2026.", missing: "Pilih bulan terlebih dahulu." },
+    onBack: () => { if (!isControlled) setInternalIso(null); },
   });
   const isInvalid = typed.invalid || isWrong(ariaInvalid);
   const { inputRef } = typed;
 
   const openPicker = (nextOpen: boolean) => {
     if (nextOpen) {
-      const p = parseIsoMonth(resolvedIso) ?? parseIsoMonth(thisMonthIso);
+      const p = parseIsoMonth(startIso);
       if (p) setViewY(p.y);
       if (isMobile && !sheetTitle) setAutoTitle(resolveLabelForInput(inputRef.current));
     }
     setOpen(nextOpen);
   };
+
+  const intoMonths = () => intoPanel(`[data-month="${startIso}"]`, "[data-month]");
 
   const monthGrid = (
     <div className="grid gap-3 select-none">
@@ -141,7 +149,7 @@ export function FormMonthPicker({
           onClick={() => setViewY((y) => y - 1)}
           aria-label="Tahun sebelumnya"
           className={cn(
-            isMobile ? "size-10" : "size-8",
+            isMobile ? "size-11" : "size-8",
             "inline-flex cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
           )}
         >
@@ -153,14 +161,14 @@ export function FormMonthPicker({
           onClick={() => setViewY((y) => y + 1)}
           aria-label="Tahun berikutnya"
           className={cn(
-            isMobile ? "size-10" : "size-8",
+            isMobile ? "size-11" : "size-8",
             "inline-flex cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
           )}
         >
           <ChevronRightIcon aria-hidden="true" className="size-4" />
         </button>
       </div>
-      <div className="grid grid-cols-3 gap-1.5">
+      <div onKeyDown={(e) => stepFocus(e, 3)} className="grid grid-cols-3 gap-1.5">
         {MONTHS_SHORT.map((lbl, idx) => {
           const iso = toIsoMonth(viewY, idx + 1);
           const disabledMo = isMonthDisabled(iso, min, max);
@@ -171,6 +179,8 @@ export function FormMonthPicker({
               type="button"
               disabled={disabledMo}
               data-month={iso}
+              aria-label={`${MONTHS_FULL[idx]} ${viewY}`}
+              aria-pressed={active}
               onClick={() => {
                 typed.pick(iso);
                 setOpen(false);
@@ -188,6 +198,18 @@ export function FormMonthPicker({
           );
         })}
       </div>
+      {clearLabel && (
+        <button
+          type="button"
+          onClick={() => {
+            typed.pick("");
+            setOpen(false);
+          }}
+          className={cn(isMobile ? "min-h-11" : "min-h-8", "cursor-pointer justify-self-start rounded-md px-2.5 text-xs font-medium text-primary outline-none hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring")}
+        >
+          {clearLabel}
+        </button>
+      )}
     </div>
   );
 
@@ -218,6 +240,13 @@ export function FormMonthPicker({
         onChange={(e) => typed.onType(e.target.value)}
         onBlur={typed.onBlur}
         onClick={() => !disabled && openPicker(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (open) intoMonths();
+            else openPicker(true);
+          } else if (e.key === "Escape" && open) setOpen(false);
+        }}
         className="self-stretch w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 pr-1 pl-3 text-[length:var(--control-text)] leading-5 text-foreground tabular outline-none disabled:text-muted-foreground focus-visible:border-transparent focus-visible:shadow-none"
       />
       <button
@@ -227,6 +256,7 @@ export function FormMonthPicker({
           e.preventDefault();
           e.stopPropagation();
           openPicker(!open);
+          if (e.detail === 0 && !open) intoMonths();
         }}
         className={cn(FRAME_BUTTON, "self-stretch min-w-[var(--target)]")}
       >

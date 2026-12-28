@@ -21,7 +21,7 @@ export function BranchTargetCard({ data, one = false }: { data: BranchTargets | 
           return (
             <li key={t.branch_id} data-branch-target={t.branch_id} className="grid min-w-0 content-start gap-1.5">
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{one ? "Penjualan bulan ini" : t.name}</span>
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{one ? "Penjualan bulan ini" : t.target === null ? `Penjualan ${t.name}` : t.name}</span>
                 <span className="tabular"><span className="font-semibold">{rp(t.actual)}</span>{t.target !== null && <span className="text-muted-foreground">{` dari ${rp(t.target)}`}</span>}</span>
               </div>
               {share !== null && (

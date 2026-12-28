@@ -149,7 +149,7 @@ instant of its facts (0187; `kpi_k1_facts` / `kpi_k2_facts(tenant, from, to)`, t
 read the visits of the window's patients only. K4, K5 and K17 are balances at the window's end: they read every row up to it, so their
 cost grows with the clinic's history, as does `subledger_rollforward` (0478: it also returns the expiry slice of K5, `packages_expiring_30`, so
 Ringkasan Keuangan reads the sub-ledger once; `dashboard_kpi_weeks` gives K1 or K2 per week of the owner's trend in one read); K5 computes only its four ledgers
-(`subledger_movements(tenant, ledgers)`). K19 stays `target_mine` / `target_list` (0103). The five KPIs the PRD left open follow Panel 2's decisions (K4 ages from `invoices.issued_at`; K12's denominator
+(`subledger_movements(tenant, ledgers)`). K18 reads the batches once and calls `stock_unfit_reason` only for items it can hold back (0657, DEC-378); the expiry slice of K5 asks `package_end_at` only for packages that can end in its 30 days or were ever extended (0658). K19 stays `target_mine` / `target_list` (0103). The five KPIs the PRD left open follow Panel 2's decisions (K4 ages from `invoices.issued_at`; K12's denominator
 excludes cancels ≥ 24 h before the start and reschedules; K14 counts opening-hours leads with both the 15-minute and the SET-20-at-entry share
 (`sla_mix` per threshold), compared losslessly; K15 is the per performer-day union of booked and executed time over the rostered work less
 breaks of the branch's performers (`booking_eligible` on a service version in effect that day), leave days out; K17 owed = dated accruals + adjustments − the net actually paid, the commission_payable roll-forward; for a period that ends on or after

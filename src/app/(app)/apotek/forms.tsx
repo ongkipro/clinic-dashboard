@@ -31,11 +31,12 @@ const hint = "m-0 text-xs text-muted-foreground";
 type Depot = { id: string; name: string; kind: string };
 type Action = (p: PharmacyFormState, f: FormData) => Promise<PharmacyFormState>;
 // Without `said` the action's own words are read out: what left the shelf and from which batch (N08).
-const useSaid = (action: Action, said?: string) => {
+// `next`: where the person goes on with this very row.
+const useSaid = (action: Action, said?: string, next?: { href: string; label: string }) => {
   const announce = useAnnounce();
   return useActionState<PharmacyFormState, FormData>(async (p, f) => {
     const r = await action(p, f);
-    if (r.ok) announce(said ?? r.ok);
+    if (r.ok) announce(said ?? r.ok, next);
     return r;
   }, {});
 };
@@ -130,7 +131,7 @@ export function PrepareMaterialsForm({ ctx, item, name, depots }: { ctx: Rendere
 // Penyerahan while the item waits. Without it the form is the end of a row of Siapkan: the place in words. `short`: the place has too little, so the
 // button comes only once another place is chosen.
 export function PrepareForm({ ctx, dispensing, name, depots, depot, main, short }: { ctx: RenderedContext; dispensing: string; name: string; depots: Depot[]; depot: string | null; main?: string; short?: boolean }) {
-  const [s, act] = useSaid(prepareAction);
+  const [s, act] = useSaid(prepareAction, undefined, main ? undefined : { href: `/apotek/serahkan/${dispensing}`, label: `Serahkan ${name}` });
   const [from, setFrom] = useState<string>();
   const [open, setOpen] = useState(false);
   const id = useId();

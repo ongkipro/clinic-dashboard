@@ -47,7 +47,7 @@ export function TabsLine({ tabs }: { tabs?: OwnTabs }) {
  *  one above the other (ADAPTIVE.md 13, rule 5). A track of the title that is folded to a button itself (tab-row.tsx) does not count. */
 export function SecondTrack({ label, items, short = label, end = false }: { label: string; items: readonly LinkTabItem[]; /** before the chosen one on the button */ short?: string; /** at the right end of the toolbar on a wide screen (never a box of your own around it: its width would no longer count) */ end?: boolean }) {
   return items.length === 0 ? null : (
-    <div data-slot="second-track" className={cn("flex min-w-0 min-[700px]:max-w-max min-[700px]:flex-[1_1_10rem]", end && "min-[1180px]:ml-auto")}>
+    <div data-slot="second-track" className={cn("flex min-w-0 min-[700px]:max-w-max min-[700px]:flex-[1_1_10rem]", end && "min-[1180px]:ml-auto", "beside:flex-none")}>
       <span className={cn("grid min-w-0", UNDER_TABS.track)}><LinkTabs as="div" label={label} items={items} ariaCurrent="true" /></span>
       <span className={cn("hidden min-w-0", UNDER_TABS.menu)}><TabMenu label={short} items={items} named /></span>
     </div>

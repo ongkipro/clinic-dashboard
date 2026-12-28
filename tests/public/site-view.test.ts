@@ -34,6 +34,11 @@ describe("published policy page", () => {
     expect(html).toContain('href="tel:+6281234567890"');
     expect(html).toContain("+62 812-3456-7890</a> paling lambat sehari sebelumnya.");
   });
+  it("a number the text calls WhatsApp opens the chat, not the dialler", () => {
+    const html = policy("Hubungi kami lewat WhatsApp +6281234567890 secepatnya.");
+    expect(html).toContain('href="https://wa.me/6281234567890"');
+    expect(html).not.toContain("tel:");
+  });
   it("keeps every other first line, and a longer digit run is no phone number", () => {
     const own = "Kebijakan Pembatalan ini berlaku untuk Klinik Senja\n\nIsi.";
     expect(policy(own)).toContain(own);

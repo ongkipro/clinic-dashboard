@@ -73,7 +73,7 @@ const GET_FORMS: Record<string, string[]> = {
   "src/app/(app)/audit/internal/aktivitas/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang jenis tampil"],
   "src/app/(app)/audit/internal/view.tsx": ["<FilterFields> <FormDateRangePicker> cabang"],
   "src/app/(app)/audit/page.tsx": ["<FilterFields> <FormDateRangePicker> aksi id objek sebagai sesi staf"], // row ids; sesi is a vendor support session's id
-  "src/app/(app)/jadwal/terdampak/page.tsx": ["<Button> <Search> cabang dari sampai sebab"], // sebab is a staff, room or device row id
+  "src/app/(app)/jadwal/terdampak/page.tsx": ["<Button> <FormDateRangePicker> <Search> cabang sebab"], // sebab is a staff, room or device row id
   "src/app/(app)/kasir/product-search.tsx": ["<Button> <Search> cabang cari permintaan"], // a product's name or code; the id of the request whose sale is open
   "src/app/(app)/kasir/rekap/page.tsx": ["<Button> cabang hari"], // a branch and a day
   "src/app/(app)/kasir/tutup/page.tsx": ["<FilterFields> cabang kasir status tanggal"], // a branch, a cashier's row id, a state and a day
@@ -110,7 +110,7 @@ const GET_FORMS: Record<string, string[]> = {
   ],
   "src/app/vendor/pemulihan/ajukan/page.tsx": ["klinik"],
   "src/app/vendor/tenant/tenant-list.tsx": ["<Search> cari status"], // the vendor's list of clinics: a clinic's name or code, and a state code; no patient
-  "src/app/vendor/audit/page.tsx": ["<Link> dari hasil lihat orang peran sampai tenant"],
+  "src/app/vendor/audit/page.tsx": ["<FormDateRangePicker> <Link> hasil lihat orang peran tenant"],
   "src/components/templates/templates.tsx": ["{k} {p.search.name}"], // ListPage's search
 };
 

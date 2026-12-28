@@ -98,7 +98,7 @@ export function ReleaseForm({ ctx, session, label }: { ctx: RenderedContext; ses
     <form action={act} key={`x${s.n ?? 0}`} aria-label="Batal pesan sesi" className="grid min-w-0 content-start gap-1">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="session" value={session} />
       <FormNotice answer={s} />
-      <Button type="submit" variant="ghost" size="sm" aria-disabled={pending} aria-label={`Batal Pesan ${label}`}>Batal Pesan</Button>
+      <Button type="submit" variant="outline" size="sm" aria-disabled={pending} aria-label={`Batal Pesan ${label}`}>Batal Pesan</Button>
     </form>
   );
 }
@@ -108,7 +108,7 @@ export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContex
   const kept = useKept(s);
   const { open, toggle, form, button } = useOpener();
   const id = useId();
-  if (!open && !s.error && !pending) return <Button ref={button} type="button" variant="ghost" className="ml-auto text-destructive" onClick={() => toggle(true)}>Batalkan Paket</Button>;
+  if (!open && !s.error && !pending) return <Button ref={button} type="button" variant="outline" className="ml-auto text-destructive" onClick={() => toggle(true)}>Batalkan Paket</Button>;
   return (
     <form ref={form} action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 basis-full gap-3 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
@@ -274,7 +274,7 @@ export function RemoveBeneficiaryForm({ ctx, beneficiary, name }: { ctx: Rendere
   const kept = useKept(s);
   const { open, toggle, form, button } = useOpener();
   const id = useId();
-  if (!open && !s.error && !pending) return <Button ref={button} type="button" variant="ghost" size="sm" className="text-destructive" aria-label={`Hapus penerima ${name}`} onClick={() => toggle(true)}>Hapus</Button>;
+  if (!open && !s.error && !pending) return <Button ref={button} type="button" variant="outline" size="sm" className="text-destructive" aria-label={`Hapus penerima ${name}`} onClick={() => toggle(true)}>Hapus</Button>;
   return (
     <form ref={form} action={act} key={`x${s.n ?? 0}`} aria-label={`Hapus penerima ${name}`} className="grid w-full min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="beneficiary" value={beneficiary} />
@@ -364,7 +364,7 @@ export function SubstitutionForm({ ctx, session, label, value, current, services
   const [pick, setPick] = useState(options[0]?.id ?? "");
   const id = useId();
   if (options.length === 0) return null;
-  if (!open && !s.error && !s.ok && !pending) return <Button ref={button} type="button" variant="ghost" size="sm" aria-label={`Tukar sesi ${label}`} onClick={() => toggle(true)}>Tukar Sesi</Button>;
+  if (!open && !s.error && !s.ok && !pending) return <Button ref={button} type="button" variant="outline" size="sm" aria-label={`Tukar sesi ${label}`} onClick={() => toggle(true)}>Tukar Sesi</Button>;
   if (s.ok) return <FormNotice answer={s} />;
   const price = options.find((x) => x.id === pick)?.price ?? 0;
   const diff = price - value;
@@ -420,7 +420,7 @@ function CancelScheduleForm({ ctx, schedule }: { ctx: RenderedContext; schedule:
     <form action={act} key={`j${s.n ?? 0}`} aria-label="Batalkan jadwal pengingat" className="grid min-w-0 gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="schedule" value={schedule} />
       <FormNotice answer={s} />
-      <ConfirmSubmit label="Batalkan Jadwal" variant="ghost" pending={pending}
+      <ConfirmSubmit label="Batalkan Jadwal" variant="outline" pending={pending}
         ask="Batalkan jadwal pengingat ini? Pengingat berhenti. Pembayaran dan sisa tagihan tidak berubah." />
     </form>
   );

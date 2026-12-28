@@ -18,6 +18,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { whatsappSending } from "../../../../lib/sending";
 import { CONTROL_ROLES } from "../../jadwal/kontrol/labels";
 import { PROFILE_READERS } from "../../../../modules/patients/profile";
+import { AskedBill } from "../../jadwal/permintaan-pasien/asked";
 import { loadInvoice } from "../data";
 import { AttributionForm, BillForm, PortPanel, TakeOffPromoForm, TenderSheet, VoidForm } from "../forms";
 import { BranchFirst, Main, muted, NotOkState, PackageLine, pair, PatientCell } from "../frame";
@@ -160,7 +161,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               : i.void?.state === "pending" ? <BlockedState reason="Pembatalan tagihan sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau Owner memutuskan di Persetujuan"} />
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).
               : i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending")
-                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} />
+                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} anonymous={!i.patient} />
               : null}
             {coded.length > 0 && (
               <FormSection title="Kode promo" description="Pasien tidak jadi memakai promo? Lepas kodenya sebelum menerima pembayaran." stacked>
@@ -185,6 +186,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
             {i.charges.filter((c) => c.review_flag).map((c) => (
               <p key={c.id} className={`${muted} tabular-nums`}>{`${c.channel.toUpperCase()} ${rp(c.amount)}: perlu ditinjau (${FLAG[c.review_flag!] ?? c.review_flag})${c.balance_pending ? ` · ${rp(c.balance_pending)} menunggu saldo pasien` : ""}.`}</p>
             ))}
+            {i.counter && i.patient && i.state === "issued" && <Suspense fallback={null}><AskedBill ctx={d.ctx} invoice={i.id} /></Suspense>}
             <FormSection title="Pasien" stacked>
               <PatientCell p={i.patient} href={i.patient && opensProfile ? `/pasien/${i.patient.id}` : undefined} />
               {owed && i.patient && i.number && PAYERS.has(d.role) && <Suspense fallback={null}><MoneyText invoice={i.id} bill={{ number: i.number, owed: i.outstanding }} /></Suspense>}

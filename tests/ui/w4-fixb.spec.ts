@@ -240,6 +240,8 @@ async function run() {
       await p.goto(`${BASE}/pasien/baru`, { waitUntil: "networkidle" }); // hydrated: the step button works
       await p.getByRole("button", { name: "Isi Data Pasien Baru" }).click();
       await p.getByRole("button", { name: "Buka kalender" }).first().click();
+      await p.locator('[data-year="1990"]').click(); // a date of birth starts with the year
+      await p.getByRole("button", { name: "Agustus", exact: true }).click();
       await p.locator("[data-date]").first().waitFor();
       // the calendar grows while it opens: measure when that is over
       await p.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target?.querySelector("[data-date]")).map((a) => a.finished)));

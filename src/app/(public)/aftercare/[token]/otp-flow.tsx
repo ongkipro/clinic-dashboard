@@ -21,9 +21,9 @@ async function postCode(payload: { action: "send" | "verify"; token: string; cod
 }
 
 const field = "min-h-[var(--target)] w-full rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1.25rem] tracking-[0.3em] tabular-nums";
-export const button = "min-h-[max(var(--button-primary),var(--target))] w-full text-[1rem] font-semibold";
+export const button = "min-h-[max(var(--button-primary),var(--target))] w-full px-[min(1rem,3vw)] text-[1rem] font-semibold";
 export const label = "text-[0.94rem] font-semibold";
-const press = `${button} inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-field)] px-4 transition-colors aria-disabled:cursor-default`;
+const press = `${button} inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-field)] transition-colors aria-disabled:cursor-default`;
 const solid = `${press} bg-[var(--tint)] text-[var(--on-tint)] shadow-[var(--e-accent)] hover:bg-[var(--tint-pressed)] active:bg-[var(--tint-active)]`;
 const soft = `${press} bg-[var(--support-fill)] text-tint-ink hover:bg-[var(--support-hover)] active:bg-[var(--support-active)]`;
 

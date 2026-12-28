@@ -10,7 +10,7 @@ function renderCards(items: TreatmentView[], hidePrice: boolean, top: boolean) {
   }
 
   const gridClass =
-    items.length === 2
+    items.length === 2 || items.length === 4
       ? "grid gap-6 min-[700px]:grid-cols-2"
       : "grid gap-6 min-[700px]:grid-cols-2 min-[1024px]:grid-cols-3";
 

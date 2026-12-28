@@ -59,7 +59,7 @@ export default async function GangguanPage({ searchParams }: { searchParams: Pro
           const left = timeLeft(deadline(n.known_at!, TELL_CLINIC_HOURS), now);
           return { href: `${HREF}/${n.id}#data-pribadi`, goes: "Buka catatan data pribadi", text: `Klinik belum dikabari soal data pribadi: ${n.title} (${left.text} dari ${TELL_CLINIC_HOURS} jam, batas klinik ${CLINIC_LIMIT_HOURS} jam).` };
         }),
-        stale.length > 0 && { href: stale.length === 1 ? `${HREF}/${stale[0].id}` : HREF, goes: "Buka", text: stale.length === 1 ? `Waktu selesainya sudah lewat: ${stale[0].title}.` : `${stale.length} kabar sudah lewat waktu selesainya dan belum ditutup.` },
+        stale.length > 0 && { href: stale.length === 1 ? `${HREF}/${stale[0].id}` : tab.key === "berlangsung" ? undefined : HREF, goes: "Buka", text: stale.length === 1 ? `Waktu selesainya sudah lewat: ${stale[0].title}.` : `${stale.length} kabar sudah lewat waktu selesainya dan belum ditutup.` },
         forOwner.length > 0 && tab.key !== "draf" && { href: `${HREF}?bagian=draf`, goes: "Buka draf", text: `${forOwner.length} draf untuk semua klinik menunggu Pemilik Platform.` },
       ]} />
       <section className={s.section} aria-label={tab.label}>

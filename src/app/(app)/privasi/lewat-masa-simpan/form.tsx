@@ -8,6 +8,7 @@ import { FormFoot, FormSection } from "../../../../components/templates/form-pag
 import { Button } from "../../../../components/ui/button";
 import { Field } from "../../../../components/ui/field";
 import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormTimePicker } from "../../../../components/ui/form-time";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
@@ -117,7 +118,7 @@ function NoticeForm({ ctx, subject, about, kept, facts, months, phone, now, only
           </FormSelect>
         )}</Field>
         <Field label="Tanggal">{(c) => <FormDatePicker {...c} name="told_on" required max={wib(now).slice(0, 10)} defaultValue={v.told_on || wib(now).slice(0, 10)} />}</Field>
-        <Field label="Jam (WIB)">{(c) => <input {...c} type="time" name="told_time" required defaultValue={v.told_time || wib(now).slice(11, 16)} className={FIELD_INPUT} />}</Field>
+        <Field label="Jam (WIB)">{(c) => <FormTimePicker {...c} name="told_time" required defaultValue={v.told_time || wib(now).slice(11, 16)} />}</Field>
       </div>
       <FormNotice answer={s} />
     </>

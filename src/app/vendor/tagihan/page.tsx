@@ -2,7 +2,7 @@
 // The page rule is the menu rule (19 §3): vendor finance, platform owner and vendor auditor. Another vendor role gets the permission
 // state inside the console, before the reader runs; RefusedScreen stays for gate-level refusals (network, inactive, 2FA).
 import type { Metadata } from "next";
-import { Building2, CalendarClock, ClipboardList, Receipt, Wallet } from "lucide-react";
+import { Building2, CalendarClock, Receipt, Wallet } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CopyText } from "../../../components/ui/copy-text";
@@ -66,6 +66,8 @@ export default async function TagihanPage() {
   const totalOpen = tenants.reduce((acc, t) => acc + t.issued, 0);
   const totalOutstanding = tenants.reduce((acc, t) => acc + t.outstanding, 0);
   const totalReviews = tenants.reduce((acc, t) => acc + t.reviews, 0);
+  const reviewing = tenants.filter((t) => t.reviews > 0);
+  const asking = tenants.filter((t) => t.pending_requests > 0);
   const totalRequests = tenants.reduce((acc, t) => acc + t.pending_requests, 0);
   const late = tenants.reduce((acc, t) => acc + t.late_bills, 0);
   const lateClinics = tenants.filter((t) => t.late_bills > 0).length;
@@ -84,17 +86,15 @@ export default async function TagihanPage() {
       <Attentions items={[
         waiting > 0 && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `${waiting} nilai penagihan belum lengkap.` },
         gates.pending_decisions > 0 && { href: `${SETTINGS_HREF}#menunggu`, goes: "Lihat pengajuan", text: `${gates.pending_decisions} pengajuan nilai penagihan menunggu persetujuan.` },
+        totalRequests > 0 && { href: asking.length === 1 ? `/vendor/tagihan/${asking[0].id}#pengajuan` : "#klinik", goes: "Lihat pengajuan", text: `${totalRequests} pengajuan perubahan biaya atau pembebasan menunggu persetujuan.` },
         nearPkpLimit(r.data.billed_this_year, r.data.is_pkp) && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `Tagihan tahun ini ${rupiah(r.data.billed_this_year)}, mendekati batas wajib PKP Rp4,8 miliar.` },
       ]} />
       {tenants.length > 0 && (
-        <KpiGrid label="Ringkasan tagihan server" cols={totalReviews + totalRequests > 0 ? 5 : 4}>
+        <KpiGrid label="Ringkasan tagihan server" cols={4}>
           <KpiCard id="klinik-ditagih" icon={Building2} subject="main" label="Klinik ditagih" value={count.format(tenants.length)} note="Kena biaya bulanan" />
           <KpiCard id="tagihan-terbuka" icon={Receipt} subject="goods" label="Tagihan terbuka" value={count.format(totalOpen)} note="Belum lunas" />
           <KpiCard id="sisa-tagihan" icon={Wallet} subject="goods" label="Total sisa tagihan" value={rupiah(totalOutstanding)} note={`Dari ${count.format(totalOpen)} tagihan terbuka`} />
           <KpiCard id="lewat-tempo" icon={CalendarClock} subject="office" label="Lewat jatuh tempo" value={count.format(late)} note={lateClinics === 0 ? "Tidak ada yang terlambat" : `Dari ${count.format(lateClinics)} klinik`} />
-          {totalReviews + totalRequests > 0 && (
-            <div className="@min-[20em]:@max-[40em]:col-span-full"><KpiCard id="perlu-tinjauan" icon={ClipboardList} subject="care" label="Perlu tinjauan" value={count.format(totalReviews)} note={`${count.format(totalRequests)} pengajuan menunggu`} /></div>
-          )}
         </KpiGrid>
       )}
       {first.length > 0 && (
@@ -130,7 +130,13 @@ export default async function TagihanPage() {
         <ListEmpty title="Belum ada klinik yang ditagih.">Klinik muncul di sini setelah statusnya Aktif.</ListEmpty>
       ) : (
         <section className={s.section} aria-labelledby="klinik">
-          <h2 id="klinik" className={s.sectionTitle}>Klinik</h2>
+          <h2 id="klinik" className={`${s.sectionTitle} scroll-mt-20`}>Klinik</h2>
+          {/* A review is a record that never closes (vendor_billing_reviews), so it is a line here and not a matter that waits. */}
+          {totalReviews > 0 && (
+            <p className={s.boxMuted}>{`${count.format(totalReviews)} hal perlu ditinjau di `}{reviewing.length === 1
+              ? <Link prefetch={false} className={s.inlineLink} href={`/vendor/tagihan/${reviewing[0].id}`}>{reviewing[0].name ?? "klinik tanpa nama"}</Link>
+              : `${count.format(reviewing.length)} klinik, lihat Tinjauan di daftar ini`}.</p>
+          )}
           <div className={s.tableWrap} role="region" aria-label="Tagihan per klinik" tabIndex={0}>
             <table className={s.table}>
               <caption className="sr-only">Tagihan per klinik</caption>

@@ -32,7 +32,7 @@ async function Screen({ params }: { params: Promise<{ token: string }> }) {
     return (
       <main className={`grid min-h-dvh place-content-center gap-3 bg-[var(--bg-grouped)] p-8 text-center ${WAIT}`}>
         <TvMinimal aria-hidden="true" strokeWidth={1.25} className="mx-auto size-[4em] text-[var(--tint)]" />
-        <p className="m-0 font-semibold">Layar ini belum dipasangkan atau sudah dicabut.</p>
+        <h1 className="m-0 text-[1em] font-semibold">Layar ini belum dipasangkan atau sudah dicabut.</h1>
         <p className="m-0 text-[var(--label-2)]">Buka Antrean › Layar TV di komputer staf, lalu pasangkan layar ini lagi.</p>
       </main>
     );

@@ -12,11 +12,11 @@ export type Seg = "pemasok" | "po" | "penerimaan" | "retur" | "transfer" | "utan
 // Segment visibility per role (UX-52; r1 decision 9): finance sees Utang only; the pharmacist PO, Penerimaan, Retur,
 // Transfer (no money); manager and auditor everything they may read.
 const SEGS: Record<Seg, { label: string; roles: string[] }> = {
-  pemasok: { label: "Pemasok", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
   po: { label: "PO", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
   penerimaan: { label: "Penerimaan", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
-  retur: { label: "Retur", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
   transfer: { label: "Transfer", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
+  retur: { label: "Retur", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
+  pemasok: { label: "Pemasok", roles: ["owner", "admin_pusat", "purchasing", "auditor", "manager", "pharmacist"] },
   utang: { label: "Utang", roles: ["owner", "admin_pusat", "finance", "purchasing", "auditor", "manager"] },
 };
 export const canSee = (role: string, s: Seg) => SEGS[s].roles.includes(role);

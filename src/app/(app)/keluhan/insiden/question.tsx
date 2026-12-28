@@ -25,7 +25,7 @@ export async function IncidentQuestion({ task }: { task: string }) {
         <>
           <p className="m-0 text-muted-foreground">Keluhan merah bisa berarti kejadian yang membahayakan pasien. Data keluhan ini langsung terisi di laporan insiden.</p>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <Button asChild variant="outline"><Link href={`/keluhan/insiden/baru?keluhan=${task}`} className="no-underline"><ShieldAlert aria-hidden="true" />Ya, Catat Insiden</Link></Button>
+            <Button asChild variant="outline"><Link href={`/keluhan/insiden/baru?keluhan=${task}`} className="no-underline"><ShieldAlert aria-hidden="true" />Catat Insiden</Link></Button>
             <DeclineForm ctx={d.ctx} task={task} />
           </div>
         </>

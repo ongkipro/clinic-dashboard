@@ -6,7 +6,6 @@ import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { FormInput } from "../../../components/ui/form-input";
-import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { placeName } from "../../../modules/treatment/place-name";
@@ -68,7 +67,8 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
       <input type="hidden" name="points" value={JSON.stringify(rows.map((r) => ({ ...r, id: undefined })))} />
       <div className="grid min-w-0 items-start gap-4 @min-[40rem]:grid-cols-[minmax(15rem,2fr)_minmax(0,3fr)]">
         <div className="grid min-w-0 gap-2">
-          <FormSegmented value={template} onValueChange={setTemplate} aria-label="Gambar" className="grid grid-cols-2" options={Object.entries(MAP_LABEL).map(([value, label]) => ({ value, label }))} />
+          <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-map`} className={FIELD_LABEL}>Gambar</label>
+            <FormSelect id={`${id}-map`} value={template} onValueChange={setTemplate}>{Object.entries(MAP_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</FormSelect></div>
           <svg viewBox="0 0 1000 1000" role="img" aria-label={`${MAP_LABEL[template]}: ${rows.filter((r) => r.template === template).length} titik`} onClick={tap} className={`${DRAWING} max-w-[22rem] cursor-crosshair`}>
             <Outline template={template} />
             {rows.map((r, i) => r.template === template && <Dot key={r.id} x={r.x} y={r.y} n={i + 1} picked={r.id === picked || chosen.includes(r.id)} />)}

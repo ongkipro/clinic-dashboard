@@ -207,7 +207,7 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state,
             {/* one width for Panggil, its result and Panggil Ulang, so nothing beside it moves */}
             <WorkedStep><Button type="submit" variant="outline" className="min-w-[8.5rem]" aria-disabled={pc}>{pc ? "Memanggil…" : again ? "Panggil Ulang" : "Panggil"}</Button></WorkedStep>
           </form>
-        ) : <p className={hintCls}>Tambahkan ruang di Pengaturan › Cabang untuk memanggil.</p>}
+        ) : <p className={hintCls}>Belum ada ruang untuk memanggil. Minta Owner atau Admin Pusat menambahkannya di Pengaturan › Data Cabang.</p>}
         <RowMenu label={`Aksi lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }, ...links]}>
           {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
           {!step && rooms.length > 0 && <DropdownMenuItem onSelect={() => setMoving(true)}><DoorOpen aria-hidden="true" />Panggil ke Ruang Lain</DropdownMenuItem>}

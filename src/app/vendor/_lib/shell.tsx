@@ -125,7 +125,7 @@ function BellMenu({ user }: { user: ConsoleUser }) {
   const unread = !user.around; // the read failed: said on the closed bell too, or it would look like nothing waits
   return (
     <DetailsMenu className={s.barMenu}>
-      <summary className={`${s.iconBtn} ${s.bellBtn}`} aria-label={unread ? "Perlu ditangani, belum dapat dimuat" : n > 0 ? `Perlu ditangani, ${n}` : "Perlu ditangani"} title="Perlu ditangani">
+      <summary className={`${s.iconBtn} ${s.bellBtn}`} aria-label={unread ? "Perlu ditangani, belum bisa dimuat" : n > 0 ? `Perlu ditangani, ${n}` : "Perlu ditangani"} title="Perlu ditangani">
         <Bell aria-hidden="true" />
         {(unread || n > 0) && <span aria-hidden="true" className={s.bellCount}>{unread ? "!" : n > 99 ? "99+" : n}</span>}
       </summary>
@@ -144,7 +144,7 @@ function BellMenu({ user }: { user: ConsoleUser }) {
             ))}
           </ul>
         ) : (
-          <p className={s.bellNone}>{user.around ? "Tidak ada yang menunggu Anda." : "Daftar ini belum dapat dimuat. Muat ulang halaman."}</p>
+          <p className={s.bellNone}>{user.around ? "Tidak ada yang menunggu Anda." : "Daftar ini belum bisa dimuat. Muat ulang halaman."}</p>
         )}
         <div className={s.popupGroup}>
           <Link prefetch={false} className={s.popupRow} href="/vendor">

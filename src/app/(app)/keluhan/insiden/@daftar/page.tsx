@@ -60,7 +60,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       primaryAction={l.can_report ? { label: "Catat Insiden", href: d.wide ? `/keluhan/insiden/baru?cabang=${d.branch.id}` : "/keluhan/insiden/baru", icon: <Plus /> } : undefined}
       branch={<BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch.id} path="/keluhan/insiden" />}
       state={l.incidents.length === 0 ? { kind: "empty", message: l.register ? "Belum ada insiden di cabang ini." : "Anda belum melaporkan insiden." } : { kind: "rows" }}>
-      <TableOrRows label={l.register ? "Register insiden" : "Laporan saya"} columns={columns(l.register, d.tz)} rows={l.incidents} rowKey={(i) => i.id} row={(i) => (
+      <TableOrRows label={l.register ? "Daftar insiden" : "Laporan saya"} columns={columns(l.register, d.tz)} rows={l.incidents} rowKey={(i) => i.id} row={(i) => (
         <Row key={i.id} href={`/keluhan/insiden/${i.id}`} title={nameOf(i)} badge={<Status i={i} register={l.register} />}
           subtitle={<>{[when(i.occurred_at, d.tz), i.patient_name].filter(Boolean).join(" · ")}<span className="beside:hidden">{[i.patient_name && ` · ${i.patient_mrn}`, l.register && ` · dilaporkan ${splitName(i.reported_name, roleLabel(i.reported_as))[0]}`].filter(Boolean).join("")}</span></>}>
           <p className="m-0 line-clamp-2 text-sm [overflow-wrap:anywhere]">{i.summary}</p>

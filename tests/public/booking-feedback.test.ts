@@ -4,6 +4,7 @@
 // - "Konfirmasi Jadwal" on a slot taken in the meantime returns to step 2 with the treatment, branch, doctor and date.
 // - bookingChoices keeps only opaque slugs, the date and the slot, and normalises the source.
 import { NextRequest } from "next/server";
+import { notFoundBody } from "../../src/lib/not-found-page";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,7 +42,7 @@ const { POST: OTP } = await import("../../src/app/api/v1/public/booking/otp/rout
 const { POST: VERIFY } = await import("../../src/app/api/v1/public/booking/verify/route");
 const { default: Page } = await import("../../src/app/(public)/[slug]/booking/page");
 const { maskBookingPhone, publicBookingIntentRef, sha256Hex, signBookingCookiePayload, verifyBookingCookiePayload } = await import("../../src/modules/public-site/booking/db");
-const { addDays, bookingChoices, dayLabel, todayJakarta } = await import("../../src/modules/public-site/booking/model");
+const { addDays, bookingChoices, dayLabel, NEUTRAL, todayJakarta } = await import("../../src/modules/public-site/booking/model");
 
 beforeEach(() => {
   resend.mockReset();
@@ -490,5 +491,22 @@ describe("VW-10: the price and the doctor on the booking page", () => {
     expect(prefill({ layanan: "facial-oksigen", cabang: "kemang", dokter: "dr-sari" }, c)).toMatchObject({ branchSlug: "kemang", doctorSlug: null });
     expect(prefill({ layanan: "facial-oksigen", dokter: "dr-tono" }, c).doctorSlug).toBeNull();
     expect(await show(2, { doctors: [] }, { cabang: "kemang", doctorGone: "dr. Sari" })).toContain("dr. Sari tidak menerima layanan ini di Kemang.");
+  });
+});
+
+describe("what the steps say before anything goes wrong (A8)", () => {
+  const show = async (query: Record<string, string>) =>
+    renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(query) }));
+  it("step 2 offers no date past the widest window", async () => {
+    const html = await show({ langkah: "2", layanan: "facial-oksigen", cabang: "dago" });
+    expect(html.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain(`max="${addDays(todayJakarta(), 90)}"`);
+  });
+  it("step 4 says how long to wait beside Kirim Ulang Kode", async () => {
+    cookieJar.set("__Host-cd_pub_booking_intent", "synthetic-intent-token");
+    expect(await show({ langkah: "4", ...mine })).toContain("Kode belum masuk? Tunggu 1 menit");
+  });
+  it("a closed clinic reads like an address that does not exist", () => {
+    expect(notFoundBody("booking")).toContain(NEUTRAL.title);
+    expect(notFoundBody("booking")).toContain(NEUTRAL.body);
   });
 });

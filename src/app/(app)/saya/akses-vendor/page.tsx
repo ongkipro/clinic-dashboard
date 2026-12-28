@@ -79,7 +79,7 @@ function SessionLogView({ log, sessionId }: { log: NonNullable<Extract<AksesVend
             <li key={`${log.offset + i}`} className="grid gap-0.5 border-b border-border py-2 last:border-b-0">
               {e.kind === "read" ? (
                 <span className="[overflow-wrap:anywhere]">
-                  Membaca <strong>{supportKindLabel(e.object_kind)}</strong>{e.id && <> <code className="text-xs">{e.id}</code></>}
+                  Membaca <strong>{supportKindLabel(e.object_kind)}</strong>{e.name && ` · ${e.name}`}
                   {e.row_found === false && <span className="text-warning"> · data tidak ada lagi di klinik ini</span>}
                 </span>
               ) : e.kind === "window" ? (

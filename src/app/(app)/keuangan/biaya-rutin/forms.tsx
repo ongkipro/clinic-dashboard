@@ -7,6 +7,7 @@ import { Field } from "../../../../components/ui/field";
 import { FileInput } from "../../../../components/ui/file-input";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
+import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormCombobox, FormSelect } from "../../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
@@ -16,7 +17,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { useSaid, useTyped } from "../../keluhan/typed";
 import { FUNDING } from "../biaya/labels";
 import { confirmAction, type RoutineState, saveAction, skipAction } from "./actions";
-import { monthName, monthsFrom, shift } from "./labels";
+import { MONTH_DAYS, monthName, shift } from "./labels";
 
 type Opt = { id: string; name: string };
 const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
@@ -28,8 +29,7 @@ export function CostSheet({ ctx, cost, branches, branch, fixed, categories, toda
   const { s, act, typed } = useTyped<RoutineState>(saveAction);
   const now = today.slice(0, 7);
   const cats = cost && !categories.some((c) => c.id === cost.category.id) ? [cost.category, ...categories] : categories;
-  const ends = monthsFrom(cost ? shift(cost.first_month < now ? now : cost.first_month, -1) : now, 36);
-  if (cost?.last_month && !ends.includes(cost.last_month)) ends.unshift(cost.last_month);
+  const soonest = cost ? shift(cost.first_month < now ? now : cost.first_month, -1) : now; // the first month a cost can end in
   return (
     <FormSheet label={cost ? "Ubah Biaya Rutin" : "Tambah Biaya Rutin"} buttonLabel={cost ? `Ubah ${cost.name}` : undefined} button={cost ? "Ubah" : undefined} prominent={!cost} answer={s}
       icon={cost ? <PencilLine aria-hidden="true" /> : <Plus aria-hidden="true" />} note={cost ? `${cost.name} · ${cost.branch.name}` : "Biaya yang datang setiap bulan. Biaya baru tercatat setelah Anda mencatatnya."}>{(key, fresh) => (
@@ -53,17 +53,14 @@ export function CostSheet({ ctx, cost, branches, branch, fixed, categories, toda
             </FormCombobox>
           )}</Field>
           <Field label="Jumlah biasanya (Rp)" error={s.fields?.amount}>{(c) => <FormInput {...c} lock="digits" preview="rupiah" name="amount" required defaultValue={typed("amount", cost ? String(cost.amount) : "")} placeholder="Contoh: 15.000.000" />}</Field>
-          <Field label="Jatuh tempo tanggal" help="Tanggal 31 menjadi hari terakhir di bulan yang lebih pendek." error={s.fields?.day}>{(c) => <FormInput {...c} lock="digits" name="day" required defaultValue={typed("day", cost ? String(cost.day) : "")} placeholder="Contoh: 5" />}</Field>
+          <Field label="Jatuh tempo tanggal" help="Tanggal 31 menjadi hari terakhir di bulan yang lebih pendek." error={s.fields?.day}>{(c) => <FormSelect {...c} name="day" required placeholder="Pilih tanggal" defaultValue={typed("day", cost ? String(cost.day) : "")} options={MONTH_DAYS} />}</Field>
           {!cost && (
             <Field label="Mulai bulan" error={s.fields?.first_month}>{(c) => (
-              <FormSelect {...c} name="first_month" required defaultValue={typed("first_month", now)}>{monthsFrom(shift(now, -1), 14).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</FormSelect>
+              <FormMonthPicker {...c} name="first_month" required min={shift(now, -1)} max={shift(now, 12)} defaultValue={typed("first_month", now)} />
             )}</Field>
           )}
           <Field label="Bulan terakhir" optional help={cost ? "Pilih bulan terakhir untuk menghentikan biaya ini." : undefined} error={s.fields?.last_month}>{(c) => (
-            <FormSelect {...c} name="last_month" defaultValue={typed("last_month", cost?.last_month ?? "")}>
-              <option value="">Terus berjalan</option>
-              {ends.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
-            </FormSelect>
+            <FormMonthPicker {...c} name="last_month" min={soonest} max={shift(soonest, 35)} placeholder="Terus berjalan" clearLabel="Terus berjalan" defaultValue={typed("last_month", cost?.last_month ?? "")} />
           )}</Field>
         </div>
         {fresh && <FormNotice answer={s} />}

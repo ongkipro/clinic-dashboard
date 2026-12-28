@@ -123,6 +123,18 @@ describe("the bill of a request", () => {
     await w.as(w.FO, (db) => answerRequest(db, key(), r.id, "Sudah kami siapkan."));
     expect(await bills(r)).toMatchObject([{ id, state: "paid" }]);
   });
+  it("the bill offers the answer while the patient waits, to the desk of its request only, and no longer after it", async () => {
+    const { AskedBill } = await import("../../src/app/(app)/jadwal/permintaan-pasien/asked");
+    const r = await asked(), other = await asked(), id = await bill(r), second = await bill(r, { seen: id }), plain = await bill(other, { request: "" });
+    const at = async (invoice: string, by = w.FO) => {
+      const ctx = await resolveContext(w.app, by.acc, { tenantId: by.tenantId, actingRole: by.role, activeBranchId: by.branch });
+      const out = await io.ctx.run(ctx, () => AskedBill({ ctx: { r: by.role } as never, invoice }));
+      return ((out ?? []) as { key: string | null }[]).map((x) => x.key);
+    };
+    expect([await at(id), await at(second), await at(plain), await at(id, w.FIN)]).toEqual([[r.id], [r.id], [], []]);
+    await w.as(w.FO, (db) => answerRequest(db, key(), r.id, "Sudah kami siapkan."));
+    expect(await at(id)).toEqual([]);
+  });
   it("a sale without a request leaves no row; a request already answered can still be billed", async () => {
     const r = await asked(), before = await counts();
     await bill(r, { request: "" });

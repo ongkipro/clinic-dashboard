@@ -43,7 +43,7 @@ export function LeadBookForm(p: Props) {
   // Sent from onSubmit, so React does not reset the form: a refusal leaves what was filled in place.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (pending) return;
+    if (pending || !start) return;
     const f = new FormData(e.currentTarget);
     startTransition(() => act(f));
   };
@@ -85,8 +85,8 @@ export function LeadBookForm(p: Props) {
           </div>
         </div>
         <RefusalAlert state={s} />
-        <FormFoot note={start ? "Lead otomatis ditandai Booking." : "Pilih layanan dan jam lebih dulu."}>
-          <SubmitButton aria-disabled={pending}>Simpan Janji</SubmitButton>
+        <FormFoot noteId={`${form}-note`} note={start ? "Lead otomatis ditandai Booking." : version ? "Pilih jam lebih dulu." : "Pilih layanan dan jam lebih dulu."}>
+          <SubmitButton aria-disabled={pending || !start} aria-describedby={start ? undefined : `${form}-note`}>Simpan Janji</SubmitButton>
         </FormFoot>
       </form>
     </div>

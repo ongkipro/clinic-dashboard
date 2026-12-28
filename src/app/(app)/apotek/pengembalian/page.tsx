@@ -24,12 +24,12 @@ async function Body() {
   const { returns, depots } = d.list;
   return (
     <DecideProvider>
-      <ListPage as="section" title={TITLE} subtitle="Sisa bahan dari ruang tindakan: terima ke stok, atau buang." toolbar={<DecideNotice />}
+      <ListPage as="section" title={TITLE} noun="pengembalian" subtitle="Sisa bahan dari ruang tindakan: terima ke stok, atau buang." toolbar={<DecideNotice />}
         state={returns.length === 0 ? emptyShelf("Tidak ada bahan yang menunggu. Sisa bahan dari ruang tindakan muncul di sini.") : { kind: "rows" }}>
         <RowList label={TITLE}>
           {returns.map((r) => {
-            const label = r.lines.map((l) => `${l.name} ${amount(l.quantity, l.unit)}`).join(", ");
-            const named = r.lines.map((l) => `${l.name} ${amount(l.quantity, l.unit)} batch ${l.batch_no}`).join(", "); // two batches of one material are two rows
+            const label = r.lines.map((l) => `${l.name} · ${amount(l.quantity, l.unit)}`).join(", ");
+            const named = r.lines.map((l) => `${l.name} · ${amount(l.quantity, l.unit)} batch ${l.batch_no}`).join(", "); // two batches of one material are two rows
             return (
               <li key={r.id} className="@container min-w-0">
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-x-8 gap-y-3 px-[16px] py-4 @min-[52em]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">

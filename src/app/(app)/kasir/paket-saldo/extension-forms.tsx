@@ -1,10 +1,10 @@
 "use client";
 // The forms of Perpanjang Paket (P18): one cause at a time, and Pulihkan Sesi for a package that already ended.
-import { useActionState, useState } from "react";
+import { type ChangeEvent, useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { FormFoot, FormRow, FormSection } from "../../../../components/templates/form-page";
 import { Field } from "../../../../components/ui/field";
-import { FormDatePicker } from "../../../../components/ui/form-date";
+import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSegmented } from "../../../../components/ui/form-segmented";
@@ -25,12 +25,15 @@ const Reason = ({ kept, placeholder }: { kept: Kept; placeholder: string }) => (
     {(c) => <textarea {...c} name="reason" rows={2} minLength={3} maxLength={500} required {...kept("reason")} placeholder={placeholder} className={`${FIELD_INPUT} py-2`} />}
   </Field>
 );
-const Lost = ({ kept, min, max }: { kept: Kept; min: string; max: string }) => (
-  <>
-    <Field label="Mulai tidak dapat dilayani">{(c) => <FormDatePicker {...c} name="from" {...kept("from")} min={min} max={max} required />}</Field>
-    <Field label="Sampai tanggal" help={`Kedua tanggal ikut dihitung. Paling akhir ${day(max)}.`}>{(c) => <FormDatePicker {...c} name="until" {...kept("until")} min={min} max={max} required />}</Field>
-  </>
-);
+const Lost = ({ kept, min, max }: { kept: Kept; min: string; max: string }) => {
+  const [from, until] = [kept("from"), kept("until")];
+  const typed = (value: string) => ({ target: { value } }) as ChangeEvent<HTMLInputElement>;
+  return (
+    <Field label="Tanggal tidak dapat dilayani" help={`Tanggal awal dan akhir ikut dihitung. Paling akhir ${day(max)}.`}>
+      {(c) => <FormDateRangePicker {...c} typed fromName="from" toName="until" required min={min} max={max} value={{ from: from.value, to: until.value }} onValueChange={(p) => { from.onChange(typed(p.from)); until.onChange(typed(p.to)); }} />}
+    </Field>
+  );
+};
 const KIND = { patient: "Permintaan pasien", clinic: "Klinik tidak dapat melayani", medical: "Alasan dokter" } as const;
 type Kind = keyof typeof KIND;
 

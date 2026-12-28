@@ -55,7 +55,7 @@ export const undoCorrection = (db: pg.ClientBase, key: string, correctionId: str
 export type DeskGroup = "waiting" | "unconfirmed" | "asked" | "balance" | "arrived" | "stuck" | "imported" | "missed"; // missed: she did not come and nobody decided by closing (0277)
 type DeskPatient = { id: string; name: string | null; mrn: string };
 export type DeskDeposit = {
-  id: string; branch_id: string; patient: DeskPatient; amount: number; method: string; service: string | null; starts_at: string | null; appointment_id: string | null; visit_id: string | null;
+  id: string; branch_id: string; patient: DeskPatient; /** null: hidden from front office until the imported DP is attached (rulebook 14) */ amount: number | null; method: string; service: string | null; starts_at: string | null; appointment_id: string | null; visit_id: string | null;
   received_at: string; group: DeskGroup; cause: StopCause | null; since: string; claimable: number | null; refund_id: string | null; refund_state: "requested" | "approved" | null;
   asked_at: string | null; due_at: string | null; refund_amount: number | null; care: boolean | null; forfeits: boolean;
 };
@@ -64,4 +64,8 @@ export type DeskCorrection = { id: string; branch_id: string; patient: DeskPatie
 export type DepositDesk = { role: string; staff_id: string; deposits: DeskDeposit[]; forfeited: DeskForfeit[]; corrections: DeskCorrection[] };
 /** Every DP that needs someone, the forfeits of 12 months and their corrections. Branch roles: their branch; the auditor reads it masked. */
 export const depositDesk = (db: pg.ClientBase, branchId: string | null) =>
-  call(async () => (await db.query(`select deposit_desk($1) as r`, [branchId])).rows[0].r as DepositDesk);
+  call(async () => {
+    const desk = (await db.query(`select deposit_desk($1) as r`, [branchId])).rows[0].r as DepositDesk;
+    if (desk.role !== "fo_cashier") return desk;
+    return { ...desk, deposits: desk.deposits.map((d) => (d.group === "imported" ? { ...d, amount: null, claimable: null } : d)) };
+  });
