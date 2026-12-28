@@ -289,8 +289,8 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
   const DONE = { nothingOpen: true };
   const expire = (p: P, c: { leadId?: string; conversationId?: string }, x: Partial<typeof DONE> = {}, k = key()) => as(p, (db) => clearExpired(db, k, { ...c, ...DONE, ...x }));
   const HOUR = 3_600_000;
-  const tell = (p: P, c: { leadId?: string; conversationId?: string }, x: { outcome?: "told" | "unreachable" | "keep"; channel?: string; hours?: number } = {}, k = key()) =>
-    as(p, (db) => noticeContact(db, k, { ...c, outcome: x.outcome ?? "told", channel: x.channel ?? "phone", toldAt: new Date(Date.now() - (x.hours ?? 73) * HOUR) }));
+  const tell = (p: P, c: { leadId?: string; conversationId?: string }, x: { outcome?: "told" | "unreachable" | "keep"; channel?: string; hours?: number; at?: Date } = {}, k = key()) =>
+    as(p, (db) => noticeContact(db, k, { ...c, outcome: x.outcome ?? "told", channel: x.channel ?? "phone", toldAt: x.at ?? new Date(Date.now() - (x.hours ?? 73) * HOUR) }));
   const own = (p: P, months: number | null, from = wib(0), k = key(), on = wib(0)) => as(p, (db) => setClearingRule(db, k, { months, from, responsible: "Rani Sintetis", responsibleOn: on }));
   const wib = (days: number) => new Date(Date.now() + 7 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
   // Everything about these rows happened `months` earlier.
@@ -358,8 +358,9 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect(await why(tell(OWN, { conversationId: old }, { hours: -1 }))).toBe("ERR_INVALID_INPUT:told_at");
     expect(await why(tell(OWN, { conversationId: old }, { hours: 31 * 24 }))).toBe("ERR_INVALID_INPUT:told_at");
     const n = key();
-    const [one, two] = await Promise.all([tell(DPO, { conversationId: old }, { hours: 71 }, n), tell(DPO, { conversationId: old }, { hours: 71 }, n).catch(() => null)]);
-    expect([one, null]).toContain(two); // double click: one notice
+    const at = new Date(Date.now() - 71 * HOUR); // read once: the same key with another time is another form (ERR_IDEMPOTENCY_CONFLICT)
+    const [one, two] = await Promise.all([tell(DPO, { conversationId: old }, { at }, n), tell(DPO, { conversationId: old }, { at }, n)]);
+    expect(two).toBe(one); // double click: one notice, the same answer
     expect((await h.admin.query(`select count(*)::int as n from contact_clearing_notices`)).rows[0].n).toBe(1);
     expect(await why(tell(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_told_already");
     expect(await why(expire(OWN, { conversationId: old }))).toBe("ERR_VERSION_CONFLICT:contact_told_recently");
