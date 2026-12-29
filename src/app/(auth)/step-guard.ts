@@ -24,17 +24,19 @@ export async function needsSession(auth: () => Promise<SessionReader>, signIn: s
 }
 
 /** The lock screen is for a locked session only. Opened by its address, or drawn before another tab lifted the lock, it says something that is not true and asks for a
- *  password for nothing: it goes on to `next`. That page never sends back here while the gate says anything but "locked". */
-export async function whileLocked(auth: () => Promise<SessionReader>, next: string): Promise<void> {
+ *  password for nothing: it goes on to `next`. That page never sends back here while the gate says anything but "locked".
+ *  Answers whose lock it is (the account), or null when that could not be read. */
+export async function whileLocked(auth: () => Promise<{ checkSession(h: Headers, opts: { activity: false }): Promise<{ gate: string; userId?: string }> }>, next: string): Promise<string | null> {
   const h = await headers();
-  let gate: string | undefined;
+  let now: { gate: string; userId?: string };
   try {
-    gate = (await (await auth()).checkSession(h, { activity: false })).gate;
+    now = await (await auth()).checkSession(h, { activity: false });
   } catch {
-    return; // the form's own call reports it
+    return null; // the form's own call reports it
   }
-  if (gate === "anonymous" || gate === "reauth") redirect(signInFor(next));
-  if (gate !== "locked") redirect(next);
+  if (now.gate === "anonymous" || now.gate === "reauth") redirect(signInFor(next));
+  if (now.gate !== "locked") redirect(next);
+  return now.userId ?? null;
 }
 
 /** Whether this account has a working authenticator right now. A step that was left halfway (a reload, a lost connection) asks this, so it goes

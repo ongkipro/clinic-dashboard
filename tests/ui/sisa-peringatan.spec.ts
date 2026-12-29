@@ -133,7 +133,7 @@ try {
   flow.push(["leftovers of treated visits listed; the visit still in treatment is not", /Ayu Lestari[\s\S]*Perlu dicatat[\s\S]*Serum Vitamin C · 4 ml/.test(list) && /Bunga Citra[\s\S]*Menunggu apoteker/.test(list) && !/Citra Dewi/.test(list)]);
   await layouts(nur.p, "/ruang/sisa", "sisa");
   await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-detail");
-  const pickIn = (group: string, option: string) => nur.p.getByRole("group", { name: group, exact: true }).getByRole("radio", { name: option, exact: true });
+  const pickIn = (group: string, option: string) => nur.p.getByRole("radiogroup", { name: group, exact: true }).getByRole("radio", { name: option, exact: true });
   await layouts(nur.p, `/ruang/sisa/${seed.requests.first}`, "sisa-campur", async () => {
     await pickIn("Semua bahan diapakan", "Kembalikan").click();
     await pickIn("Kondisi semua yang dikembalikan", "Belum dibuka").click();
@@ -186,7 +186,7 @@ try {
   await ok(nur.p, "Sisa bahan dicatat: sebagian dikirim ke apoteker, sebagian dibuang.");
   // The serum was left for later: it is still there, alone, so nothing is offered for "all".
   await pickIn("Serum Vitamin C diapakan", "Belum").waitFor();
-  flow.push(["the material left for later stays, nothing chosen", (await pickIn("Serum Vitamin C diapakan", "Belum").isChecked()) && (await form.getByRole("group", { name: "Semua bahan diapakan" }).count()) === 0 && (await form.getByRole("group", { name: "Gel Pendingin diapakan" }).count()) === 0]);
+  flow.push(["the material left for later stays, nothing chosen", (await pickIn("Serum Vitamin C diapakan", "Belum").isChecked()) && (await form.getByRole("radiogroup", { name: "Semua bahan diapakan" }).count()) === 0 && (await form.getByRole("radiogroup", { name: "Gel Pendingin diapakan" }).count()) === 0]);
   await pickIn("Serum Vitamin C diapakan", "Kembalikan").click();
   await pickIn("Kondisi Serum Vitamin C", "Belum dibuka").click();
   await form.getByRole("button", { name: "Kirim ke Apoteker" }).click();

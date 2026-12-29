@@ -83,7 +83,7 @@ async function run() {
     });
     await page.screenshot({ path: `${OUT}/${key}.png`, fullPage: true });
   }
-  // The lead line streams in after the static shell (Suspense); wait for the stated duration or the generic fallback.
+  // Wait for the stated duration or the generic line.
   const lead = async (page: P) => {
     await page.getByText(/Tidak ada aktivitas selama \d+ menit/).waitFor({ timeout: 15_000 }).catch(() => undefined);
     return (await page.locator("main:visible").innerText()) as string;
@@ -92,7 +92,9 @@ async function run() {
   async function unlock(page: P) {
     await page.getByLabel("Kata sandi").fill(seed.password);
     await page.getByRole("button", { name: "Buka Kunci" }).click();
-    await page.waitForURL((u: URL) => !u.pathname.startsWith("/terkunci"));
+    await page.waitForURL((u: URL) => !u.pathname.startsWith("/terkunci")).catch(async (e: Error) => {
+      throw new Error(`not unlocked, the screen says: ${((await page.locator("main:visible").innerText()) as string).replace(/\s+/g, " ")} | ${e.message}`);
+    });
   }
 
   try {

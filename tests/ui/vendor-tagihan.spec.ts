@@ -48,7 +48,7 @@ type Page = Locator & {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; content(): Promise<string>;
   keyboard: { press(k: string): Promise<void>; type(t: string): Promise<void> }; on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
-  addInitScript(s: string): Promise<void>;
+  addInitScript(s: string): Promise<void>; waitForTimeout(ms: number): Promise<void>;
 };
 async function cspOf(page: Page, where: string) {
   const v = await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
@@ -96,6 +96,9 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Selesai" }).click();
   await page.waitForURL(`${VENDOR}/vendor`);
 }
+// layer-press.ts: a press at the place of the one before counts as the same press for 450 ms (1), and the button an answer puts there rests (2). A button
+// out of view is scrolled to the middle, where the one before was pressed, and a script types a reason faster than that.
+const rested = async (p: Page) => { await p.waitForTimeout(500); await p.locator("[data-rest]").first().waitFor({ state: "detached" }); };
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("status of 401") && !m.text().includes("status of 403") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
 const leak = (html: string) => /finish_token|[0-9a-f]{64}|8779611150001393|virtual_account|"ket"|OperationOutcome/.test(html);
@@ -145,7 +148,7 @@ try {
   const note = fin.p.getByRole("form", { name: "Catat referensi dukungan" });
   await note.getByLabel("Nomor tiket dukungan AutoLaris").fill("CS-AL-2026-0042");
   await note.getByLabel("Ringkasan jawaban").fill("Dukungan AutoLaris sedang memeriksa transaksi ini");
-  await note.getByRole("button", { name: "Catat Referensi" }).click();
+  await rested(fin.p); await note.getByRole("button", { name: "Catat Referensi" }).click();
   await fin.p.getByText("Referensi dukungan dicatat.").first().waitFor();
   const d1 = await fin.p.locator("main:visible").innerText();
   flow.push(["the support note is recorded and the attempt stays unknown (no status change)", /Referensi dukungan CS-AL-2026-0042/.test(d1) && /Hasil belum pasti/.test(d1)]);
@@ -156,14 +159,14 @@ try {
   const reviewing = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Tagihan tertahan: keputusan pajak belum lengkap" });
   const tut = reviewing.getByRole("form", { name: /^Tutup Tinjauan: / });
   await tut.getByLabel("Hasil pemeriksaan").fill("Status PKP disetujui dan tagihannya sudah terbit");
-  await tut.getByRole("button", { name: "Tutup Tinjauan" }).click();
+  await rested(fin.p); await tut.getByRole("button", { name: "Tutup Tinjauan" }).click();
   await fin.p.getByText("Tinjauan ditutup.").first().waitFor();
   const gone = (await reviewing.count()) === 0;
-  await fin.p.locator("main:visible summary").filter({ hasText: /tinjauan ditutup$/ }).first().click();
+  await rested(fin.p); await fin.p.locator("main:visible summary").filter({ hasText: /tinjauan ditutup$/ }).first().click();
   const shut = fin.p.locator('main:visible [data-review="closed"]').filter({ hasText: "Status PKP disetujui dan tagihannya sudah terbit" });
   flow.push(["a review is closed with its result, kept with who and when", gone && /Ditutup oleh /.test(await shut.innerText())]);
   await shut.getByLabel("Alasan dibuka lagi").fill("Nilai PPN tagihan ini perlu diperiksa lagi");
-  await shut.getByRole("button", { name: "Buka Lagi" }).click();
+  await rested(fin.p); await shut.getByRole("button", { name: "Buka Lagi" }).click();
   await fin.p.getByText("Tinjauan dibuka lagi.").first().waitFor();
   flow.push(["the review stands under Perlu ditinjau again", (await reviewing.count()) === 1 && /Dibuka lagi oleh /.test(await reviewing.innerText())]);
   // keyboard: fee change (amount, month, reason, Enter)
@@ -184,11 +187,11 @@ try {
   await wv.getByLabel("Tagihan").selectOption({ index: 1 });
   await wv.getByLabel("Nominal (Rp)").fill("50000");
   await wv.getByLabel("Alasan").fill("Kompensasi gangguan layanan uji");
-  await wv.getByRole("button", { name: "Ajukan Pembebasan" }).click();
+  await rested(fin.p); await wv.getByRole("button", { name: "Ajukan Pembebasan" }).click();
   await fin.p.getByText("Pengajuan pembebasan dikirim.").first().waitFor();
   const w = fin.p.locator("main:visible li").filter({ hasText: "Pembebasan / kredit tagihan" }).first();
-  await w.getByRole("button", { name: "Batalkan Pengajuan" }).click();
-  await w.getByRole("group", { name: "Batalkan Pengajuan" }).getByRole("button", { name: "Batalkan Pengajuan" }).click(); // G-15 confirm
+  await rested(fin.p); await w.getByRole("button", { name: "Batalkan Pengajuan" }).click();
+  await rested(fin.p); await w.getByRole("group", { name: "Batalkan Pengajuan" }).getByRole("button", { name: "Batalkan Pengajuan" }).click(); // G-15 confirm
   await fin.p.getByText("Pengajuan dibatalkan.").first().waitFor();
   flow.push(["the requester cancels own waiver request (Dibatalkan)", /Dibatalkan/.test(await fin.p.locator("main:visible li").filter({ hasText: "Pembebasan / kredit tagihan" }).first().innerText())]);
   await fin.c.close();
@@ -199,7 +202,7 @@ try {
   await q.getByRole("button", { name: "Setujui" }).click();
   // HYG-AUDIT-50: Setujui asks first, naming the amount and the effective month
   await q.getByRole("group", { name: "Setujui" }).getByText(/^Setujui perubahan biaya server Rp.* mulai .*\?/).waitFor();
-  await q.getByRole("group", { name: "Setujui" }).getByRole("button", { name: "Setujui" }).click();
+  await rested(po2.p); await q.getByRole("group", { name: "Setujui" }).getByRole("button", { name: "Setujui" }).click();
   await po2.p.getByText(/^Pengajuan disetujui\.$/).first().waitFor();
   flow.push(["another platform owner approves; the page says that it is applied by itself",
     /Akan diterapkan otomatis dalam beberapa menit\./.test(await po2.p.locator("main:visible li").filter({ hasText: "Perubahan biaya server" }).first().innerText())]);

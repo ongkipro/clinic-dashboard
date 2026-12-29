@@ -70,7 +70,7 @@ function Fields({ ctx, request, lines, s, pending }: { ctx: RenderedContext; req
     <div className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="request" value={request} />
       {lines.length > 1 && (
-        <div role="group" aria-labelledby={`${id}-all`} className="grid min-w-0 gap-2 rounded-lg border border-border p-3">
+        <div role="group" aria-labelledby={`${id}-all`} className="grid min-w-0 gap-2 border-b border-border pb-4">
           <p id={`${id}-all`} className={`${FIELD_LABEL} m-0`}>Semua bahan</p>
           <FormSegmented aria-label="Semua bahan diapakan" clinical value={shared(lines.map(where))} options={WHERE} onValueChange={(v) => setTo(setAll(lines, v as To))} />
           {back.length > 0 && <FormSegmented aria-label="Kondisi semua yang dikembalikan" clinical value={shared(back.map((l) => condition[l.item] ?? ""))} options={CONDITIONS} onValueChange={(v) => setCondition({ ...condition, ...setAll(back, v as Condition) })} />}
