@@ -218,7 +218,10 @@ async function run() {
     const menu = a.p.getByRole("button", { name: own, exact: true }); // the same member through all three steps
     await menu.click();
     await a.p.getByRole("button", { name: "Nonaktifkan" }).click();
-    await a.p.getByRole("group", { name: "Nonaktifkan" }).getByRole("button", { name: "Nonaktifkan" }).click(); // G-15 confirm
+    const stop = a.p.getByRole("dialog", { name: "Nonaktifkan" });
+    await stop.waitFor();
+    await a.p.waitForTimeout(600); // a press within 450 ms of the layer's opening is no press (components/ui/layer-press.ts)
+    await stop.getByRole("button", { name: "Nonaktifkan" }).click(); // G-15 confirm
     await a.p.getByText("Nonaktif", { exact: true }).first().waitFor(); // the reloaded list shows the new state
     await menu.click();
     await a.p.getByRole("button", { name: "Aktifkan Kembali" }).waitFor();

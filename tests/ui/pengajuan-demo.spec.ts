@@ -415,7 +415,7 @@ async function run() {
     await po.p.getByLabel("Ditangani oleh").selectOption({ label: "Rani Pemilik Platform" });
     await po.p.getByRole("button", { name: "Simpan Tindak Lanjut" }).click();
     await followForm.getByText("Tindak lanjut disimpan.").waitFor();
-    await po.p.locator("#pengajuan-lanjut p", { hasText: "Rani Pemilik Platform" }).waitFor();
+    await po.p.locator("#pengajuan-lanjut dd", { hasText: "Rani Pemilik Platform" }).waitFor();
     flow.push(["Tindak Lanjut: the form stays open with its answer, the person stands above it", (await followForm.getAttribute("open")) !== null]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo?status=dihubungi`);
     await po.p.getByRole("heading", { name: "Pengajuan Demo", exact: true }).waitFor();

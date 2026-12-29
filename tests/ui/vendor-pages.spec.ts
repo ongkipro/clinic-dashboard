@@ -179,7 +179,7 @@ async function run() {
     const purpose = "Uji: menelusuri pengaturan cabang";
     await open(sup, "/vendor/sesi");
     await hydrated(sup, "#s-purpose");
-    await sup.getByLabel("Klinik", { exact: true }).selectOption({ label: seed.live.name });
+    await sup.locator("#ajukan-sesi").getByLabel("Klinik", { exact: true }).selectOption({ label: seed.live.name });
     await sup.getByLabel("Tujuan", { exact: true }).fill(purpose);
     await sup.locator('#ajukan-sesi summary:has-text("Pengaturan klinik")').click();
     await sup.locator('#ajukan-sesi details[open] input[type="checkbox"]').first().check();
