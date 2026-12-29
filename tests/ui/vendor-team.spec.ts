@@ -282,6 +282,7 @@ async function run() {
     flow.push(["Ubah Peran refuses an unchanged list without asking", (await a.p.getByRole("group", { name: "Simpan Peran" }).count()) === 0]);
     await editor.getByLabel("Dukungan", { exact: true }).check();
     await a.p.setViewportSize({ width: 390, height: 900 });
+    await a.p.waitForTimeout(400); // the pressed button has its full size again (--t-release)
     await measure(a.p, "tim-peran-390", "tim-peran-390");
     await a.p.setViewportSize({ width: 1440, height: 900 });
     await editor.getByRole("button", { name: "Simpan Peran" }).click();

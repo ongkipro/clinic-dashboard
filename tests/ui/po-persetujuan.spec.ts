@@ -189,6 +189,7 @@ async function run() {
     const labels: string[] = [];
     for (let i = 0; i < seed.waiting.length; i++) {
       const before = own.p.url();
+      await own.p.waitForTimeout(300); // the rest begins a frame after the answer: not looked for too early
       await own.p.locator("[data-rest]").first().waitFor({ state: "detached" }); // the button an answer puts under the press rests 1.6 s (components/ui/layer-press.ts)
       const title = (await own.p.getByRole("heading", { level: 1 }).first().innerText()).trim();
       labels.push(title);
