@@ -375,7 +375,8 @@ async function Body({ params, searchParams }: Props) {
         { id: "saldo", label: "Saldo", side: true, content: balance },
         ...(d.member && (d.member.periods.length > 0 || p.can_top_up && d.member.levels.length > 0) ? [{ id: "member", label: "Member", side: true, content: <MemberLine d={d.member} patient={patientId} join={p.can_top_up} /> }] : []),
         ...(p.can_top_up ? [{ id: "isi-saldo", label: "Isi Saldo", side: true, content: !d.ctx.b ? <p className={muted}>Pilih cabang dulu: uangnya masuk laci cabang itu. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p> : <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} prominent={primary === "topup"} paylater={d.takesPaylater} /> }] : []),
-        { id: "dp", label: "DP Booking", side: true, content: deposits },
+        // without a package the main column would end long before the side
+        { id: "dp", label: "DP Booking", side: p.packages.length + p.shared_packages.length > 0, content: deposits },
       ]} />
   );
 }

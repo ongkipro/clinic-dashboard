@@ -135,7 +135,9 @@ export function StartForm({ ctx, visit, item, performers, supervisors, assistant
 }
 
 // The next stage, or Lanjutkan while it is paused, is the strong button: the next step. Only at the last stage that is Selesai Tindakan (FinishForm `last`), which may be
-// pressed at every stage. The next stage travels as the submit button's value.
+// pressed at every stage. The next stage travels as the submit button's value. While the form of Selesai Tindakan is open its own button is the strong one: this one looks
+// like Jeda then (STEP; the card is `group/care`, the open form `data-finish`).
+const STEP = "group-has-[[data-finish]]/care:not-aria-busy:border-border group-has-[[data-finish]]/care:not-aria-busy:bg-background group-has-[[data-finish]]/care:not-aria-busy:text-foreground group-has-[[data-finish]]/care:not-aria-busy:shadow-xs group-has-[[data-finish]]/care:hover:bg-accent group-has-[[data-finish]]/care:active:bg-pressed";
 export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: RenderedContext; execution: string; stage: Stage; paused: boolean; stages: readonly Stage[] }) {
   const [s, act] = useActionState<RoomFormState, FormData>(timerAction, {});
   const nextStage = stages[stages.indexOf(stage) + 1];
@@ -145,10 +147,10 @@ export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: 
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap gap-2">
         {!paused && nextStage && (
-          <SubmitButton name="next" value={`stage:${nextStage}`} className={CLINICAL_CONTROL}>{`Lanjut ke ${STAGE_LABEL[nextStage]}`}</SubmitButton>
+          <SubmitButton name="next" value={`stage:${nextStage}`} className={`${CLINICAL_CONTROL} ${STEP}`}>{`Lanjut ke ${STAGE_LABEL[nextStage]}`}</SubmitButton>
         )}
         {paused
-          ? <SubmitButton name="next" value="resume" className={CLINICAL_CONTROL}>Lanjutkan</SubmitButton>
+          ? <SubmitButton name="next" value="resume" className={`${CLINICAL_CONTROL} ${STEP}`}>Lanjutkan</SubmitButton>
           : <SubmitButton name="next" value="pause" variant="outline" className={CLINICAL_CONTROL}>Jeda</SubmitButton>}
       </div>
     </form>
@@ -158,7 +160,7 @@ export function TimerControls({ ctx, execution, stage, paused, stages }: { ctx: 
 type Line = { request: string; item: string; name: string; unit: string; issued: number; open: number; batches: string; parts?: { id: string; no: string; free: number }[] };
 // Selesai Tindakan (UX-9): a sheet of four large outcomes, a reason for a stop, then material deviations only.
 // The note goes with it (GAPS N04): `signer`, the person who gave the care, may sign it at once with the authenticator code.
-export function FinishForm({ ctx, execution, lines, signer, points, factor = true, category, last = true }: { /** nothing comes before the end any more: it is the next step */ last?: boolean; category?: string | null; factor?: boolean; points?: number; ctx: RenderedContext; execution: string; lines: Line[]; signer: boolean }) {
+export function FinishForm({ ctx, execution, lines, signer, points, factor = true, category, last = true, waits = false }: { /** a material of this treatment is not issued yet: the database refuses every outcome until then */ waits?: boolean; /** nothing comes before the end any more: it is the next step */ last?: boolean; category?: string | null; factor?: boolean; points?: number; ctx: RenderedContext; execution: string; lines: Line[]; signer: boolean }) {
   const [s, act, pending] = useActionState<RoomFormState, FormData>(finishAction, {});
   const [open, setOpen] = useState(false);
   const [closed, setClosed] = useState<RoomFormState | null>(null); // the refusal on screen when Batal was pressed: that one no longer holds the form open
@@ -177,7 +179,7 @@ export function FinishForm({ ctx, execution, lines, signer, points, factor = tru
   if (s.ok) return <FormNotice answer={s} />;
   if (!open && (!s.error || s === closed) && !pending) return <div className="grid min-w-0 border-t border-border pt-4 md:justify-end"><Button ref={openerRef} type="button" size="lg" variant={last ? "default" : "outline"} onClick={() => setOpen(true)} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Selesai Tindakan</Button></div>;
   return (
-    <form ref={formRef} action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" className="@container grid min-w-0 gap-4 border-t border-border pt-4">
+    <form ref={formRef} action={act} key={`f${s.n ?? 0}`} aria-label="Selesai tindakan" data-finish="" className="@container grid min-w-0 gap-4 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key value={key} /><input type="hidden" name="execution" value={execution} />{points && <input type="hidden" name="points" value={points} />}
       {/* What came of it at the left, what was used and written at the right, where the card has room for both. */}
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-4 @min-[52rem]:grid-cols-2">
@@ -240,9 +242,10 @@ export function FinishForm({ ctx, execution, lines, signer, points, factor = tru
       </div>
       </div>
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
-      <div className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-border pt-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+        {waits && <p id={`${id}-w`} className={`${hint} flex-[1_1_16rem]`}>Menunggu bahan dari apoteker. Isian ini boleh ditulis dulu.</p>}
         <Button type="button" variant="ghost" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Batal</Button>
-        <SubmitButton size="lg" className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Simpan Hasil</SubmitButton>
+        <SubmitButton size="lg" aria-disabled={waits} aria-describedby={waits ? `${id}-w` : undefined} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Simpan Hasil</SubmitButton>
       </div>
     </form>
   );

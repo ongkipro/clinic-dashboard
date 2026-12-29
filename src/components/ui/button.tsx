@@ -19,7 +19,7 @@ const FLAT =
 const UNAVAILABLE = `${FLAT} disabled:not-aria-busy:border-border disabled:not-aria-busy:bg-transparent aria-disabled:not-aria-busy:border-border aria-disabled:not-aria-busy:bg-transparent`
 const QUIET = "border-transparent disabled:not-aria-busy:text-muted-foreground aria-disabled:not-aria-busy:text-muted-foreground"
 const buttonVariants = cva(
-  "group/button press inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-md border text-sm font-medium text-center whitespace-normal outline-none select-none cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:not-aria-busy:pointer-events-none aria-disabled:not-aria-busy:pointer-events-none aria-busy:cursor-progress aria-busy:px-1.5 aria-busy:min-w-[var(--held-w)] aria-busy:max-w-[var(--held-w)] aria-busy:h-[var(--held-h)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button press inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-md border text-sm font-medium text-center has-[>svg:first-child]:text-left whitespace-normal outline-none select-none cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:not-aria-busy:pointer-events-none aria-disabled:not-aria-busy:pointer-events-none aria-busy:cursor-progress aria-busy:px-1.5 aria-busy:min-w-[var(--held-w)] aria-busy:max-w-[var(--held-w)] aria-busy:h-[var(--held-h)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

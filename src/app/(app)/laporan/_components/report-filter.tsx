@@ -12,7 +12,7 @@ export type ReportFilterProps = {
   max: string;
   branches?: readonly { id: string; name: string }[]; // absent for a role bound to its own branch
   branchId: string | null; // null = Semua Cabang
-  note?: React.ReactNode; // at the right: the applied period, when the figures were read
+  note?: React.ReactNode; // at the right: when the figures were read; the applied period only on paper, the picker says it on the screen
   carry?: Record<string, string>; // what the period form takes along beside the branch
   refused?: boolean; // the page shows no figures and says itself why, so nothing here says what is shown
   keep?: Record<string, string>; // the period in the address, for the branch menu; empty for the default period

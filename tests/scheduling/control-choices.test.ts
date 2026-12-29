@@ -106,6 +106,11 @@ describe("the actions", () => {
     io.dp = 1;
     expect(io.book.mock.calls[3][2]).toMatchObject({ hold: false });
   });
+  it("the server refuses an empty form in words, whatever its button does (NH-09)", async () => {
+    const s = await createAction({}, post({ key: crypto.randomUUID(), branch: U(2) }));
+    expect(s.fields).toMatchObject({ patient: "Pilih pasien.", version: "Pilih layanan.", start: "Pilih jam.", channel: "Pilih lewat apa janji dibuat." });
+    expect(io.book).not.toHaveBeenCalled();
+  });
   it("a request settled by somebody else: nothing booked, said so, and a new key", async () => {
     io.book.mockRejectedValue(new SafetyError("ERR_VERSION_CONFLICT", "control_closed"));
     const s = await createAction({ n: 2 }, post(good, [U(11)]));

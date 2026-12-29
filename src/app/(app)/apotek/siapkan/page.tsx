@@ -41,7 +41,8 @@ const REQUEST_STATE: Record<string, string> = { open: "Menunggu dikeluarkan", is
 
 // What was not finished yesterday stays on the list: then the day is said, not an hour that reads as today.
 const arrived = (iso: string, now: string, tz: string) => (todayAt(tz, new Date(iso)) === todayAt(tz, new Date(now)) ? `datang ${clockAt(iso, tz)}` : `datang ${dayAt(iso, tz)}`);
-type Patient = PatientRef & { came: boolean; treatments: TreatmentPrep[]; products: DispensingRow[]; unsigned: number };
+type Patient = PatientRef & { came: boolean; treatments: TreatmentPrep[]; products: DispensingRow[]; /** the medicines the doctor has not signed: their names, and how many have none this reader may see */ unsigned: { names: string[]; more: number } };
+const unsignedText = ({ names, more }: Patient["unsigned"]) => (names.length === 0 ? `${more} obat` : [...names, ...(more > 0 ? [`${more} obat lain`] : [])].join(", "));
 // What can be prepared now stands first, what waits for the cashier or the doctor under it.
 const ready = (x: DispensingRow) => x.blocker === null || x.blocker === "stock_unavailable" || x.blocker === "not_compounded";
 const work = (p: Patient) => p.products.some((x) => ready(x) && x.blocker !== "stock_unavailable") || p.treatments.some((t) => !t.request && (!t.blocker || t.blocker === "recipe_unmapped"));
@@ -57,7 +58,7 @@ async function Body() {
   const byPatient = new Map<string, Patient>();
   const byVisit = new Map<string, Patient>();
   const at = (p: PatientRef, came = true) => {
-    const x = byPatient.get(p.patient_id ?? p.visit_id) ?? { ...p, came: false, treatments: [], products: [], unsigned: 0 };
+    const x = byPatient.get(p.patient_id ?? p.visit_id) ?? { ...p, came: false, treatments: [], products: [], unsigned: { names: [], more: 0 } };
     if (came && !x.came) Object.assign(x, { came, checked_in_at: p.checked_in_at });
     byPatient.set(p.patient_id ?? p.visit_id, x);
     byVisit.set(p.visit_id, x);
@@ -68,7 +69,11 @@ async function Body() {
   const bareBy = Map.groupBy(bare, (t) => t.name);
   for (const t of l.treatments) if (!bare.includes(t)) at(t.patient).treatments.push(t);
   for (const p of [...l.products].sort((a, b) => Number(ready(b)) - Number(ready(a)))) at(p.patient, p.has_visit ?? p.source !== "counter").products.push(p);
-  for (const u of l.unsigned) at(u.patient).unsigned += u.items;
+  for (const u of l.unsigned) {
+    const names = d.unsigned[u.prescription_id] ?? [], x = at(u.patient).unsigned;
+    x.names.push(...names);
+    x.more += Math.max(0, u.items - names.length);
+  }
   const all = [...byPatient.values()].sort((a, b) => Number(work(b)) - Number(work(a)) || a.checked_in_at.localeCompare(b.checked_in_at));
   // Who came on an earlier day and whose visit is still open stands in a group of its own below the patients of today (AU-goods-7).
   const today = todayAt(tz, new Date(l.now));
@@ -90,7 +95,7 @@ async function Body() {
               <WhoCell patient={p} detail={p.came ? [p.mrn, arrived(p.checked_in_at, l.now, tz)].filter(Boolean).join(" · ") : p.mrn ? `${p.mrn} · tanpa kunjungan` : ""} />
             </h3>
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start divide-y divide-border">
-            {p.unsigned > 0 && <BlockedState reason={`${BLOCKER_LABEL.prescription_unsigned} (${p.unsigned} obat)`} unblock="Dokter menandatangani resep di Pemeriksaan" />}
+            {p.unsigned.names.length + p.unsigned.more > 0 && <BlockedState reason={`${BLOCKER_LABEL.prescription_unsigned}: ${unsignedText(p.unsigned)}`} unblock="Dokter menandatangani resep di Pemeriksaan" />}
             {p.treatments.map((t) => (
               <section key={t.selection_item_id} aria-label={`Bahan ${t.name}`} className="grid min-w-0 gap-x-8 gap-y-2 py-3 first:pt-0 last:pb-0 @min-[64em]:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
                 <div className="grid min-w-0 content-start gap-1">

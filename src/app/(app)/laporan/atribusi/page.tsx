@@ -121,7 +121,7 @@ async function Body({
       state={{ kind: "rows" }}
       secondary={[{ label: "Cara menghitung konversi", icon: <BookOpen aria-hidden="true" />, href: definitionHref("K13") }]}
       toolbar={<ReportFilter path="/laporan/atribusi" from={data.from} to={data.to} max={todayJakarta()} branches={data.branches} branchId={data.branchId} keep={{ dari: data.from, sampai: data.to }}
-        note={`Periode ${data.from === data.to ? day(data.from) : `${day(data.from)} – ${day(data.to)}`}`} />}
+        note={<span className="hidden print:inline">{`Periode ${data.from === data.to ? day(data.from) : `${day(data.from)} – ${day(data.to)}`}`}</span>} />}
     >
       <Figures
         items={[

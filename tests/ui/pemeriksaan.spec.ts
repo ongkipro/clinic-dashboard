@@ -601,7 +601,7 @@ try {
     await ph.goto(`${BASE}/apotek/siapkan`);
     await ph.getByRole("heading", { name: "Siapkan", level: 1 }).waitFor(); await loaded(ph);
     const before = await main(ph);
-    flow.push(["Siapkan before the signature: Resep belum ditandatangani with Dokter menandatangani resep di Pemeriksaan", before.includes("Resep belum ditandatangani (1 obat)")
+    flow.push(["Siapkan before the signature: Resep belum ditandatangani with Dokter menandatangani resep di Pemeriksaan", before.includes("Resep belum ditandatangani: Serum Cerah")
       && before.includes("Dokter menandatangani resep di Pemeriksaan")]);
   } else flow.push(["Siapkan check skipped: seed.people.ph missing", false]);
   await d.waitForTimeout(31_000); // a new TOTP window: the code used for the examination is not accepted twice

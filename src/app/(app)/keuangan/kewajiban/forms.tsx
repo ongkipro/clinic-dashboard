@@ -33,7 +33,7 @@ export function ExportSheet({ note, children }: { note: string; children: React.
           <DrawerTitle>Ekspor CSV</DrawerTitle>
           <DrawerDescription>{note}</DrawerDescription>
         </DrawerHeader>
-        <div className="mx-auto grid max-h-[60vh] w-full max-w-3xl min-w-0 gap-3 overflow-y-auto px-4 pb-4">
+        <div className="mx-auto grid min-h-0 w-full max-w-3xl min-w-0 gap-3 overflow-y-auto px-4 pb-4">
           {children}
           <DrawerClose asChild><Button type="button" variant="outline">Tutup</Button></DrawerClose>
         </div>
@@ -56,9 +56,9 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
   const negative = /^\s*-/.test(amount);
   return (
     <FormSheet label={label} note={kind === "input" ? "PPN pada faktur pembelian yang dikreditkan di masa pajak ini." : "PPN yang sudah disetor ke kas negara, dengan NTPN dari bukti setor."} answer={s}>{(key) => (
-      <form action={act} key={`f${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-3 text-sm">
+      <form action={act} key={`f${s.n ?? 0}`} aria-label={label} className="@container grid min-w-0 gap-3 text-sm">
         <ContextFields ctx={ctx} />{key}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[36rem]:grid-cols-2">
           <Field label="Masa pajak">{(c) => <FormMonthPicker {...c} name="period" defaultValue={v.period ?? period} max={today.slice(0, 7)} required  />}</Field>
           <Field label={kind === "input" ? "Tanggal dikreditkan" : "Tanggal setor"}>{(c) => <FormDatePicker {...c} name="date" defaultValue={v.date ?? today} max={today} required  />}</Field>
           <Field label="Jumlah (Rp)" help="Isi angka negatif untuk mengoreksi catatan sebelumnya.">{(c) => <FormInput {...c} lock="signedDigits" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Contoh: 500.000" required />}</Field>
@@ -145,9 +145,9 @@ export function SettlementForm({ ctx, branches, today, clearing, open, at, machi
     <div id="setoran" className="grid min-w-0 scroll-mt-20">
     {/* Mutasi Pembayaran and Ringkasan Keuangan link here for this one task (SETTLEMENT_FORM), so arriving with #setoran opens the form */}
     <FormSheet label={label} prominent icon={<Plus aria-hidden="true" />} openOnHash="setoran" answer={s} note="Satu catatan untuk setiap pencairan di mutasi rekening, per cabang dan metode. Biaya MDR ditanggung klinik dan dibukukan sebagai beban.">{(key) => (
-      <form action={act} key={`f${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-3 text-sm">
+      <form action={act} key={`f${s.n ?? 0}`} aria-label={label} className="@container grid min-w-0 gap-3 text-sm">
         <ContextFields ctx={ctx} />{key}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 min-[700px]:grid-cols-2 items-start">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[36rem]:grid-cols-2">
           <Field label="Cabang">{(c) => (
             <FormSelect {...c} name="branch" value={branch} onChange={(e) => { setBranch(e.target.value); setMethod(""); setMachine(""); }} required>
               <option value="">Pilih cabang</option>

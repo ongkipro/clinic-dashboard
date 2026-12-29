@@ -132,7 +132,7 @@ export function InviteSheet({ roles, branches, ctx }: { roles: RoleChoice[]; bra
           <DrawerTitle>Undang Staf</DrawerTitle>
           <DrawerDescription>Staf membuat kata sandinya sendiri dari tautan undangan.</DrawerDescription>
         </DrawerHeader>
-        <form ref={top} action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form ref={top} action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <ContextFields ctx={ctx} />
           {state !== done && <FormNotice answer={state} />}
           {sent ? <InviteLink key={sent} link={sent} message={state.message} phone={state.phone} back={state.back} /> : <>
@@ -174,7 +174,7 @@ export function ReturnSheet({ staffId, name, roles, branches, before, phone, tod
           <DrawerTitle>Terima Kembali {name}</DrawerTitle>
           <DrawerDescription>{name} masuk dengan akunnya yang lama. Izin, riwayat, dan pekerjaannya yang dulu tetap tersimpan di halaman ini.</DrawerDescription>
         </DrawerHeader>
-        <form ref={top} action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form ref={top} action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <FormNotice answer={state} />
@@ -389,7 +389,7 @@ export function AssignRoleSheet({ staffId, roles, held, branches, ctx }: {
               : "Tambah peran atau cabang. Untuk mencabut, pakai Cabut di daftar peran."}
           </DrawerDescription>
         </DrawerHeader>
-        <form action={action} className="grid max-h-[60vh] gap-4 overflow-y-auto px-4">
+        <form action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <label className={field}>

@@ -19,7 +19,7 @@ export type HeaderAction = { label: string; href: string; icon: LucideIcon; down
 // Title and one muted line, actions at the right of them (under them on a phone); below, on one line, the tabs of the sibling pages (the app
 // layout provides them, title-tabs.tsx) and the page's own period, branch or view tabs, at the right of the first when both are there.
 // Two tracks never stand one above the other (templates/own-tabs.tsx). The title's size follows the window, as PageTitle's, so opening the sidebar
-// does not change it. A secondary action keeps its name for assistive tech when only its icon fits. One prominent action per view (UI-13).
+// does not change it. An action keeps its words at every width: they wrap under the title. One prominent action per view (UI-13).
 export function DashboardHeader({ title, scope, tabs, actions = [], primary }: {
   title: string;
   scope?: React.ReactNode; // "Semua Cabang · Tanggal bayar dan tanggal layanan"
@@ -41,8 +41,8 @@ export function DashboardHeader({ title, scope, tabs, actions = [], primary }: {
         {(primary || actions.length > 0) && (
           <div className={HEAD_ACTIONS}>
             {actions.map(({ label, href, icon: Icon, download }) => {
-              const cls = cn(buttonVariants({ variant: "outline" }), "no-underline max-md:min-w-[44px] @max-[49em]:px-2.5");
-              const body = <><Icon aria-hidden="true" className="size-4" /><span className="@max-[49em]:sr-only">{label}</span></>;
+              const cls = cn(buttonVariants({ variant: "outline" }), "no-underline");
+              const body = <><Icon aria-hidden="true" className="size-4" />{label}</>;
               return download ? <a key={href} href={href} className={cls}>{body}</a> : <Link key={href} href={href} className={cls}>{body}</Link>;
             })}
             {primary && <div data-slot="page-primary" className="grid min-w-0"><Link href={primary.href} className={cn(buttonVariants({ variant: "default" }), "no-underline")}>{primary.label}</Link></div>}

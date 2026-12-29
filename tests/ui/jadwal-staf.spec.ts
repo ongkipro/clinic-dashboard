@@ -41,7 +41,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; getAttribute(n: string): Promise<string | null>; evaluate<T>(f: (e: Element) => T): Promise<T>;
   waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; inputValue(): Promise<string>; selectOption(v: string | object): Promise<unknown>; evaluateAll<T>(f: (e: Element[]) => T): Promise<T>; allInnerTexts(): Promise<string[]>; getByText(t: string, o?: { exact?: boolean }): Locator;
-  evaluate<T>(f: (e: Element) => T): Promise<T>;
+  evaluate<T>(f: (e: Element) => T): Promise<T>; focus(): Promise<void>; isVisible(): Promise<boolean>;
 };
 type Dialog = { message(): string; accept(): Promise<void>; dismiss(): Promise<void> };
 type Page = {
@@ -49,6 +49,7 @@ type Page = {
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string): Locator; locator(s: string): Locator; url(): string;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  emulateMedia(o: { media: "print" | "screen" }): Promise<void>;
 };
 async function signIn(page: Page, email: string, totpRole = true) {
   await page.goto(`${BASE}/masuk`);
@@ -227,6 +228,19 @@ try {
   await layouts(m, `/jadwal-staf/cetak?minggu=${next}`, "print");
   const paper = await m.locator("main:visible [data-print=a4]").innerText(); // the paper, not the note beside it that says what is left out
   flow.push(["the printed schedule names the doctors and their hours, no nurse and no leave", paper.includes(doc1) && paper.includes(doc2) && !paper.includes("Ners Citra") && !/cuti|sakit/i.test(paper)]);
+  await m.setViewportSize({ width: 390, height: 900 });
+  const box = m.getByRole("region", { name: "Tabel jadwal praktik dokter" });
+  await box.focus();
+  const wide = await box.evaluate((e: Element) => ({ more: e.scrollWidth > e.clientWidth, held: e === document.activeElement }));
+  const cue = m.locator("main:visible").getByText("Geser tabel ke samping untuk melihat hari lain.");
+  const said = await cue.isVisible();
+  await m.emulateMedia({ media: "print" });
+  await m.setViewportSize({ width: 680, height: 960 }); // the 180 mm an A4 sheet leaves between its margins
+  const onPaper = await m.locator("main:visible [data-print=a4] table").evaluate((t: Element) => t.scrollWidth <= document.documentElement.clientWidth && t.getBoundingClientRect().right <= innerWidth);
+  const cuePrinted = await cue.isVisible();
+  await m.emulateMedia({ media: "screen" });
+  await m.setViewportSize({ width: 1440, height: 900 });
+  flow.push(["the week scrolls by keyboard on a phone and says so; on paper all seven days fit and the sentence is gone", wide.more && wide.held && said && onPaper && !cuePrinted]);
   await m.goto(`${BASE}/jadwal-staf?minggu=${next}&peran=doctor`);
   await cell(doc1, next).waitFor();
   await m.setViewportSize({ width: 390, height: 900 });

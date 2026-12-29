@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { StaffPhoto } from "../photo";
+import { whole } from "../templates/whole";
 import { personTone } from "../ui/tile";
 import { DashboardCell, DashboardGrid, fillRows, type Span } from "./page";
 import { SectionCard } from "./section-card";
@@ -22,7 +23,7 @@ function Item({ r }: { r: CardRow }) {
   const body = (
     <span className="grid min-w-0 flex-1 gap-0.5">
       <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover/row:underline">{r.title}</span>
-      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.subtitle}</span>
+      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{whole(r.subtitle)}</span>
     </span>
   );
   return (

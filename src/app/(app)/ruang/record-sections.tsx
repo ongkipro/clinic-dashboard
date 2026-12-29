@@ -21,9 +21,9 @@ const muted = "m-0 text-sm text-muted-foreground";
 export const loadRecord = (visit: string) => own("record", (db) => visitRecord(db, visit));
 
 const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-export function FinishedRecord({ record, item, ctx, fallback, devices, controls = [], factor = true, points, now }: { now: string; points?: React.ReactNode; factor?: boolean; record: VisitRecord | null; controls?: string[]; item: string; ctx: RenderedContext; fallback: string; devices: React.ReactNode }) {
+export function FinishedRecord({ record, item, ctx, fallback, devices, controls = [], factor = true, points, now, leftover }: { /** the buttons Sisa Bahan, beside those that correct who did it */ leftover?: React.ReactNode; now: string; points?: React.ReactNode; factor?: boolean; record: VisitRecord | null; controls?: string[]; item: string; ctx: RenderedContext; fallback: string; devices: React.ReactNode }) {
   const r: RoomRecord | undefined = record?.items.find((x) => x.plan_item_id === item);
-  if (!record || !r) return <><p className={muted}>{fallback}</p><p className={muted}>Catatan tindakan belum dapat ditampilkan. Muat ulang halaman.</p>{points}{devices}</>;
+  if (!record || !r) return <><p className={muted}>{fallback}</p><p className={muted}>Catatan tindakan belum dapat ditampilkan. Muat ulang halaman.</p>{points}{devices}{leftover}</>;
   const reaction = currentNote(r.notes)?.details?.reaction;
   const heavy = HEAVY.includes(reaction ?? "");
   const watch = !r.notes.some((n) => n.signed_at) && Date.parse(now) - Date.parse(r.finished_at) < 86_400_000;
@@ -37,7 +37,7 @@ export function FinishedRecord({ record, item, ctx, fallback, devices, controls 
       {/* a reader who cannot sign is told who does */}
       {!r.may && r.asked !== false && r.notes.length > 0 && !r.notes.some((n) => n.signed_at) && <p className={muted}>{`Menunggu tanda tangan ${r.performer}, yang mengerjakan tindakan ini.`}</p>}
       <NoteForm ctx={ctx} r={r} factor={factor} />
-      <PerformerChange ctx={ctx} visit={r.visit_id} execution={r.execution_id} name={r.name} />
+      <div className="flex min-w-0 flex-wrap items-start gap-2 empty:hidden"><PerformerChange ctx={ctx} visit={r.visit_id} execution={r.execution_id} name={r.name} />{leftover}</div>
       </div>
       <div className="grid min-w-0 content-start gap-4 @min-[52em]:border-l @min-[52em]:border-border @min-[52em]:pl-8">
       {r.aftercare && (

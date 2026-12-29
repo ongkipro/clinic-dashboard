@@ -15,7 +15,8 @@ import { logFailure } from "../../../../lib/log";
 import { appPool } from "../../../../modules/org/context/store";
 import { waNumber, zoneLabel } from "../../../../modules/public-site/links";
 import { openBooking, siteLogo } from "../../../../modules/public-site/patient-head";
-import { receiptLines } from "../../../(app)/kasir/struk/body";
+import { isSimulatedBody, receiptLines } from "../../../(app)/kasir/struk/body";
+import { simulatedLines } from "../../../(app)/kasir/struk/correction";
 import { STORE_LABEL } from "../../../(app)/apotek/labels";
 import { onlineState } from "../../../../modules/clinical/online/checks";
 import { lineNotes, PARTS } from "../../../../modules/clinical/routine/words";
@@ -129,6 +130,9 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
   const next = p.appointments[0] && new Date(p.appointments[0].starts_at).toLocaleDateString("en-CA", { timeZone: tz });
   // A new patient has nothing (or only a receipt) for the second column yet: the card to write to the clinic stands there then, so a wide screen is not half empty.
   const beside = [p.packages, p.plan, p.routine, p.products, p.again, p.aftercare].some((x) => x.length > 0);
+  // Without an appointment the first column ends early: the guide stands there then, unless the second column would have nothing else.
+  const guideFirst = p.appointments.length === 0 && [p.packages, p.plan, p.routine, p.products, p.again].some((x) => x.length > 0);
+  const guide = p.aftercare.length > 0 && <Card id="panduan" name="Panduan Setelah Perawatan"><Instructions items={p.aftercare.map((x) => ({ ...x, on: dayOf(x.on) }))} /></Card>;
   const write = (
     <Card id="pesan" name="Tulis ke Klinik" note="Dijawab pada jam buka klinik.">
       {p.requests.length > 0 && (
@@ -177,6 +181,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
           </Card>
         )}
         {beside && write}
+        {guideFirst && guide}
       </div>
       <div className="grid min-w-0 gap-6">
         {!beside && write}
@@ -222,14 +227,14 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
               : <ProductsAgain key={p.requests.find((r) => r.kind === "produk")?.id ?? "baru"} token={token} branches={p.again} today={today} last={pickup} />}
           </Card>
         )}
-        {p.aftercare.length > 0 && <Card id="panduan" name="Panduan Setelah Perawatan"><Instructions items={p.aftercare.map((x) => ({ ...x, on: dayOf(x.on) }))} /></Card>}
+        {!guideFirst && guide}
         {p.receipts.length > 0 && (
           <Card id="struk" name="Struk">
             <ul className={list}>{p.receipts.map((r) => (
               <li key={r.id}><details>
-                <summary className="min-h-[var(--target)] cursor-pointer content-center"><span className="font-semibold tabular-nums">{rp(r.total)}</span> · {at(r.at, r.timezone, { dateStyle: "medium" })}{r.void && <strong className="text-[var(--danger)]"> · Dibatalkan</strong>}</summary>
+                <summary className="min-h-[var(--target)] cursor-pointer content-center"><span className="font-semibold tabular-nums">{rp(r.total)}</span> · {at(r.at, r.timezone, { dateStyle: "medium" })}{r.void && <strong className="text-[var(--danger)]"> · Dibatalkan</strong>}{isSimulatedBody(r.body) && <strong className="text-[var(--warning)]"> · Simulasi, uangnya belum diterima</strong>}</summary>
                 <p className={quiet}>{r.number} · {r.branch}</p>
-                <pre className="m-0 mt-2 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-[0.875rem]">{receiptLines(r.body).join("\n")}</pre>
+                <pre className="m-0 mt-2 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-[0.875rem]">{patientReceipt(r).join("\n")}</pre>
               </details></li>
             ))}</ul>
           </Card>
@@ -239,6 +244,12 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
     </div>
   );
 }
+
+/** The text of a receipt for the patient. A cancelled or a simulated payment is no proof, and a simulated one says that no money came in. */
+const patientReceipt = (r: { body: string; void: boolean }) => {
+  const simulated = isSimulatedBody(r.body);
+  return [...receiptLines(r.body, r.void || simulated), ...simulatedLines({ is_simulated: simulated })];
+};
 
 async function Content({ params }: { params: Promise<{ token: string }> }) {
   await connection();

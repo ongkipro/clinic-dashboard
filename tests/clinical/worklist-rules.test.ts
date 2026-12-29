@@ -107,7 +107,7 @@ describe("Belum Ditandatangani", () => {
   const exam = { visit_id: "v", exam_id: "e", checked_in_at: "2026-05-04T15:30:00Z", days: 1, patient_name: "Pasien", patient_mrn: "RM-1", author_id: "a", author_name: "dr. A" };
   const html = (o: object) => renderToStaticMarkup(createElement(UnsignedSection, { isDoctor: true, list: { today: "2026-05-06", timezone: "Asia/Jayapura", branch_name: "Jayapura", total: 1, exams: [exam], elsewhere: [], ...o } }));
   it("the date is the branch's, the same one the age counts from (WIT: Tuesday, though still Monday in WIB)", () => {
-    expect(html({})).toContain("diperiksa Selasa, 5 Mei");
+    expect(html({}).replace(/<[^>]*>/g, "")).toContain("diperiksa Selasa, 5 Mei");
     expect(html({})).toContain("Kemarin");
   });
   it("drafts at another branch are named even when none waits here; nothing anywhere is no section", () => {

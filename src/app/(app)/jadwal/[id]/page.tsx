@@ -9,6 +9,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { FormColumns, FormRow, FormSection } from "../../../../components/templates/form-page";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { whole } from "../../../../components/templates/whole";
 import { buttonVariants } from "../../../../components/ui/button";
 import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { LoadingList, SuccessNotice } from "../../../../components/ui/states";
@@ -174,7 +175,7 @@ async function Body({ params, searchParams }: Props) {
   const dp = (
     <FormSection title="DP" stacked>
       <p data-slot="deposit-now" className="m-0 text-sm [overflow-wrap:anywhere]">
-        {a.deposit ? depositNow(a.deposit, tz, a.now, change) : a.state === "held" && a.holdUntil && !lapsed ? `Menunggu DP sampai ${moment(a.holdUntil, tz)}.` : lapsed ? "DP tidak diterima sampai batas waktunya. Slot sudah dilepas." : "Tidak ada DP."}
+        {whole(a.deposit ? depositNow(a.deposit, tz, a.now, change) : a.state === "held" && a.holdUntil && !lapsed ? `Menunggu DP sampai ${moment(a.holdUntil, tz)}.` : lapsed ? "DP tidak diterima sampai batas waktunya. Slot sudah dilepas." : "Tidak ada DP.")}
       </p>
       {p.desk && <HoldPanel ctx={p.ctx} role={p.role} a={a} desk={p.desk} lapsed={lapsed} today={p.today} />}
       {shown === "waiting" && !change && KASIR_READERS.has(p.role) && <div><Link href="/kasir/dp" className={outline}>Buka DP Perlu Diputuskan</Link></div>}

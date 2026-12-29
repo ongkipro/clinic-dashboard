@@ -15,7 +15,6 @@ import type { LinkTabItem } from "../ui/link-tabs";
 import { StateTile } from "../ui/state-tile";
 import { BlockedState, LoadingList, PermissionState, type Refusal } from "../ui/states";
 import { StatusBadge, type StatusTone } from "../ui/status-badge";
-import { TabRow } from "../ui/tab-row";
 import { type DataColumn, DataTable, Pager, type TableFrom } from "./data-table";
 import { BackLink } from "./back-link";
 import { TablePart } from "./table-part";
@@ -26,6 +25,7 @@ import { type OwnTabs, OwnTabsMenu, SecondTrack, TabsLine } from "./own-tabs";
 import { ProductPicture } from "../photo";
 import { PersonAvatar, PersonName } from "./person";
 import { CARD_PAIRS, HEAD_ACTIONS, HEAD_BODY, HEAD_LINE, HEAD_SUB, HEAD_TITLE, PICKED, SIDE_PAIRS, SIDES_ONLY, STICKY_LIST } from "./tiers";
+import { whole } from "./whole";
 import { RecordMark, TitleMark } from "./title-tabs";
 
 // art: a scene (components/art/scenes.tsx) in place of the icon, where DESIGN.md Illustration allows one.
@@ -98,15 +98,20 @@ export type PageTitleProps = {
   facts?: [label: string, value: React.ReactNode][];
   // The parts of the page itself; beside the tabs of its sibling pages, or a menu on the title line (own-tabs.tsx).
   tabs?: OwnTabs;
+  // The list beside an open record: its main button takes the outline look there, so the one accent button of the view is the record's own.
+  givesWay?: boolean;
 };
 
 const VISIBLE_SECONDARY = 2;
+// The outline look of ui/button.tsx, for a link and for the button of a sheet alike. `beside`: only while a record stands beside the list.
+const GIVES_WAY =
+  "beside:[&_[data-variant=default]]:border-border beside:[&_[data-variant=default]]:bg-background beside:[&_[data-variant=default]]:text-foreground beside:[&_[data-variant=default]]:shadow-xs beside:[&_[data-variant=default]]:hover:bg-accent beside:[&_[data-variant=default]]:active:bg-pressed";
 
 // The page header (DESIGN.md Layout): back link, title + status, one muted line, meta; actions at the right of the title and under it on a
 // phone; then the tabs of the sibling pages, which the app layout provides (title-tabs.tsx).
-export function PageTitle({ title, subtitle, back, status, meta, action, actionSlot, secondary = [], avatar, staffId, picture, role, facts = [], tabs }: PageTitleProps) {
+export function PageTitle({ title, subtitle, back, status, meta, action, actionSlot, secondary = [], avatar, staffId, picture, role, facts = [], tabs, givesWay }: PageTitleProps) {
   const primary = action ? (
-    <Link href={action.href} className={cn(buttonVariants(), "no-underline")}>
+    <Link href={action.href} data-variant="default" className={cn(buttonVariants(), "no-underline")}>
       {action.icon}
       {action.label}
     </Link>
@@ -130,7 +135,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
         />
       ))}
       {(secondary.length > 1 || (secondary.length === 1 && primary)) && <HeaderMenu links={secondary} visible={VISIBLE_SECONDARY} />}
-      {primary && <div data-slot="page-primary" className="grid min-w-0">{primary}</div>}
+      {primary && <div data-slot="page-primary" className={cn("grid min-w-0", givesWay && GIVES_WAY)}>{primary}</div>}
     </>
   );
   const about = "text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]";
@@ -140,7 +145,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
         {avatar === true || typeof avatar === "string" ? <PersonAvatar name={avatar === true ? title : avatar} staffId={staffId} large /> : picture !== undefined ? <ProductPicture file={picture} large /> : <RecordMark icon={avatar} />}
         <div className="grid min-w-0 flex-1 gap-0.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">{name}</div>
-          {subtitle && <p data-slot="page-subtitle" className="m-0 max-w-[65ch] text-pretty text-sm text-muted-foreground low:hidden [overflow-wrap:anywhere]">{subtitle}</p>}
+          {subtitle && <p data-slot="page-subtitle" className="m-0 max-w-[65ch] text-pretty text-sm text-muted-foreground low:hidden [overflow-wrap:anywhere]">{whole(subtitle)}</p>}
           {meta && <div className={about}>{meta}</div>}
         </div>
       </div>
@@ -151,7 +156,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
       <TitleMark />
       <div className={HEAD_BODY}>
         <div className={HEAD_TITLE}>{name}</div>
-        {subtitle && <p data-slot="page-subtitle" className={cn("low:hidden", HEAD_SUB)}>{subtitle}</p>}
+        {subtitle && <p data-slot="page-subtitle" className={cn("low:hidden", HEAD_SUB)}>{whole(subtitle)}</p>}
         {meta && <div className={cn("order-1 max-w-none basis-full low:order-3", about)}>{meta}</div>}
         {buttons && <div className={HEAD_ACTIONS}>{buttons}</div>}
       </div>
@@ -163,7 +168,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
       {facts.map(([label, value]) => (
         <div key={label} className="grid min-w-0 gap-0.5">
           <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="m-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{value}</dd>
+          <dd className="m-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{whole(value)}</dd>
         </div>
       ))}
     </dl>
@@ -350,7 +355,7 @@ export function ListPage(p: ListPageProps) {
   const at = SIDE[side?.from ?? "t5"];
   return (
     <Root data-pane={beside ? "list" : undefined} className={cn("grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4 low:gap-3", beside && "beside:contents")}>
-      <PageTitle title={p.title} subtitle={p.subtitle} back={p.back} action={p.primaryAction} actionSlot={p.actionSlot} secondary={p.secondary}
+      <PageTitle givesWay={beside} title={p.title} subtitle={p.subtitle} back={p.back} action={p.primaryAction} actionSlot={p.actionSlot} secondary={p.secondary}
         tabs={p.tabs?.length ? { label: p.tabsLabel ?? "Bagian", items: p.tabs, pages: true } : p.tabsPlace || p.state.kind === "loading" ? { label: "", items: [], place: true } : undefined} />
       {p.figures && <div data-slot="list-figures" className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 empty:hidden", beside && "beside:hidden")}>{p.figures}</div>}
       {beside ? <div data-slot="list-body" className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", PANE, STICKY_LIST)}>{card}</div> : side ? (
@@ -411,7 +416,7 @@ export function Row({
               {badge}
             </span>
             {subtitle && (
-              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</span>
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{whole(subtitle)}</span>
             )}
           </div>
           {trailing}
@@ -459,9 +464,10 @@ const ROW_LINK = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-
 
 /** Links to the parts of a long page, by the id of each. A long ListPage draws them before its first part; its headings then carry `scroll-mt-20`. */
 export const JumpLinks = ({ items }: { items: readonly { id: string; label: string }[] }) => (
-  <TabRow aria-label="Bagian" className={LINK_ROW}>
+  // on a phone too they go on to a next line: one that scrolls would hide the last parts of the page
+  <nav aria-label="Bagian" className={LINK_ROW}>
     {items.map((s) => <a key={s.id} href={`#${s.id}`} className={ROW_LINK}>{s.label}</a>)}
-  </TabRow>
+  </nav>
 );
 
 // The history of a record: the newest eight, the rest in place, so the column never grows far past the cards beside it.

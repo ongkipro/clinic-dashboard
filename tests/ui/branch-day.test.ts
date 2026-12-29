@@ -72,6 +72,21 @@ it("AU-goods-7: a visit of an earlier day stands in its own group under today's;
   expect(none).not.toMatch(/Kunjungan hari sebelumnya|Tindakan tanpa daftar bahan/);
 });
 
+it("NH-13: an unsigned prescription names its medicines, so it is not taken for the row that can be prepared", async () => {
+  io.prep = { kind: "ok", ctx, list: { now: "2026-12-24T23:00:00Z", branch_name: "Uji", treatments: [], products: [], unsigned: [{ prescription_id: "rx", patient, prescriber: "dr. Ayu", items: 2, blocker: "prescription_unsigned" }], stock_items: [], depots: [] }, unsigned: { rx: ["Krim Tretinoin", "Salep Mupirosin"] }, requests: [], refills: [], issued: [], coming: {} };
+  at("2026-12-24T23:00:00Z");
+  expect(await draw(Siapkan)).toContain("Resep belum ditandatangani: Krim Tretinoin, Salep Mupirosin");
+  io.prep = { ...(io.prep as object), unsigned: {} }; // a name that could not be read: the count, as before
+  expect(await draw(Siapkan)).toContain("Resep belum ditandatangani: 2 obat");
+  // two prescriptions of one patient: one sum, and what has a name stands before the number of the others
+  const prep = io.prep as { list: { unsigned: object[] } };
+  const two = { ...prep, list: { ...prep.list, unsigned: [prep.list.unsigned[0], { ...prep.list.unsigned[0], prescription_id: "rx2", items: 1 }] } };
+  io.prep = two;
+  expect(await draw(Siapkan)).toMatch(/Resep belum ditandatangani: 3 obat(?! lain)/);
+  io.prep = { ...two, unsigned: { rx2: ["Krim Tretinoin"] } };
+  expect(await draw(Siapkan)).toContain("Resep belum ditandatangani: Krim Tretinoin, 2 obat lain");
+});
+
 it("S-apotek-11: what has no stock stands in a group of its own under what can be prepared", async () => {
   const p = (id: string, name: string) => ({ ...patient, visit_id: id, name, checked_in_at: "2026-12-25T02:00:00Z" });
   const product = { ...row, state: "queued", has_visit: true };

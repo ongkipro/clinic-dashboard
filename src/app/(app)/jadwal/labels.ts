@@ -37,5 +37,7 @@ export const noShowQuestion = (label: string, held: { amount: number; opening?: 
 export const togetherText = (links?: { kind: "visit" | "friends"; n: number }[]) =>
   (links ?? []).map((x) => (x.kind === "visit" ? `${x.n} layanan sekali datang` : `datang bersama, ${x.n} orang`)).join(", ") || null;
 
+/** The box that holds the hours to choose from. A long list scrolls in it: its last line fades out, so one sees that it goes on (as PANE_ROWS in templates.tsx). */
+export const HOURS_BOX = "mt-1.5 grid max-h-[22rem] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 overflow-y-auto p-0.5 pb-6 [scrollbar-width:thin] [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]";
 /** A box to choose from a row of choices (hour, person, day), with its radio or checkbox inside. */
 export const CHOICE = "flex min-h-[var(--target)] min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-field)] border border-[var(--separator)] px-3 py-1.5 has-[:checked]:border-primary has-[:checked]:bg-tint-select";

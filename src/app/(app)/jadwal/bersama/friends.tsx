@@ -17,7 +17,7 @@ import { addFriendAction, friendsAction, type FriendsState } from "../actions";
 import { CallerForm, typedPatient } from "../baru/caller-form";
 import { FindPatient, type Patient, patientLine } from "../forms";
 import { CHOICE, PERMIT_MARK, PermitWarning, useSend } from "../janji-forms";
-import { dayTitle } from "../labels";
+import { dayTitle, HOURS_BOX } from "../labels";
 import { MoveWhole } from "./whole";
 
 // What the server says about an appointment and a service (or a date), asked again after every answer of the form.
@@ -93,7 +93,7 @@ function Times({ ctx, id, form, day, answers, error }: { ctx: RenderedContext; i
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <legend className="sr-only">{`Jam mulai ${dayTitle(day)}`}</legend>
-      <div className="grid max-h-[22rem] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 overflow-y-auto p-0.5">
+      <div className={HOURS_BOX}>
         {times.map((x) => <label key={x.start} className={CHOICE}><input type="radio" name={`${form}-at`} value={x.start} checked={x === picked} onChange={() => setAt(x.start)} className="shrink-0" /><span className="font-semibold tabular-nums">{x.label}</span></label>)}
       </div>
       {picked?.parts.map((x) => <input key={x} type="hidden" form={form} name="part" value={x} />)}

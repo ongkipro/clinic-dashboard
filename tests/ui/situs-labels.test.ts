@@ -123,7 +123,7 @@ describe("promo facts", () => {
   const names = ["a", "b", "c"].map((id) => ({ id, name: `Layanan ${id}` }));
   it("reads the newest terms; the last day still counts, the day after is ended", () => {
     expect(promoFacts(promo(), names, [], "2026-12-31")).toMatchObject({
-      status: { label: "Aktif" }, given: 50000, discount: "Rp50.000", terms: "Paling banyak 1 kali per pasien", items: "Layanan a, Layanan b, dan 2 item lain", where: "Semua cabang", period: "1 Des 2026–31 Des 2026",
+      status: { label: "Aktif" }, given: 50000, discount: "Rp50.000", terms: "Paling banyak 1 kali per pasien", items: "Layanan a, Layanan b, dan 2 item lain", where: "Semua cabang", period: "1 Des 2026 – 31 Des 2026",
     });
     expect(promoFacts(promo(), names, [], "2027-01-01").status.label).toBe("Berakhir");
     expect(promoFacts(promo({ active: false }), names, [], "2026-12-31").status.label).toBe("Nonaktif");

@@ -135,7 +135,7 @@ try {
   const list = await main(ph.p);
   flow.push(["PR-18: the confirmed selection's treatment materials and product listed with no manual entry; FEFO batch suggested",
     /Ayu Lestari[\s\S]*Laser Peremajaan[\s\S]*Gel Pendingin: 5 ml[\s\S]*Kasa steril \(2 lembar\), belum dihubungkan ke stok/.test(list) && /Serum Vitamin C · 2 btl[\s\S]*Batch SRM-A, kedaluwarsa/.test(list)]);
-  flow.push(["blocked rows stay listed: unsigned prescription, unpaid visit", /Bunga Citra[\s\S]*Resep belum ditandatangani/.test(list) && /Citra Dewi[\s\S]*Belum dibayar/.test(list)]);
+  flow.push(["blocked rows stay listed: unsigned prescription, unpaid visit", /Bunga Citra[\s\S]*Resep belum ditandatangani: Serum Vitamin C/.test(list) && /Citra Dewi[\s\S]*Belum dibayar/.test(list)]);
   await layouts(ph.p, "/apotek/siapkan", "siapkan");
   // Map the unmapped recipe row, then Siapkan Bahan (request + issue into the room depot).
   await ph.p.getByRole("button", { name: "Hubungkan Kasa steril ke Stok" }).click();

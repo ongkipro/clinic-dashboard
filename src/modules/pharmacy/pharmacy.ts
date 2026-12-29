@@ -207,6 +207,10 @@ export type RecallTrace = {
 };
 export const read = async <T>(db: pg.ClientBase, sql: string, args: unknown[]): Promise<T> => (await call(() => db.query(sql, args))).rows[0].r as T;
 export const prepList = (db: pg.ClientBase) => read<PrepList>(db, `select pharmacy_prep_list() as r`, []);
+/** The medicines of prescriptions a doctor has not signed yet, by prescription. The policies of both tables decide who reads a name: the pharmacist, doctor and facility head of that branch. The records officer reads the prescription but not the catalogue, so no name. */
+export const unsignedNames = async (db: pg.ClientBase, ids: string[]): Promise<Record<string, string[]>> => ids.length === 0 ? {} : Object.fromEntries((await db.query<{ id: string; names: string[] }>(
+  `select i.prescription_id as id, array_agg(v.name order by i.added_at, i.id) as names from prescription_items i join catalog_versions v on v.tenant_id = i.tenant_id and v.id = i.catalog_version_id
+    where i.prescription_id = any($1::uuid[]) and i.removed_at is null group by 1`, [ids])).rows.map((r) => [r.id, r.names]));
 export const handoverList = (db: pg.ClientBase) => read<HandoverList>(db, `select pharmacy_handover_list() as r`, []);
 // ── Panggil ke Apotek (GW-6): who has something ready and a number of today ──
 export type CallList = { rooms: { id: string; name: string }[]; tickets: { visit_id: string; number: string; called_at: string | null }[] };

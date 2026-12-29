@@ -19,7 +19,7 @@ export function OpenBills({ rows, pays, tz }: { rows: OpenRow[]; pays: boolean; 
       <div role="search" className="relative w-full min-w-0 min-[700px]:max-w-96">
         <label htmlFor={id} className="sr-only">Cari di tagihan terbuka</label>
         <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <FormInput id={id} type="search" autoComplete="off" value={q} placeholder="Nama, No. RM, nomor tagihan, atau Paket" className="pl-9" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} />
+        <FormInput id={id} type="search" autoComplete="off" value={q} placeholder="Nama atau nomor tagihan" className="pl-9" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} />
       </div>
       <p role="status" className={typed ? "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]" : "sr-only"}>{typed && left.length > 0 ? `${left.length} tagihan cocok dengan "${typed}".` : ""}</p>
       {left.length === 0 ? <EmptyState message={`Tidak ada "${typed}" di tagihan terbuka.`} /> : <DataTable caption="Tagihan terbuka" from="40em" rows={left} rowKey={(r) => r.id} columns={openColumns(pays, tz)} />}

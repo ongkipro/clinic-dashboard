@@ -69,8 +69,9 @@ export function HandoverCard({ ctx, h, branch, tz }: { ctx: RenderedContext; h: 
         )}
       </div>
       {h.can_write && (
-        <form action={act} key={`c${s.n ?? 0}`} aria-label="Tulis catatan untuk shift berikutnya" className="grid min-w-0 gap-3 border-t border-border pt-4 print:hidden">
+        <form action={act} key={`c${s.n ?? 0}`} aria-label="Tulis catatan untuk shift berikutnya" className="@container grid min-w-0 gap-3 border-t border-border pt-4 print:hidden">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="branch" value={h.branch_id} />
+          <div className="grid min-w-0 items-start gap-3 @min-[40em]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <Field label="Tulis catatan" help="Jangan tulis nama pasien atau kondisi kesehatannya. Sebut nomor tagihannya saja.">
             {(c) => <FormInput {...c} name="body" minLength={3} maxLength={300} required defaultValue={s.values?.body ?? ""} placeholder="Contoh: uang Rp20.000 habis" />}
           </Field>
@@ -82,6 +83,7 @@ export function HandoverCard({ ctx, h, branch, tz }: { ctx: RenderedContext; h: 
               </FormSelect>
             )}
           </Field>
+          </div>
           <FormNotice answer={s} />
           <FormFoot><SubmitButton variant="outline">Simpan Catatan</SubmitButton></FormFoot>
         </form>

@@ -19,7 +19,7 @@ import { VisitNextCard } from "../../visit-next-card";
 import { receiptLines } from "../body";
 import { Slip } from "../slip";
 import { SurveyCode } from "../survey-code";
-import { cancelLines, changeLines, correctionLines, tenderName } from "../correction";
+import { cancelLines, changeLines, correctionLines, noProof, simulatedLines, tenderName } from "../correction";
 import { PrinterHelp, PrintOnce, PrintReceipt } from "./print";
 
 export const metadata: Metadata = { title: "Struk · Kasir" };
@@ -34,7 +34,7 @@ async function Body({ params, searchParams }: Props) {
   const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Struk" missing="Struk tidak ditemukan di cabang ini." />;
   const r = d.r;
-  const lines = [...cancelLines(r, tz), ...receiptLines(r.body, r.cancel?.state === "approved"), ...changeLines(r), ...correctionLines(r, tz)];
+  const lines = [...cancelLines(r, tz), ...receiptLines(r.body, noProof(r)), ...simulatedLines(r), ...changeLines(r), ...correctionLines(r, tz)];
   const owes = PAYERS.has(d.role) && d.owes > 0 && !!r.invoice_id;
   const gone = r.cancel?.state === "approved", asked = r.cancel?.state === "pending";
   const cash = r.payments.filter((x) => !r.is_simulated && x.method === "cash" && (x.change ?? 0) > 0);

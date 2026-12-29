@@ -139,7 +139,7 @@ export function NoteForm({ attemptId }: { attemptId: string }) {
         <input className={s.input} name="ref" required minLength={3} maxLength={120} placeholder="Contoh: TKT-2026-001" /></label>
       <label className={s.field}><span className={s.label}>Ringkasan jawaban</span>
         <input className={s.input} name="reason" required minLength={10} maxLength={500} placeholder="Tulis ringkasan jawaban dukungan" /></label>
-      <p className={s.help}>Catatan hanya bukti. Status pembayaran tidak berubah dan pembayaran baru tetap menunggu keputusan pemilik.</p>
+      <p className={s.help}>Catatan hanya bukti. Status pembayaran tidak berubah dan pembayaran baru tetap menunggu keputusan Pemilik Platform.</p>
       <div className={s.actions}><button type="submit" className={s.plain} aria-disabled={busy[0]}>Catat Referensi</button></div>
     </form>
   );

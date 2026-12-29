@@ -8,7 +8,7 @@ export function LinkBox({ said, name, link, message, onDone }: { said: string; n
   const [copied, setCopied] = useState<"Tautan" | "Pesan" | "failed">();
   const copy = async (what: "Tautan" | "Pesan", text: string) => setCopied((await copyText(text)) ? what : "failed");
   return (
-    <div className={s.box}>
+    <div className={s.box} data-one-time-link="">
       <p className={s.notice} role="status">{said}</p>
       <p className={s.link} aria-label={name}>{link}</p>
       <div className={s.actions}>

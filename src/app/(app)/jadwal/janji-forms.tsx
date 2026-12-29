@@ -23,6 +23,7 @@ import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { FormSegmented } from "../../../components/ui/form-segmented";
+import { whole } from "../../../components/templates/whole";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FIELD_ERROR, FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SURFACE_CARD } from "../../../components/ui/form-styles";
 import { LoadingList } from "../../../components/ui/states";
@@ -39,7 +40,7 @@ import { EarlyNotice } from "./baru/early";
 import { cancelAction, confirmAction, createAction, type JadwalState, noShowAction, rescheduleAction, unansweredAction, slotsAction, type SlotState, waitlistAddAction } from "./actions";
 import { FindPatient, type Patient, patientLine } from "./forms";
 import { permitInvalidText, permitText } from "./janji-text";
-import { CHANNEL, CHOICE, dateText, dayTitle, rupiah } from "./labels";
+import { CHANNEL, CHOICE, dateText, dayTitle, HOURS_BOX, rupiah } from "./labels";
 import { Wishes } from "./tunggu/wishes";
 
 type Performer = { id: string; name: string };
@@ -127,7 +128,7 @@ export function Slots({ form, moving = "", ctx, branch, tz, version, staff, date
       {missed && !picked && <p role="status" className="m-0 text-sm">{`Jam ${wanted} tidak cukup untuk layanan ini, atau petugasnya sudah ada janji. Pilih jam lain.`}</p>}
       <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={error && !picked ? `${id}-e` : undefined}>
         <legend className={FIELD_LABEL}>{`Jam kosong ${dayTitle(date)}`}</legend>
-        <div ref={box} className="mt-1.5 grid max-h-[22rem] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 overflow-y-auto p-0.5 @min-[40em]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
+        <div ref={box} className={`${HOURS_BOX} @min-[40em]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]`}>
           {slots.map((x) => {
             const one = x.free.length === 1 ? x.free[0] : null;
             return (
@@ -190,6 +191,8 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
   const [staff, setStaff] = useState(performer);
   const [day, setDay] = useState(date);
   const [start, setStart] = useState("");
+  const [fit, setFit] = useState(""); // the hour of several services at once, chosen in FitSlots
+  const [channel, setChannel] = useState("");
   // "Facial dan laser sekali datang" (FF-3): up to three more services, each with its own person; the hour is then one where all fit.
   const [more, setMore] = useState<{ key: number; version: string; staff: string; asked: number }[]>([]); // asked: the answer that stood when it was added; its errors are not about this one
   const set = (key: number, x: Partial<{ version: string; staff: string }>) => setMore((all) => all.map((m) => (m.key === key ? { ...m, ...x } : m)));
@@ -197,6 +200,9 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
   const { s, pending, n, act, onSubmit } = useSend(createAction);
   const e = s.fields ?? {};
   const solved: Record<string, boolean> = { patient: Boolean(picked), version: Boolean(version) && more.every((m) => m.version), start: Boolean(start) };
+  // What still has to be chosen, in the order of the page: until then Simpan Janji is off and says so (as on /lead/[id]/janji).
+  const todo = [!picked && "pasien", !(version && more.every((m) => m.version)) && "layanan", !(more.length > 0 ? fit : start) && "jam", !channel && "lewat apa janji dibuat"].filter((x) => x !== false);
+  const ready = todo.length === 0;
   // Patient, service and slot stand in their own cards above the form and join it by its id, so a refusal can take the user to them.
   const form = useId();
   const item = services.find((x) => x.versionId === version)?.itemId ?? "";
@@ -227,18 +233,18 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
   if (services.length === 0) return <div className="grid min-w-0 gap-4">{patientCard}<section className={SURFACE_CARD}><p className="m-0 text-sm">Cabang ini belum menawarkan layanan. Minta Owner atau Admin Pusat mengaturnya di Pengaturan › Data Cabang.</p></section></div>;
   return (
     <FormColumns side={
-      <form id={form} action={act} onSubmit={onSubmit} aria-label="Simpan janji" className="grid min-w-0">
+      <form id={form} action={act} onSubmit={(ev) => (ready ? onSubmit(ev) : ev.preventDefault())} aria-label="Simpan janji" className="grid min-w-0">
         <FormSection title="Detail janji" stacked foot={
-          <FormFoot>
+          <FormFoot noteId={`${form}-note`} note={ready ? undefined : `Pilih ${todo.length > 1 ? `${todo.slice(0, -1).join(", ")}${todo.length > 2 ? "," : ""} dan ${todo.at(-1)}` : todo[0]} lebih dulu.`}>
             <Button asChild variant="outline"><Link href={back} className="no-underline">Batal</Link></Button>
-            <Button type="submit" aria-disabled={pending}>{pending ? "Menyimpan…" : "Simpan Janji"}</Button>
+            <Button type="submit" aria-disabled={pending || !ready} aria-describedby={ready ? undefined : `${form}-note`}>{pending ? "Menyimpan…" : "Simpan Janji"}</Button>
           </FormFoot>
         }>
           <ContextFields ctx={ctx} /><Key key={n} />
           <input type="hidden" name="branch" value={branch} />
           <Field label="Janji dibuat lewat" error={e.channel}>
             {(c) => (
-              <FormSelect {...c} name="channel" defaultValue="">
+              <FormSelect {...c} name="channel" value={channel} onChange={(x) => setChannel(x.target.value)}>
                 <option value="" disabled>Pilih salah satu</option>
                 {Object.entries(CHANNEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </FormSelect>
@@ -316,7 +322,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
           {/* the id: "Pilih slot." in the refusal leads here while no slot is listed yet */}
           <div id="start" tabIndex={-1} className="min-w-0 scroll-mt-20 rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
             {more.length > 0 ? (more.every((m) => m.version) && version
-              ? <FitSlots form={form} ctx={ctx} branch={branch} tz={tz} date={day} onDate={change(setDay)} answers={n} error={e.start} wanted={hour}
+              ? <FitSlots onStart={setFit} form={form} ctx={ctx} branch={branch} tz={tz} date={day} onDate={change(setDay)} answers={n} error={e.start} wanted={hour}
                   wishes={[{ version, staff }, ...more].map((m) => ({ id: m.version, name: nameOf(m.version), versionId: m.version, staff: m.staff }))} />
               : <p className={FIELD_HINT}>Pilih layanan berikutnya untuk melihat jam yang cukup untuk semuanya.</p>) :
             <Slots form={form} ctx={ctx} branch={branch} tz={tz} version={version} staff={staff} date={day} value={start} wanted={hour} onPick={(v, h) => { setStart(v); if (h) setHour(h); }} onDate={change(setDay)}
@@ -491,7 +497,7 @@ function DepositEffect({ shown, children }: { shown: DepositResult; children: Re
   return (
     <div data-slot="deposit-effect" data-result={shown} className={`grid min-w-0 gap-0.5 rounded-lg border p-3 text-sm ${shown === "forfeited" ? "border-destructive/30 bg-danger-soft/55" : "border-border bg-muted/40"}`}>
       <span className="font-semibold">Yang terjadi pada DP</span>
-      <span className="[overflow-wrap:anywhere]">{children}</span>
+      <span className="[overflow-wrap:anywhere]">{whole(children)}</span>
     </div>
   );
 }

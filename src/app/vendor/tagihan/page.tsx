@@ -174,7 +174,7 @@ export default async function TagihanPage() {
                   <div><dt>Jatuh tempo</dt><dd><Due t={t} /></dd></div>
                   <div><dt>Tagihan terbuka</dt><dd>{count.format(t.issued)}</dd></div>
                   <div><dt>Sisa tagihan</dt><dd>{rupiah(t.outstanding)}</dd></div>
-                  {t.reviews > 0 && <div><dt>Tinjauan</dt><dd>{count.format(t.reviews)}</dd></div>}
+                  <div><dt>Tinjauan</dt><dd>{count.format(t.reviews)}</dd></div>
                   {t.pending_requests > 0 && <div><dt>Pengajuan</dt><dd>{count.format(t.pending_requests)}</dd></div>}
                 </dl>
                 <Tell t={t} />

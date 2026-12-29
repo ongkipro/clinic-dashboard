@@ -12,6 +12,7 @@ import { FocusMode } from "../../../../components/shell/shell";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { visitLinks } from "../../../../components/templates/visit-links";
 import { Button } from "../../../../components/ui/button";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -207,7 +208,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const card = (i: Item) => {
         const e = i.execution;
         return (
-          <section key={i.plan_item_id} aria-label={i.name} className={CLINICAL_CARD}>
+          <section key={i.plan_item_id} aria-label={i.name} className={`group/care ${CLINICAL_CARD}`}>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h2 className="m-0 text-base font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{i.name}</h2>
               {!e && <StatusBadge tone="success">Siap dimulai</StatusBadge>}
@@ -276,11 +277,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
                     {`Vial terbuka ${o.item_name ?? ""} sudah lewat batas pakai. Pakai vial yang masih tersegel, dan minta apoteker membuang sisanya.`}
                   </p>
                 ))}
-                <FinishForm last={e.state !== "paused" && e.stage === STAGES.at(-1)} ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} category={categoryOf(i.plan_item_id)} signer={e.performer_staff_id === d.staffId} factor={factor} points={points?.items.find((x) => x.plan_item_id === i.plan_item_id)?.done?.version} />
+                <FinishForm waits={waiting(v, i.plan_item_id, e.material_request_id).length > 0} last={e.state !== "paused" && e.stage === STAGES.at(-1)} ctx={d.ctx} execution={e.id} lines={linesOf(v, i.plan_item_id, e.material_request_id)} category={categoryOf(i.plan_item_id)} signer={e.performer_staff_id === d.staffId} factor={factor} points={points?.items.find((x) => x.plan_item_id === i.plan_item_id)?.done?.version} />
               </>
             )}
             {e?.state === "finished" && (
-              <FinishedRecord now={v.now} factor={factor} points={<TreatmentPoints ctx={d.ctx} data={points} item={i.plan_item_id} name={i.name} factor={factor} />} controls={gaps?.controls[i.plan_item_id]} record={record} item={i.plan_item_id} ctx={d.ctx} devices={<DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} tz={tz} />} fallback={[`Selesai ${when(e.finished_at!)}`, nameOf(i), roomName(e.room_id), e.stop_reason].filter(Boolean).join(" · ")} />
+              // leftover: issued and used but not settled: something is left, or a return waits for the pharmacist (0199)
+              <FinishedRecord leftover={v.material_requests.filter((r) => r.state === "issued" && r.consumed_at && (r.id === e.material_request_id || r.plan_item_id === i.plan_item_id)).map((r) => (
+                <Button key={r.id} asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/ruang/sisa/${r.id}`} className="no-underline">Sisa Bahan</Link></Button>
+              ))} now={v.now} factor={factor} points={<TreatmentPoints ctx={d.ctx} data={points} item={i.plan_item_id} name={i.name} factor={factor} />} controls={gaps?.controls[i.plan_item_id]} record={record} item={i.plan_item_id} ctx={d.ctx} devices={<DeviceLines notes={notes} item={i.plan_item_id} execution={e} name={i.name} ctx={d.ctx} now={v.now} tz={tz} />} fallback={[`Selesai ${when(e.finished_at!)}`, nameOf(i), roomName(e.room_id), e.stop_reason].filter(Boolean).join(" · ")} />
             )}
             {e && <EarlyReason n={gaps} item={i.plan_item_id} />}
             {e?.state === "finished" && <Confirmed tz={tz} notes={notes} item={i.plan_item_id} />}
@@ -288,15 +292,14 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {e?.state === "finished" && e.outcome === "medical_stop" && (
               <Button asChild variant="outline" className={`${CLINICAL_CONTROL} justify-self-start`}><Link href={`/keluhan/insiden/baru?tindakan=${e.id}`} className="no-underline">Catat Insiden</Link></Button>
             )}
-            {/* Issued and used but not settled: something is left, or a return waits for the pharmacist (0199). */}
-            {e?.state === "finished" && v.material_requests.filter((r) => r.state === "issued" && r.consumed_at && (r.id === e.material_request_id || r.plan_item_id === i.plan_item_id)).map((r) => (
-              <Button key={r.id} asChild variant="outline" className={`${CLINICAL_CONTROL} justify-self-start`}><Link href={`/ruang/sisa/${r.id}`} className="no-underline">Sisa Bahan</Link></Button>
-            ))}
           </section>
         );
   };
+  // Simpan Hasil waits for the pharmacist: this page looks by itself whether the material was issued, else its button would stay off.
+  const held = !v.visit.closed && treatments.some((i) => i.execution && i.execution.state !== "finished" && waiting(v, i.plan_item_id, i.execution.material_request_id).length > 0);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {held && <WorklistRefresh />}
       {/* The room's 52 px targets (--target-clinical) for the header's back link too. */}
       <div className="min-w-0 [--target:var(--target-clinical)]">
         <PageTitle avatar title={v.patient.name} subtitle={[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")} back={{ label: "Ruang Tindakan", href: "/ruang" }}

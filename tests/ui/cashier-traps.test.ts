@@ -1,5 +1,7 @@
 // Traps on the pages of the cashier (A15), without a database: a control that can only be refused is not offered, a row that would come back is not
 // "deleted", one button makes the second bill, and Piutang takes money the way Kasir does. Synthetic data (MIG-2).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement as h, isValidElement, type ReactElement, type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +35,7 @@ import { FormInput } from "../../src/components/ui/form-input";
 import { Field } from "../../src/components/ui/field";
 import { MethodChips } from "../../src/app/(app)/kasir/method-chips";
 
+const INVOICE = readFileSync(join(import.meta.dirname, "../../src/app/(app)/kasir/[invoiceId]/page.tsx"), "utf8");
 const ID = "0197f0a0-0000-7000-8000-000000000001";
 const ctx = { t: ID, r: "fo_cashier", b: "b1" } as never;
 const html = (e: ReactElement) => renderToStaticMarkup(e);
@@ -64,6 +67,9 @@ describe("the bill of a visit", () => {
     const out = bill([laser], { packaged: { i1: "Paket Laser 6x" } });
     expect(out).not.toContain("Kurangi jumlah Laser");
     expect(out).toMatch(/<input[^>]*aria-label="Jumlah Laser"[^>]*readOnly=""/i);
+    const box = (o: string) => /<input[^>]*aria-label="Jumlah Laser"[^>]*>/.exec(o)![0];
+    expect(box(out)).toMatch(/bg-muted text-muted-foreground shadow-none/); // it cannot be typed in and does not look as if it could (NH-18)
+    expect(box(bill([laser]))).not.toMatch(/bg-muted text-muted-foreground shadow-none/);
     expect(out).toContain("tidak memakai sesi Paket Laser 6x");
     expect(out).toContain('value="3"'); // it can still be billed as chosen
     expect(bill([laser])).toContain("Kurangi jumlah Laser");
@@ -217,6 +223,9 @@ describe("the bill of a request", () => {
   };
   it("carries the card of the request; a cancelled bill and one of a visit do not", async () => {
     expect(await page()).toContain(`Pasien belum dijawab: ${ID}`);
+    const [sum, ask, who] = await page().then((x) => ["Ringkasan", "Pasien belum dijawab", ">Pasien<"].map((w) => x.indexOf(w)));
+    expect([sum < ask, ask < who]).toEqual([true, true]);
+    expect(INVOICE.indexOf("<AskedBill")).toBeLessThan(INVOICE.indexOf("<TenderSheet")); // before the money is taken (NH-26)
     expect(await page({ state: "void" })).not.toContain("Pasien belum dijawab");
     expect(await page({ counter: false, visit_id: ID })).not.toContain("Pasien belum dijawab");
   });
@@ -243,6 +252,15 @@ describe("a package on Paket & Saldo", () => {
     const out = await page();
     expect(out).toContain("Impor dibatalkan");
     expect(out).not.toContain("opening_reversed");
+  });
+  it("without a package DP Booking fills the main column, else it stands in the side (NH-23)", async () => {
+    const aside = async () => (await body(PatientPage({ params: Promise.resolve({ patientId: ID }), searchParams: Promise.resolve({}) }) as ReactElement)).split("<aside")[1];
+    io.patient = data("fo_cashier");
+    expect(await aside()).toContain("DP Booking");
+    const none = data("fo_cashier");
+    io.patient = { ...none, p: { ...none.p, packages: [] } };
+    expect(await aside()).toContain("Saldo");
+    expect(await aside()).not.toContain("DP Booking");
   });
   it("who only reads is not offered to pay", async () => {
     io.patient = data("fo_cashier");

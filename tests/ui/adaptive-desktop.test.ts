@@ -47,8 +47,11 @@ describe("Split: a bill", () => {
     expect(bill({})).toMatch(/@t5\/page:has-\[&gt;\[data-slot=rest\]:not\(:empty\)\]:grid-cols-\[minmax\(0,1\.6fr\)_minmax\(28em,1fr\)_minmax\(28em,1fr\)\]/);
     expect(bill({ rest: undefined })).not.toContain("28em");
   });
-  it("wide: a rest with a table goes under both columns until there are three", () => {
-    expect(bill({ wide: true })).toContain("@t3/page:@max-t5/page:col-span-full");
+  it("wide: a rest with a table goes under the items, beside a side of any length, until there are three", () => {
+    expect(bill({ wide: true })).toContain("@t3/page:grid-rows-[auto_1fr] @t5/page:grid-rows-1");
+    expect(bill({ wide: true })).toContain("@t3/page:row-span-2 @t5/page:row-span-1");
+    expect(bill({ wide: true })).toContain("empty:hidden @t3/page:col-start-1");
+    expect(bill({ wide: true })).not.toContain("col-span-full");
     expect(bill({ wide: true })).toContain("@t5/page:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_22em]");
   });
 });

@@ -52,14 +52,14 @@ const { openExam } = await import("../../src/modules/clinical/exam/exam");
 const { saveItem } = await import("../../src/modules/inventory/stock");
 const { assignBranch, assignRole, createMembership, resolveContext } = await import("../../src/modules/org/identity");
 const { renderedContext, STALE_CONTEXT } = await import("../../src/modules/org/context/context");
-const { addPrescriptionItem, cancelDispensing, CHECKS, createPrescription, getPrescription, prepareDispensing, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
+const { addPrescriptionItem, cancelDispensing, CHECKS, createPrescription, getPrescription, prepareDispensing, printLabel, signPrescription } = await import("../../src/modules/pharmacy/pharmacy");
 const { handOver } = await import("../support/hand-over");
 const { releaseMedicine } = await import("../../src/modules/pharmacy/product-bill");
 const { createHarness, testPool } = await import("../rls/harness");
 const a = await import("../../src/app/(app)/pemeriksaan/actions");
 const { loadSheet } = await import("../../src/app/(app)/pemeriksaan/data");
 const rxa = await import("../../src/app/(app)/apotek/rx-actions");
-const { handOverCosmeticAction } = await import("../../src/app/(app)/apotek/actions");
+const { handOverAction, handOverCosmeticAction, prepareAction } = await import("../../src/app/(app)/apotek/actions");
 const { issueKasirInvoice, openKasirInvoice, receivePayment } = await import("../../src/modules/cashier/kasir/kasir");
 const { setProfile } = await import("../../src/modules/inventory/groups");
 const { receiveCosted } = await import("../../src/modules/inventory/costing/costing");
@@ -492,6 +492,15 @@ describe("the rarely used pharmacy forms store once", () => {
     expect(await out()).toBe(0);
     await twice(FO, handOverCosmeticAction, f, /^Diserahkan kepada pasien/, out);
     expect(Number((await h.admin.query(`select quantity q from stock_batches where id = $1`, [sun.batch])).rows[0].q)).toBe(99);
+  });
+
+  it("Siapkan and Serahkan say the amount once when it came from one batch (NH-28)", async () => {
+    const x = await signed(cream);
+    await release(x.d);
+    const from = "Krim Resep · 2 btl, batch [^·]+, kedaluwarsa [^·]+\\.";
+    expect((await post(PH, prepareAction, { dispensing: x.d, depot: "" })).ok).toMatch(new RegExp(`^Disiapkan, menunggu diserahkan: ${from} Stok berkurang saat diserahkan\\.$`));
+    await as(PH, (db) => printLabel(db, crypto.randomUUID(), x.d)); // the hand-over asks for the printed label first
+    expect((await post(PH, handOverAction, { dispensing: x.d, ...Object.fromEntries(Object.keys(ALL).map((c) => [`c:${c}`, "on"])) }))).toMatchObject({ ok: expect.stringMatching(new RegExp(`^Diserahkan kepada pasien: ${from}$`)) });
   });
 
   it("Salinan Resep, Resep Berlanjut and its cancellation", async () => {

@@ -29,7 +29,7 @@ export function ProductAdd({ branch, onAdd }: { branch: string | null; /** what 
     <div role="group" aria-labelledby={`${id}-l`} className="grid min-w-0 gap-2 border-t border-border pt-4">
       <label id={`${id}-l`} htmlFor={id} className={FIELD_LABEL}>Tambah produk</label>
       <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <FormInput id={id} type="search" value={q} maxLength={80} placeholder="Nama, kode, atau barcode" onChange={(e) => setQ(e.target.value)} aria-describedby={`${id}-h`}
+        <FormInput id={id} type="search" value={q} maxLength={80} placeholder="Nama atau kode" onChange={(e) => setQ(e.target.value)} aria-describedby={`${id}-h`}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); find(); } }} className="min-w-0 flex-[1_1_9rem] min-[700px]:max-w-80" />
         <Button type="button" variant="outline" aria-disabled={pending} onClick={find}><Search aria-hidden="true" /> Cari</Button>
       </div>

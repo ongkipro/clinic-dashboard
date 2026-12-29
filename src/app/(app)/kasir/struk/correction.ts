@@ -32,6 +32,10 @@ export const REFUND_INSTEAD = new Set(["online", "from_balance", "shift_not_open
 export const CANCEL_STATE = { pending: CORRECTION_STATE.pending, approved: { label: "Pembayaran dibatalkan", tone: "danger" as StatusTone }, rejected: CORRECTION_STATE.rejected, cancelled: CORRECTION_STATE.cancelled };
 /** The mark a cancelled receipt carries above its frozen text, on the screen, on paper and in the PDF. */
 export const cancelLines = (r: Pick<Receipt, "cancel">, tz: string): string[] => (r.cancel?.state === "approved" ? [`DIBATALKAN ${when(r.cancel.decided_at!, tz)}`, "Struk ini bukan bukti pembayaran.", ""] : []);
+/** A simulated payment (AR-DEMO). Its frozen text ends with "Total dibayar"; what that total is not stands right under it, on the screen, on paper and in the PDF. */
+export const simulatedLines = (r: { is_simulated?: boolean }): string[] => (r.is_simulated ? ["", "Pembayaran simulasi. Uangnya belum diterima.", "Struk ini bukan bukti pembayaran."] : []);
+/** No proof of a payment: a cancelled receipt and a simulated one leave the sentence "Simpan struk ini sebagai bukti pembayaran" out. */
+export const noProof = (r: Pick<Receipt, "cancel"> & { is_simulated?: boolean }): boolean => r.cancel?.state === "approved" || !!r.is_simulated;
 export const tenderName = (m: string) => TENDER[m as TenderMethod] ?? m;
 
 /** Cash handed over and given back. The frozen text has the amount paid only, and "Kembalian" beside it does not add up without the cash received. */

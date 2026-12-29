@@ -57,7 +57,6 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
   const out = d.expected.reduce((t, e) => t + (e.paid_out ?? 0), 0);
   const lessOut = out > 0 ? `, sudah dikurangi ${rp(out)} yang dikembalikan` : "";
   const [cashier, role] = nameParts(s.cashier.name);
-  // Four columns with ten rows are cramped beside the count: under both columns until there is room for three.
   const payments = (
     <FormSection id="pembayaran" title="Pembayaran di shift ini" description={d.payments.length > 0 ? `${d.payments.length} pembayaran` : undefined} stacked>
       {d.payments.length === 0 ? <NoneYet message="Belum ada pembayaran." /> : (
@@ -87,7 +86,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
         avatar={cashier}
         actionSlot={<PrintSummary />} secondary={[{ label: "Rekap Harian", href: `/kasir/rekap?${new URLSearchParams({ ...(r.role === "manager" || r.role === "fo_cashier" ? {} : { cabang: s.branch.id }), hari: localDate(new Date(s.closed_at ?? s.opened_at), tz) })}`, icon: <ClipboardList aria-hidden="true" /> }, { label: "Tagihan Terbuka", href: "/kasir/terbuka", icon: <ReceiptText aria-hidden="true" /> }]}
         facts={[
-          ["Dibuka", when(s.opened_at, tz)], [s.closed_at && last && last.counted_at > s.closed_at ? "Mulai ditutup" : "Ditutup", s.closed_at ? when(s.closed_at, tz) : "Belum ditutup"],
+          ["Dibuka", when(s.opened_at, tz)], [s.closed_at && s.state !== "closed" ? "Mulai ditutup" : "Ditutup", s.closed_at ? when(s.closed_at, tz) : "Belum ditutup"],
           ["Modal awal", `${rp(s.opening_float)}${s.auto_opened ? " (dibuka otomatis)" : ""}`], ...(start ? [["Dari shift sebelumnya", start] as [string, string]] : []),
           ["Tagihan terbuka di cabang", `${d.open_tagihan.count} (${rp(d.open_tagihan.total)})`],
         ]} />
@@ -101,7 +100,28 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
       ]} />
       {s.state === "closed" && <p className={muted}>Shift sudah ditutup. Pembayaran baru masuk ke shift berikutnya.</p>}
       <Split wide
-        rest={payments}
+        rest={(
+          <>
+            <HandoverCard tz={tz} ctx={r.ctx} h={r.handover} branch={r.role === "manager" || r.role === "fo_cashier" ? null : s.branch.id} />
+            <DpTomorrow tz={tz} rows={r.cash.dp_tomorrow} />
+            {d.counts.length > 0 && (
+              <FormSection id="riwayat" title="Riwayat hitungan" stacked>
+                <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+                  {d.counts.map((c) => (
+                    <li key={c.id} className="grid min-w-0 gap-1 py-3 first:pt-0 last:pb-0">
+                      <span className="text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{`Hitungan ${c.seq} · ${rp(c.counted_cash)} · ${signed(c.variance)}`}</span>
+                      <span className={muted}>{`${nameParts(c.counted_by)[0]} (${ROLE[c.counted_as] ?? c.counted_as}) · ${when(c.counted_at, tz)}${c.reason ? ` · ${c.reason}` : ""}`}</span>
+                      {c.approval && (
+                        <span className={muted}>{`${APPROVAL[c.approval.state]}${c.approval.decided_by ? ` oleh ${c.approval.decided_by} sebagai ${ROLE[c.approval.decided_as ?? ""] ?? c.approval.decided_as}` : ""}`}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </FormSection>
+            )}
+            {payments}
+          </>
+        )}
         side={(
           <>
             {d.can_count && cash && (
@@ -140,23 +160,6 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
               </FormSection>
             )}
             <HandOverCard tz={tz} ctx={r.ctx} shift={s.id} c={r.cash} closedAt={s.closed_at} />
-            <HandoverCard tz={tz} ctx={r.ctx} h={r.handover} branch={r.role === "manager" || r.role === "fo_cashier" ? null : s.branch.id} />
-            <DpTomorrow tz={tz} rows={r.cash.dp_tomorrow} />
-            {d.counts.length > 0 && (
-              <FormSection id="riwayat" title="Riwayat hitungan" stacked>
-                <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
-                  {d.counts.map((c) => (
-                    <li key={c.id} className="grid min-w-0 gap-1 py-3 first:pt-0 last:pb-0">
-                      <span className="text-sm font-medium tabular-nums [overflow-wrap:anywhere]">{`Hitungan ${c.seq} · ${rp(c.counted_cash)} · ${signed(c.variance)}`}</span>
-                      <span className={muted}>{`${nameParts(c.counted_by)[0]} (${ROLE[c.counted_as] ?? c.counted_as}) · ${when(c.counted_at, tz)}${c.reason ? ` · ${c.reason}` : ""}`}</span>
-                      {c.approval && (
-                        <span className={muted}>{`${APPROVAL[c.approval.state]}${c.approval.decided_by ? ` oleh ${c.approval.decided_by} sebagai ${ROLE[c.approval.decided_as ?? ""] ?? c.approval.decided_as}` : ""}`}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </FormSection>
-            )}
           </>
         )}>
         <FormSection id="metode" title="Seharusnya per metode bayar" description="Tunai sudah termasuk modal awal." stacked>

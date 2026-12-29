@@ -66,7 +66,7 @@ export function Home(model: HomePage) {
           </div>
 
           {model.site.line ? (
-            <p className="m-0 text-[1.0625rem] leading-relaxed text-[var(--label-2)] max-[899px]:order-first min-[900px]:col-span-5 min-[900px]:text-[1.125rem]">
+            <p className="m-0 text-[1.0625rem] leading-relaxed text-[var(--label-2)] order-first min-[900px]:col-span-full min-[900px]:text-[1.125rem]">
               {model.site.line}
             </p>
           ) : null}

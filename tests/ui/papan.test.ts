@@ -117,6 +117,10 @@ describe("what is drawn", () => {
     expect(html).toContain("Istirahat");
     expect(html).toContain("Tidak hadir: Rini.");
     expect(html).toContain(">WIB<");
+    // the axis says 09.00 already: on the place it waits for the pointer or the keyboard; 08.30 stands nowhere else and stays
+    const hour = (t: string) => new RegExp(`<span class="([^"]*)">${t}</span><svg`).exec(html)![1];
+    expect(hour("09\\.00")).toContain("pointer-fine:opacity-0 group-hover/free:opacity-100 group-focus-visible/free:opacity-100");
+    expect(hour("08\\.30")).not.toContain("opacity-0");
   });
   it("a role that does not book sees the day and no free place to press", () => {
     const html = draw();

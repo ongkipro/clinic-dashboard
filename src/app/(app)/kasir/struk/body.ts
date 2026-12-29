@@ -10,3 +10,5 @@ export const stamp = (s: string) =>
 /** A sale without a patient has no patient line. `cancelled`: a cancelled receipt no longer asks to be kept as proof of payment. */
 export const receiptLines = (body: string, cancelled = false) =>
   body.split("\n").filter((l) => !/^(NPWP\s*-?|Pasien\s*-\s*(·\s*-?\s*)?)$/.test(l.trim()) && !(cancelled && /sebagai bukti pembayaran/i.test(l))).map(stamp);
+/** The database writes "SIMULASI" as the first line of the frozen text of a simulated payment (0088), and of no other. For a reader that has only the text. */
+export const isSimulatedBody = (body: string): boolean => body.startsWith("SIMULASI\n");

@@ -3,7 +3,7 @@
 // a form is asked for, with no inline style (the vendor console's CSP refuses them).
 import { randomBytes } from "node:crypto";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Auth, createAuth } from "../../src/auth/server";
 import { type AuthEnv, Client, createAuthEnv, PASSPHRASE, secretFromUri, totp } from "./helpers";
@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   headers: async () => req.headers,
   cookies: async () => ({
+    get: () => undefined,
     getAll: () => (req.headers.get("cookie") ?? "").split("; ").filter(Boolean).map((p) => ({ name: p.slice(0, p.indexOf("=")), value: p.slice(p.indexOf("=") + 1) })),
   }),
 }));
@@ -20,6 +21,7 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { to });
   },
+  useRouter: () => ({ refresh: () => undefined }),
 }));
 
 const serve = vi.hoisted(() => ({ auth: undefined as unknown as () => Promise<Auth> }));
@@ -28,7 +30,7 @@ vi.mock("../../src/app/(auth)/masuk/after", () => ({ afterSignIn: async () => ({
 
 const { hasAuthenticator, needsChallenge, needsNoAuthenticator, needsSession, whileLocked } = await import("../../src/app/(auth)/step-guard");
 const { SecurityPanel } = await import("../../src/app/(auth)/security-panel");
-const goes = (p: Promise<void>) => p.then(() => "stays", (e: { to?: string }) => e.to ?? Promise.reject(e));
+const goes = (p: Promise<unknown>) => p.then(() => "stays", (e: { to?: string }) => e.to ?? Promise.reject(e));
 
 let env: AuthEnv;
 beforeAll(async () => {
@@ -113,6 +115,28 @@ describe("a sign-in step without what it works on goes to the sign-in screen", (
     await env.h.admin.query("update auth_session set locked_at = now() where user_id = $1", [u.id]);
     expect(await goes(whileLocked(auth, "/"))).toBe("stays");
     expect(await line()).toContain(email); // the way on leads over the lock screen
+  });
+
+  it("the lock screen arrives whole: whose lock it is, the account line and the password button in one piece, however slow the reads", async () => {
+    const { default: lockPage } = await import("../../src/app/(auth)/terkunci/page");
+    const email = "utuh@klinik-sintetis.test";
+    const u = await env.auth.createStaffAccount({ email, name: "Staf Utuh", password: PASSPHRASE });
+    env.roles.set(u.id, ["fo_cashier"]);
+    const c = new Client(env.auth);
+    await c.signIn(email);
+    await env.h.admin.query("update auth_session set locked_at = now() where user_id = $1", [u.id]);
+    req.headers = c.headers();
+    const late = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A) => {
+      await new Promise((r) => setTimeout(r, 100));
+      return f(...a);
+    };
+    serve.auth = async () => ({ ...env.auth, checkSession: late(env.auth.checkSession), ownSecurity: late(env.auth.ownSecurity) }) as Auth;
+    // read as it is sent, not after all is there: a part that comes later leaves a <template> in its place
+    const html = await new Response(await renderToReadableStream(await lockPage({ searchParams: Promise.resolve({}) }))).text();
+    expect(html).toContain("Buka Kunci");
+    expect(html).toContain(`<input type="hidden" name="akun" value="${u.id}"/>`); // without it the password is refused as "belum siap"
+    expect(html).toContain(`<strong>${email}</strong>`); // drawn later it moves the button down
+    expect(html).not.toContain("<template");
   });
 
   it("an auth service that cannot answer keeps the screen", async () => {

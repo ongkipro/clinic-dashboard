@@ -25,7 +25,8 @@ export async function PlansPart({ ctx, patient, books }: { ctx: RenderedContext;
       {d.next && <p className="m-0 text-sm">{`Janji berikutnya ${when(d.next.starts_at, d.timezone)}, ${d.next.branch}.`}</p>}
       {d.plans.map((p) => <OnePlan key={p.id} p={p} ctx={ctx} patient={patient} today={d.today} goals={d.goals} sessions={planSessions(p, d.given, d.booked, d.today)} />)}
       <div className="flex min-w-0 flex-wrap gap-2 border-t border-border pt-4">
-        {books && !d.next && d.plans.some((p) => nextStep(p)) && <Button asChild><Link href={`/jadwal/baru?pasien=${patient}`} className="no-underline"><CalendarPlus aria-hidden="true" />Buat Janji Tahap Berikutnya</Link></Button>}
+        {/* outline: the strong Buat Janji stands in the head of the profile, for the same people and to the same page */}
+        {books && !d.next && d.plans.some((p) => nextStep(p)) && <Button asChild variant="outline"><Link href={`/jadwal/baru?pasien=${patient}`} className="no-underline"><CalendarPlus aria-hidden="true" />Buat Janji Tahap Berikutnya</Link></Button>}
         {books && d.plans.some((p) => nextStep(p)?.items.some((i) => i.kind === "service" && i.qty - (i.state?.done ?? 0) > 1)) && <Button asChild variant="outline"><Link href={`/jadwal/rangkaian?pasien=${patient}`} prefetch={false} className="no-underline"><CalendarDays aria-hidden="true" />Jadwalkan Rangkaian</Link></Button>}
         <Button asChild variant="outline"><Link href={`/pasien/${patient}/rencana`} prefetch={false} className="no-underline"><Printer aria-hidden="true" />Lembar Rencana</Link></Button>
       </div>

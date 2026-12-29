@@ -58,10 +58,11 @@ function Lane({ b, c, kind, nowMs, book }: { b: DayBoard; c: Column; kind: Colum
       </ul>
       {book && c.free.length > 0 && (
         <ul aria-label={`Waktu kosong ${c.name}`} className="m-0 list-none p-0">
+          {/* a whole hour stands at the axis already: with a mouse it shows on the place under the pointer, on a touch screen always, since nothing else says that it can be pressed */}
           {c.free.map((s) => (
             <li key={s.from} className="absolute inset-x-0" style={at(b, s)}>
               <Link href={book(c, s.start)} prefetch={false} className="group/free flex h-full min-w-0 items-start gap-1 border border-transparent px-2 pt-0.5 text-muted-foreground no-underline hover:border-primary/40 hover:bg-tint-select hover:text-foreground focus-visible:z-10 focus-visible:bg-tint-select focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-pressed">
-                <span className="sr-only">{`Buat janji ${c.name} jam `}</span><span className="tabular text-xs leading-4">{dot(s.start)}</span>
+                <span className="sr-only">{`Buat janji ${c.name} jam `}</span><span className={cn("tabular text-xs leading-4", s.start.endsWith(":00") && "pointer-fine:opacity-0 group-hover/free:opacity-100 group-focus-visible/free:opacity-100")}>{dot(s.start)}</span>
                 <Plus aria-hidden="true" className="mt-px ml-auto size-3.5 opacity-0 group-hover/free:opacity-100 group-focus-visible/free:opacity-100" />
               </Link>
             </li>

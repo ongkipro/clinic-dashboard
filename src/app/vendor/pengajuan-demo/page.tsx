@@ -197,7 +197,7 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
                       </div>
                       <div>
                         <dt>Tindak lanjut</dt>
-                        <dd className="[&>div]:justify-items-end"><When a={a} today={today} /></dd>
+                        <dd><When a={a} today={today} /></dd>
                       </div>
                       <div>
                         <dt>Diajukan</dt>

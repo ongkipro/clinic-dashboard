@@ -43,13 +43,14 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; getAttribute(n: string): Promise<string | null>; evaluate<T>(f: (e: Element) => T): Promise<T>;
   waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; isDisabled(): Promise<boolean>; nth(i: number): Locator; inputValue(): Promise<string>; selectOption(v: string | object): Promise<unknown>; evaluateAll<T>(f: (e: Element[]) => T): Promise<T>; allInnerTexts(): Promise<string[]>; getByText(t: string, o?: { exact?: boolean }): Locator;
-  evaluate<T>(f: (e: Element) => T): Promise<T>;
+  evaluate<T>(f: (e: Element) => T): Promise<T>; focus(): Promise<void>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: { waitUntil?: "load" | "commit" }): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
   getByLabel(t: string, o?: { exact?: boolean }): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string | RegExp): Locator; locator(s: string): Locator; url(): string;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
+  on(e: "request", f: (r: { method(): string; url(): string }) => void): void; off(e: "request", f: (r: { method(): string; url(): string }) => void): void;
 };
 async function signIn(page: Page, email: string, totpRole = true) {
   await page.goto(`${BASE}/masuk`);
@@ -130,12 +131,19 @@ try {
   flow.push(["old links /jadwal?aksi=baru and ?pasien= open Janji Baru (branch, date and patient kept)", oldNew.includes("/jadwal/baru?") && oldNew.includes(seed.days[2]) && f.url().includes(seed.fresh) && (await main(f)).includes("Budi Baru")]);
   await layouts(f, `/jadwal/baru?cabang=${seed.b1}&pasien=${seed.fresh}`, "baru", "Layanan dan waktu"); // not the title: it is also in the loading fallback
 
-  // An empty form names each missing answer and books nothing.
+  // An empty form names each missing answer at its button, which is off, in reach and sends nothing. The refusal of the server: tests/scheduling/control-choices.test.ts.
   await f.goto(`${BASE}/jadwal/baru?cabang=${seed.b1}&tanggal=${seed.days[2]}`);
-  await form(f, "Simpan janji").getByRole("button", { name: "Simpan Janji" }).click();
-  await form(f, "Simpan janji").locator("[role=alert]").first().waitFor(); // FormNotice: several fields make it a list of links
-  const empty = await main(f);
-  flow.push(["an empty form names what is missing", ["Pilih pasien.", "Pilih layanan.", "Pilih lewat apa janji dibuat."].every((x) => empty.includes(x))]);
+  const save = form(f, "Simpan janji").getByRole("button", { name: "Simpan Janji" });
+  await save.waitFor(); await loaded(f);
+  let sent = 0;
+  const post = (r: { method(): string; url(): string }) => { if (r.method() === "POST" && r.url().startsWith(`${BASE}/jadwal/baru`)) sent++; };
+  f.on("request", post);
+  await save.focus();
+  const empty = await save.evaluate((b: Element) => (b === document.activeElement && b.getAttribute("aria-disabled") === "true" ? document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "" : "can be pressed"));
+  await f.keyboard.press("Enter");
+  await f.waitForTimeout(500);
+  f.off("request", post);
+  flow.push(["an empty form names what is missing and sends nothing", empty === "Pilih pasien, layanan, jam, dan lewat apa janji dibuat lebih dulu." && sent === 0]);
   await f.screenshot({ path: `${OUT}/baru-kosong-1440.png`, fullPage: true });
 
   // Rank 19 and booking: search, service, slot of dr. Ayu whose permit ended the day before.
