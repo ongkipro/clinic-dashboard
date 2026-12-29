@@ -145,7 +145,7 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
       {hasBar(site) ? (
         <nav
           aria-label={site.book ? "Buat janji atau hubungi klinik" : "Hubungi klinik"}
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-x-3 border-t border-[var(--separator)] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-stretch gap-x-[12px] border-t border-[var(--separator)] bg-white px-[16px] pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
         >
           {site.book ? <a href={site.book} className={siteButton("default", BAR_BUTTON)}>Buat Janji</a> : null}
           {site.whatsapp ? (
@@ -159,5 +159,6 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
   );
 }
 
-// One row at any text size: with 200 % text two rows would cover a quarter of a phone. The share of the width binds only there.
-const BAR_BUTTON = "min-w-0 flex-1 rounded-[min(var(--site-r-button),1.75rem)] px-2 text-center text-[length:min(1rem,6vw)] [overflow-wrap:normal]";
+// One row at any text size: with 200 % text two rows would cover a quarter of a phone. The share of the width binds only there, and the
+// distances stay in px, so that they leave the room to the words.
+const BAR_BUTTON = "min-w-0 flex-1 rounded-[min(var(--site-r-button),1.75rem)] px-[6px] text-center text-[length:min(1rem,5.6vw)] [overflow-wrap:normal]";

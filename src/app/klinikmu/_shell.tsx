@@ -3,8 +3,9 @@
 // (measured in its own em, so 200 % text counts) the other links move into Menu, a native disclosure.
 // Maker: KlinikMu is developed by TEMAN; the contracting party, NIB and contact come from Profil Vendor and stay hidden while they are placeholders.
 import { logFailure } from "../../lib/log";
-import { Flower2, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import type { ReactNode } from "react";
+import appSvg from "../../lib/icons/app.svg";
 import { formatPhone } from "../../lib/phone";
 import { appPool } from "../../modules/org/context/store";
 import { vendorIdentity } from "../../modules/vendor/profile/profile";
@@ -58,12 +59,9 @@ const MORE: { label: string; href: SitePath }[] = [
   { label: "Kontak", href: LINKS.kontak },
 ];
 
+/** The same drawing as the icon of the browser tab and of the app. */
 function BrandMark() {
-  return (
-    <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-field)] bg-[var(--tint)] text-[var(--on-tint)]">
-      <Flower2 className="size-4" />
-    </span>
-  );
+  return <img src={appSvg.src} width={32} height={32} alt="" className="block size-8 shrink-0" />;
 }
 
 export function SiteShell({ active, identity, wide = false, children }: { active: SitePath; identity: SiteIdentity; wide?: boolean; children: ReactNode }) {
@@ -109,7 +107,7 @@ export function SiteShell({ active, identity, wide = false, children }: { active
             <a
               href={LINKS.home}
               aria-current={active === "/" ? "page" : undefined}
-              className="mr-auto inline-flex min-h-11 items-center gap-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
+              className="mr-auto -ml-2 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-field)] px-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
             >
               <BrandMark />
               KlinikMu
