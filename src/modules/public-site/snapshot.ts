@@ -322,6 +322,16 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
   };
 }
 
+/** The price that stands for the whole treatment: the lowest published one of its branches. `from`: it does not hold at every branch, so it is said as
+    "Mulai dari". Worked out while reading, so sites published before this rule show it too; each branch keeps its own exact price in branchTariffs. */
+export function lowestTariff(t: Pick<PublicTreatmentDto, "tariff" | "branchTariffs">): { tariff: PublicTreatment["tariff"]; from: boolean } {
+  const all = t.branchTariffs.map((b) => b.tariff);
+  const amounts = all.flatMap((x) => (x.kind === "amount" ? [x] : []));
+  if (amounts.length === 0) return { tariff: all[0] ?? t.tariff, from: false };
+  const low = amounts.reduce((a, b) => (b.amount < a.amount ? b : a));
+  return { tariff: low, from: amounts.length < all.length || amounts.some((x) => x.amount !== low.amount) };
+}
+
 // Serve-time live branch window filtering + reason-free closure overlay (Finding #5 / D7).
 export function applyLiveBranchOverlay(
   dto: PublicSiteDto,
@@ -347,8 +357,7 @@ export function applyLiveBranchOverlay(
       const keptTariffs = t.branchTariffs.filter((bt) => kept.has(bt.branchSlug));
       // DEC-117 Row 10 P2: recompute top-level tariff from surviving branches so a hidden
       // branch's tariff never leaks on the filtered public site.
-      const nextTariff =
-        keptTariffs.find((bt) => bt.tariff.kind === "amount")?.tariff ?? keptTariffs[0]?.tariff ?? t.tariff;
+      const nextTariff = lowestTariff({ tariff: t.tariff, branchTariffs: keptTariffs }).tariff;
       return Object.freeze({
         ...t,
         tariff: nextTariff,

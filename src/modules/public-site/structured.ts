@@ -1,9 +1,9 @@
 // Structured data (schema.org) of the public clinic site: only facts that stand on the page (CLINIC-SITE.md 7). Never Review, AggregateRating, or a
 // price that is not published. `url` turns a path into the full address on the clinic's main host.
-import { LEGAL_TITLE } from "./pages";
+import { cityOf, LEGAL_TITLE, type SiteInput } from "./pages";
 import type { PublicDoctorDto } from "./doctors";
 import { toTreatmentJsonLd } from "./rules/rules";
-import type { PublicBranchDto, PublicSiteDto, PublicTreatmentDto } from "./snapshot";
+import { lowestTariff, type PublicBranchDto, type PublicSiteDto, type PublicTreatmentDto } from "./snapshot";
 
 type Url = (path: string) => string;
 type Ld = Record<string, unknown>;
@@ -23,7 +23,7 @@ export function homeLd(dto: PublicSiteDto, url: Url): Ld {
     "@context": CONTEXT, "@type": "MedicalClinic", "@id": clinicId(url), name: dto.brand, url: url("/"), description: dto.oneLine ?? undefined,
     logo: dto.logo ? url(dto.logo) : undefined, image: dto.heroPhoto ? url(dto.heroPhoto) : undefined,
     // one place: its own facts; several: each branch has its entry on its own page
-    ...(dto.branches.length === 1 ? place(dto.branches[0]) : dto.sections.branches ? { subOrganization: dto.branches.map((b) => ({ "@type": "MedicalClinic", "@id": `${url(`/cabang/${b.slug}`)}#cabang`, name: branchName(dto, b), url: url(`/cabang/${b.slug}`), address: address(b) })) } : {}),
+    ...(!dto.sections.branches ? {} : dto.branches.length === 1 ? place(dto.branches[0]) : { subOrganization: dto.branches.map((b) => ({ "@type": "MedicalClinic", "@id": `${url(`/cabang/${b.slug}`)}#cabang`, name: branchName(dto, b), url: url(`/cabang/${b.slug}`), address: address(b) })) }),
   };
 }
 
@@ -47,8 +47,17 @@ export function branchLd(dto: PublicSiteDto, b: PublicBranchDto, url: Url): Ld {
 
 export function treatmentLd(dto: PublicSiteDto, t: PublicTreatmentDto, url: Url): Ld {
   const path = `/perawatan/${t.slug}`;
-  const entry = { ...toTreatmentJsonLd(t, dto.brand, url(path)), "@context": undefined }; // the graph names it once; JSON leaves an undefined out
-  return { "@context": CONTEXT, "@graph": [entry, crumbs(url, [["Beranda", "/"], ["Perawatan", "/perawatan"], [t.name, path]])] };
+  const id = `${url(path)}#perawatan`;
+  const { tariff, from } = lowestTariff(t);
+  // schema.org gives a MedicalProcedure neither a provider nor a price: the clinic has the service, and makes the offer.
+  const clinic: Ld = {
+    "@type": "MedicalClinic", "@id": clinicId(url), name: dto.brand, url: url("/"), availableService: { "@id": id },
+    ...(tariff.kind === "amount" ? { makesOffer: {
+      ...(from ? { "@type": "AggregateOffer", lowPrice: tariff.amount } : { "@type": "Offer", price: tariff.amount }), priceCurrency: "IDR",
+      itemOffered: { "@type": "Service", name: t.name, url: url(path) },
+    } } : {}),
+  };
+  return { "@context": CONTEXT, "@graph": [{ ...toTreatmentJsonLd(t, url(path)), "@id": id }, clinic, crumbs(url, [["Beranda", "/"], ["Perawatan", "/perawatan"], [t.name, path]])] };
 }
 
 export function doctorLd(dto: PublicSiteDto, d: PublicDoctorDto, url: Url): Ld {
@@ -62,17 +71,33 @@ export function doctorLd(dto: PublicSiteDto, d: PublicDoctorDto, url: Url): Ld {
   ] };
 }
 
-/** Title and description of each page: {Perawatan} di {Klinik}, {Kota}. The city only when it is one. */
-export function pageWords(dto: PublicSiteDto, city: string | null) {
+const list = new Intl.ListFormat("id", { type: "conjunction" });
+const named = (parts: (string | false)[]) => list.format(parts.filter((p): p is string => p !== false));
+
+/** Title and description of each page: {Perawatan} di {Klinik}, {Kota}. The city only when it is one and the clinic shows its branches. A description names
+    only what its page has: no "janji temu" while no booking can be finished, no schedule, map or hours that are not there. */
+export function pageWords({ dto, bookingOpen }: Pick<SiteInput, "dto" | "bookingOpen">) {
+  const city = cityOf(dto), { sections } = dto;
   const at = city ? `${dto.brand}, ${city}` : dto.brand;
+  const home = named([sections.treatments && dto.treatments.length > 0 && "perawatan", sections.branches && "cabang", bookingOpen && "janji temu"]);
   return {
-    home: { title: city ? `${dto.brand}, klinik kecantikan di ${city}` : `${dto.brand}, klinik kecantikan`, description: dto.oneLine ?? `Informasi perawatan, cabang, dan janji temu ${dto.brand}.` },
-    treatments: { title: `Perawatan di ${at}`, description: `Daftar perawatan di ${dto.brand}: tujuan, durasi, dan siapa yang melakukannya.` },
-    treatment: (t: PublicTreatmentDto, its: string | null) => ({ title: `${t.name} di ${its ? `${dto.brand}, ${its}` : dto.brand}`, description: `${t.name} di ${dto.brand}. ${t.purpose}`.slice(0, 155) }),
-    doctors: { title: `Dokter di ${at}`, description: `Dokter yang praktik di ${dto.brand}, dengan jadwal dan nomor SIP.` },
-    doctor: (d: PublicDoctorDto) => ({ title: `${d.name} di ${dto.brand}`, description: `Profil dan jadwal praktik ${d.name} di ${dto.brand}.` }),
-    branches: { title: `Cabang ${at}`, description: `Alamat dan jam buka cabang ${dto.brand}.` },
-    branch: (b: PublicBranchDto) => ({ title: `${b.name}, ${dto.brand}`, description: b.address ? `${b.name}: ${b.address}. Jam buka, peta, dan janji temu.` : `Jam buka dan janji temu ${b.name}.` }),
-    legal: (kind: keyof typeof LEGAL_TITLE) => ({ title: `${LEGAL_TITLE[kind]}, ${dto.brand}`, description: `${LEGAL_TITLE[kind]} ${dto.brand}.` }),
+    home: { title: city ? `${dto.brand}, klinik kecantikan di ${city}` : `${dto.brand}, klinik kecantikan`, description: dto.oneLine ?? (home ? `Informasi ${home} ${dto.brand}.` : `${dto.brand}, klinik kecantikan.`) },
+    treatments: { title: `Perawatan di ${at}`, description: `Daftar perawatan di ${dto.brand}${dto.treatments.length > 0 ? `: ${named(["tujuan", dto.treatments.some((t) => t.duration) && "durasi"])}` : ""}.` },
+    treatment: (t: PublicTreatmentDto) => {
+      const its = cityOf(dto, t.branchSlugs);
+      return { title: `${t.name} di ${its ? `${dto.brand}, ${its}` : dto.brand}`, description: `${t.name} di ${dto.brand}. ${t.purpose}`.slice(0, 155) };
+    },
+    doctors: (shown: readonly PublicDoctorDto[]) => {
+      const has = named([shown.some((d) => d.scheduleSummary) && "jadwal", shown.some((d) => d.sipNumbers.length > 0) && "nomor SIP"]);
+      return { title: `Dokter di ${at}`, description: `Dokter yang praktik di ${dto.brand}${has && `, dengan ${has}`}.` };
+    },
+    doctor: (d: PublicDoctorDto) => ({ title: `${d.name} di ${dto.brand}`, description: `Profil ${d.scheduleSummary ? "dan jadwal praktik " : ""}${d.name} di ${dto.brand}.` }),
+    branches: { title: `Cabang ${at}`, description: `${sentence(named([dto.branches.some((b) => b.address) && "alamat", dto.branches.some((b) => b.hours.length > 0) && "jam buka"]) || "daftar")} cabang ${dto.brand}.` },
+    branch: (b: PublicBranchDto) => {
+      const has = named([b.hours.length > 0 && "jam buka", b.mapUrl !== null && "peta", bookingOpen && "janji temu"]);
+      return { title: `${b.name}, ${dto.brand}`, description: [`${b.name}${b.address ? `: ${b.address}` : `, ${dto.brand}`}.`, has && `${sentence(has)}.`].filter(Boolean).join(" ") };
+    },
   };
 }
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
+export const legalWords = (dto: PublicSiteDto, kind: keyof typeof LEGAL_TITLE) => ({ title: `${LEGAL_TITLE[kind]}, ${dto.brand}`, description: `${LEGAL_TITLE[kind]} ${dto.brand}.` });

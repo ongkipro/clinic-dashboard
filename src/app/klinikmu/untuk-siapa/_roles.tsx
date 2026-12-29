@@ -57,7 +57,7 @@ const NURSE = [
 
 export const ROLES: readonly Role[] = [
   { who: "Owner", page: "Ringkasan Owner", tone: "f1", icon: ClipboardCheck, asks: "“Ada yang perlu saya putuskan hari ini?”",
-    view: <Shot pic={owner} name="Ringkasan Owner" alt="Ringkasan Owner untuk semua cabang: tiga persetujuan menunggu, uang masuk, layanan selesai, kunjungan pasien, dan rata-rata per tagihan" />,
+    view: <Shot pic={owner} name="Ringkasan Owner" alt="Ringkasan Owner untuk semua cabang: uang masuk, layanan selesai, kunjungan pasien, dan rata-rata per tagihan" />,
     lines: ["Diskon, refund, dan komisi yang menunggu keputusan Anda terkumpul di satu daftar.", "Uang masuk dan layanan selesai dibandingkan dengan periode sebelumnya.", "Lihat semua cabang sekaligus, atau bandingkan satu dengan yang lain."], href: LINKS.komisi, link: "Komisi dan keuangan" },
   { who: "Resepsionis dan kasir", page: "Hari Ini", tone: "f2", icon: CalendarDays, asks: "“Siapa yang datang berikutnya?”",
     view: <Shot pic={resepsionis} name="Halaman Hari Ini" alt="Daftar pasien yang belum datang, dengan jam, nama, perawatan, dan tombol Pasien Datang di setiap baris" />,
@@ -82,7 +82,7 @@ export const CoatRack = () => (
     <ul className="m-0 grid list-none grid-cols-1 gap-y-6 p-0 @min-[17em]:grid-cols-2 @min-[27em]:grid-cols-3">
       {ROLES.map((r) => (
         <li key={r.who} className={`${r.tone} min-w-0 text-center`}>
-          <span aria-hidden="true" className="relative block">
+          <span aria-hidden="true" className="relative hidden @min-[17em]:block">
             <span className="absolute inset-x-0 top-0 h-1.5 bg-[var(--tint-done)]" />
             <svg viewBox="0 0 96 104" fill="none" focusable="false" className="relative mx-auto block h-[6.5rem] w-auto">
               <path d="M48 3v11" stroke="var(--label-2)" strokeWidth="4" strokeLinecap="round" />

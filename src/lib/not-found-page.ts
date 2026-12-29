@@ -29,6 +29,7 @@ const FLOWER = `${MARK}<path d="M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8
 const SHIELD = `${MARK}<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>`;
 
 export const NOT_FOUND_CSS = `.nf{--m:#0A6E86;--a:#07505F;--g:#F0FAFE;--g2:#F3F7FF;--s:#D4F3FE;--d:#86BFCD;box-sizing:border-box;display:grid;grid-template-rows:auto 1fr;min-height:100vh;min-height:100dvh;margin:0;background:linear-gradient(160deg,var(--g),var(--g2));color:#101418;font:400 1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}
+.nf-site .nf-mark{background:var(--m)}
 .nf-console{--m:#4A55A2;--a:#363E77;--g:#F5F7FF;--g2:#F8F5FF;--s:#E3E8FF;--d:#A6AED6}
 .nf *{box-sizing:border-box}
 .nf-side{display:grid;gap:8px;justify-items:center;padding:16px 16px 0}
@@ -55,7 +56,7 @@ export const NOT_FOUND_CSS = `.nf{--m:#0A6E86;--a:#07505F;--g:#F0FAFE;--g2:#F3F7
 /** The page's body, for the proxy's document and for the not-found files of Next. Constant text only: nothing of the request goes in. */
 export function notFoundBody(host: Page): string {
   const c = COPY[host];
-  return `<main class="nf${c.console ? " nf-console" : host === "booking" || host === "busy" || host === "clinic" ? " nf-calm" : ""}"><div class="nf-side">${c.brand ? `<p class="nf-brand">${c.console ? SHIELD : FLOWER}${c.brand}</p>` : ""}${NOT_FOUND_SCENE}</div><div class="nf-panel"><div class="nf-body"><h1>${c.title}</h1><p class="nf-text">${c.text}</p>${c.link ? `<a class="nf-link" href="${c.link.href}">${c.link.label}</a>` : ""}</div></div></main>`;
+  return `<main class="nf${c.console ? " nf-console" : host === "site" ? " nf-site" : host === "booking" || host === "busy" || host === "clinic" ? " nf-calm" : ""}"><div class="nf-side">${c.brand ? `<p class="nf-brand">${c.console ? SHIELD : FLOWER}${c.brand}</p>` : ""}${NOT_FOUND_SCENE}</div><div class="nf-panel"><div class="nf-body"><h1>${c.title}</h1><p class="nf-text">${c.text}</p>${c.link ? `<a class="nf-link" href="${c.link.href}">${c.link.label}</a>` : ""}</div></div></main>`;
 }
 
 export function notFoundDocument(host: Page, nonce: string): string {

@@ -13,7 +13,7 @@ const ROW = "grid grid-cols-1 gap-x-4 @min-[18em]:grid-cols-[minmax(0,1fr)_auto]
 // A vessel of 2.550.000 rupiah; `fill` is its level in per cent, drawn in SVG so that no inline style is needed.
 const Vessel = ({ name, sum, fill, tone, note }: { name: string; sum: string; fill: number; tone: string; note: string }) => (
   <div className={`${tone} grid min-w-0 grid-cols-1 items-end gap-x-4 gap-y-3 @min-[18em]:grid-cols-[4.5rem_minmax(0,1fr)] @min-[44em]:grid-cols-1 @min-[44em]:gap-y-4`}>
-    <div aria-hidden="true" className="max-w-[9rem] @min-[44em]:max-w-none">
+    <div aria-hidden="true" className="max-w-[9rem]">
       <div className="h-1 rounded-full bg-[var(--c)]" />
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="mx-1.5 block h-20 w-[calc(100%-0.75rem)] rounded-b-[var(--radius-panel)] border-2 border-t-0 border-[var(--c)] bg-[var(--surface)] @min-[44em]:h-36">
         <rect y={100 - fill} width="100" height={fill} fill="var(--c)" opacity=".82" />
@@ -96,7 +96,7 @@ export function Kasir() {
             <p className={`${BODY} mt-4 max-w-[60ch]`}>Satu halaman menjumlahkan paket, saldo, dan DP yang belum dipakai, untuk setiap cabang. Di aplikasi, jumlah ini bernama Kewajiban prabayar. Periksa angkanya sebelum membeli alat baru dari uang di rekening.</p>
             <h3 className={`${H3} mt-8`}>Cara bayar boleh dicampur</h3>
             <p className={`${BODY} mb-6 mt-1.5 max-w-[60ch]`}>Tunai, EDC, transfer, QRIS, dan saldo pasien bisa dipakai dalam satu tagihan. Tindakan yang sudah dikerjakan tetapi belum lunas dicatat sebagai piutang atas nama pasien. Kasir mencatat QRIS, EDC, dan transfer setelah uangnya diterima.</p>
-            <Waits>Pembayaran online otomatis menunggu akun penyedia pembayaran.</Waits>
+            <Waits>Pasien belum bisa membayar online. Sambungan ke penyedia pembayaran belum selesai dibuat.</Waits>
           </div>
           <div className="min-w-0 @min-[56em]:order-first">
             <Shot pic={kewajiban} phone={kewajibanHp} name="Piutang dan Kewajiban Layanan" alt="Rincian kewajiban ke pasien: layanan yang sudah dibayar tetapi belum diberikan, paket, saldo pasien, dan DP booking" />

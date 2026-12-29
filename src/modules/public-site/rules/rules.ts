@@ -309,23 +309,14 @@ export function toTreatmentMeta(dto: PublicTreatment, brand: string) {
   };
 }
 
-export function toTreatmentJsonLd(dto: PublicTreatment, brand: string, pageUrl: string): Record<string, unknown> {
-  const base: Record<string, unknown> = {
-    "@context": "https://schema.org",
+// Without a price or the clinic: schema.org lists neither for a MedicalProcedure (structured.ts puts both on the clinic).
+export function toTreatmentJsonLd(dto: PublicTreatment, pageUrl: string): Record<string, unknown> {
+  return {
     "@type": "MedicalProcedure",
     name: dto.name,
     description: dto.purpose,
     url: pageUrl,
-    provider: { "@type": "MedicalClinic", name: brand },
   };
-  if (dto.tariff.kind === "amount") {
-    base.offers = {
-      "@type": "Offer",
-      priceCurrency: "IDR",
-      price: dto.tariff.amount,
-    };
-  }
-  return base;
 }
 
 export const CHECKLIST = [

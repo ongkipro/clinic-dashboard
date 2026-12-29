@@ -118,13 +118,13 @@ export function SiteShell({ active, identity, wide = false, children }: { active
               {TOP.map((i) => item(i.label, i.href))}
               {masuk && item("Masuk", masuk)}
             </nav>
-            <a
+            {/* Not on its own page: there it would lead nowhere. */}
+            {active !== LINKS.demo && <a
               href={LINKS.demo}
-              aria-current={active === LINKS.demo ? "page" : undefined}
               className="inline-flex min-h-11 items-center rounded-[var(--radius-field)] bg-[var(--tint-soft)] px-3 text-[1rem] @min-[30em]:px-4 font-semibold text-[var(--tint-ink)] no-underline hover:bg-[var(--tint-select-hover)] active:bg-[var(--tint-select-active)]"
             >
               Ajukan Demo
-            </a>
+            </a>}
             {/* Without room for the row: the same links and the rest of the site in a native disclosure, so the menu needs no JavaScript. */}
             <MenuBox className="group @min-[60em]:hidden">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-field)] px-2 font-medium text-[var(--label-2)] hover:bg-[var(--surface-2)] active:bg-[var(--pressed)] group-open:bg-[var(--surface-2)] group-open:text-[var(--label)] [&::-webkit-details-marker]:hidden">
@@ -137,7 +137,7 @@ export function SiteShell({ active, identity, wide = false, children }: { active
                 className="absolute inset-x-0 top-full z-10 grid max-h-[75dvh] grid-cols-[repeat(auto-fit,minmax(9em,1fr))] overflow-y-auto border-y border-[var(--border)] bg-[var(--surface)] px-1 py-2 shadow-md"
               >
                 {[...TOP, ...MORE].map((i) => item(i.label, i.href, true))}
-                {masuk && item("Masuk", masuk, true)}
+                {masuk && <div className="col-span-full mt-1 grid border-t border-[var(--border)] pt-1">{item("Masuk", masuk, true)}</div>}
               </nav>
             </MenuBox>
           </div>

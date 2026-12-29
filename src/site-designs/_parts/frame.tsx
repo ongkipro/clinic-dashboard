@@ -8,6 +8,9 @@ export type SiteFrameProps = {
   children: ReactNode;
 };
 
+/** The phone's bar stands on every page with a way to book or to write; SiteRoot keeps the room for it. */
+export const hasBar = (site: SiteInfo) => Boolean(site.book || site.whatsapp);
+
 /** Shared page shell: header (it stays in view from 700 px; a phone keeps the room for the page), full-width cover + main content, footer, and mobile booking bar. */
 export function SiteFrame({ site, cover, children }: SiteFrameProps) {
   const onPhone = site.branches.length > 2 ? "max-[699px]:hidden" : ""; // on a phone, many branches are names that lead to their own page
@@ -57,11 +60,12 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
           ) : null}
 
           {site.book ? (
-            <a
-              href={site.book}
-              className={siteButton("outline", "hidden shrink-0 min-[700px]:inline-flex")}
-            >
+            <a href={site.book} className={siteButton("outline", "hidden shrink-0 min-[700px]:inline-flex")}>
               Buat Janji
+            </a>
+          ) : site.whatsapp ? (
+            <a href={site.whatsapp.href} target="_blank" rel="noopener noreferrer" aria-label={site.whatsapp.label} className={siteButton("outline", "hidden shrink-0 min-[700px]:inline-flex")}>
+              WhatsApp
             </a>
           ) : null}
         </div>
@@ -138,22 +142,15 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
         </div>
       </footer>
 
-      {site.book ? (
+      {hasBar(site) ? (
         <nav
-          aria-label="Buat janji atau hubungi klinik"
-          className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--separator)] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
+          aria-label={site.book ? "Buat janji atau hubungi klinik" : "Hubungi klinik"}
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-x-3 border-t border-[var(--separator)] bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] group-has-[#persetujuan-pixel-judul]/site:hidden min-[700px]:hidden"
         >
-          <a href={site.book} className={siteButton("default", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-3 text-center [overflow-wrap:normal]")}>
-            Buat Janji
-          </a>
+          {site.book ? <a href={site.book} className={siteButton("default", BAR_BUTTON)}>Buat Janji</a> : null}
           {site.whatsapp ? (
-            <a
-              href={site.whatsapp.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={siteButton("outline", "grow basis-[min(100%,8.5rem)] rounded-[min(var(--site-r-button),1.75rem)] px-3 text-center [overflow-wrap:normal]")}
-            >
-              WhatsApp
+            <a href={site.whatsapp.href} target="_blank" rel="noopener noreferrer" className={siteButton(site.book ? "outline" : "default", BAR_BUTTON)}>
+              {site.book ? "WhatsApp" : site.whatsapp.label}
             </a>
           ) : null}
         </nav>
@@ -161,3 +158,6 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
     </>
   );
 }
+
+// One row at any text size: with 200 % text two rows would cover a quarter of a phone. The share of the width binds only there.
+const BAR_BUTTON = "min-w-0 flex-1 rounded-[min(var(--site-r-button),1.75rem)] px-2 text-center text-[length:min(1rem,6vw)] [overflow-wrap:normal]";

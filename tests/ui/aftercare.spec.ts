@@ -118,6 +118,8 @@ try {
   flow.push(["the visit day is written in words", /\d{1,2} (?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember) \d{4}/.test(opened)]);
   flow.push(["the session survives a reload", await (async () => { await p.goto(`${BASE}/aftercare/${L.code}`); await p.getByRole("heading", { name: "Facial Glow" }).waitFor(); return true; })()]);
   await layouts(p, `/aftercare/${L.code}`, "panduan", async () => { await p.getByRole("heading", { name: "Facial Glow" }).waitFor(); });
+  // BA-07: the instructions come before the empty message, also in the order of the page
+  flow.push(["the guide stands before Tulis ke Klinik", /Panduan Setelah Perawatan[\s\S]*Tulis ke Klinik/.test(await main())]);
   // the filter (six treatments; shown above five only): narrows, then filtered-empty with Hapus Filter
   await p.getByLabel("Cari panduan").fill("pelembap");
   const narrowed = await main();

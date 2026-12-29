@@ -8,7 +8,7 @@ import { type DesignPreview, readPreviewToken } from "../../../../../modules/pub
 import { siteLinks } from "../../../../../modules/public-site/links";
 import { askOf, buildPage, fixedSiteInfo, type PageAsk, type SiteInput } from "../../../../../modules/public-site/pages";
 import type { PageModel } from "../../../../../site-designs/_contract";
-import { SiteFrame } from "../../../../../site-designs/_parts/frame";
+import { hasBar, SiteFrame } from "../../../../../site-designs/_parts/frame";
 import { TEXT_LINK, WRAP } from "../../../../../site-designs/_parts/style";
 import { type Drawn, drawPage } from "../../../../../site-designs/_render";
 import { SiteRoot } from "../../../../../site-designs/_root";
@@ -58,7 +58,7 @@ export default async function PreviewPage({ params, searchParams }: { params: Pr
     else await designOpened(await appPool(), design.slug, design);
   }
   return (
-    <SiteRoot mood={site.look.mood} accent={site.look.accent} bar={Boolean(model?.site.book)}>
+    <SiteRoot mood={site.look.mood} accent={site.look.accent} bar={hasBar(model?.site ?? fixedSiteInfo(input, "legal"))}>
       <Note drawn={drawn} />
       {drawn?.node ?? (
         <SiteFrame site={fixedSiteInfo(input, "legal")}>

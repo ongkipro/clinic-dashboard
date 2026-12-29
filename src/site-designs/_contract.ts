@@ -23,8 +23,8 @@ export type SiteInfo = {
   menu: { label: string; href: string; current: boolean }[]; // only the sections the clinic shows
   legal: Link[]; // the three policies, always in the footer
   branches: BranchView[]; // every branch, for the footer; [] when the clinic hides its branches
-  book: string | null; // Buat Janji of this page; null while booking
-  whatsapp: WhatsApp; // the number that fits this page
+  book: string | null; // Buat Janji of this page; null while booking, and while the clinic cannot take a booking online: then `whatsapp` is the main button
+  whatsapp: WhatsApp; // the number that fits this page; null: no button at all, the address and the hours stand for it
 };
 
 export type BranchView = {
@@ -34,7 +34,7 @@ export type BranchView = {
   address: string | null;
   map: string | null; // outside link, new tab
   whatsapp: WhatsApp;
-  book: string;
+  book: string | null; // null: no booking online now
   zone: string; // WIB, WITA, WIT
   today: string | null; // "Buka hari ini 09.00 sampai 18.00", "Hari ini tutup"; null when no hours are known
   week: { day: string; hours: string; today: boolean }[]; // Monday first; [] when no hours are known
@@ -49,10 +49,13 @@ export type TreatmentView = {
   purpose: string;
   category: string | null; // label
   duration: string | null;
-  price: string; // the published price, or the sentence that it is explained at the consultation; never shortened
+  price: string; // the published price ("Mulai dari Rp..." when branches differ), or the sentence that it is explained at the consultation; never shortened
   priced: boolean; // false: `price` is that sentence
   photo: Picture | null;
 };
+
+/** A branch on the page of a treatment: its own exact price; `book` only with several branches. */
+export type TreatmentPlace = Pick<BranchView, "slug" | "name" | "href" | "address" | "map" | "whatsapp" | "today"> & { price: string | null; book: string | null };
 
 export type DoctorView = {
   slug: string;
@@ -65,17 +68,17 @@ export type DoctorView = {
   focus: string[];
   schedule: string | null;
   sip: { branch: string; number: string }[];
-  book: string;
+  book: string | null; // null: no booking online now
 };
 
 type Base = { site: SiteInfo };
 export type HomePage = Base & {
   page: "home";
   cover: Picture | null; // null: draw a SiteScene
-  sections: SectionId[]; // in the clinic's order, only those with something to show
+  sections: SectionId[]; // in the clinic's order, only those with something to show: no treatment, no "perawatan"; no booking online, no "cara"
   treatments: TreatmentView[]; // at most 6
   treatmentCount: number;
-  treatmentsHref: string | null; // null: the clinic hides the page
+  treatmentsHref: string | null; // null: the clinic hides the page, or nothing stands on it yet
   priceNote: string | null; // said once when no price is published
   doctors: DoctorView[]; // at most 4
   doctorCount: number;
@@ -100,11 +103,11 @@ export type TreatmentPage = Base & {
   priceDetail: string | null; // what the price includes
   result: string; // must be shown: "Hasil setiap orang berbeda."
   book: string | null; // null: not bookable online
-  branches: { slug: string; name: string; href: string; price: string | null; book: string | null }[]; // book: only with several branches
+  branches: TreatmentPlace[]; // where it is given; [] when the clinic hides its branches
   doctors: DoctorView[]; // practise at a branch that offers it; not "perform it"
 };
 export type DoctorsPage = Base & { page: "doctors"; intro: string; doctors: DoctorView[] };
-export type DoctorPage = Base & { page: "doctor"; back: Link; doctor: DoctorView };
+export type DoctorPage = Base & { page: "doctor"; back: Link; doctor: DoctorView; branches: BranchView[] }; // branches: where they practise
 export type BranchesPage = Base & { page: "branches"; intro: string; branches: BranchView[] };
 export type BranchPage = Base & {
   page: "branch";

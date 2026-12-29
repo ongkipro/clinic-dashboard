@@ -52,6 +52,7 @@ export function Doctors(model: DoctorsPage) {
                           </p>
                         ) : null}
                       </div>
+                      <span className="shrink-0 text-[0.9375rem] font-semibold text-tint-ink">{doctor.schedule ? "Lihat jadwal" : "Lihat profil"} <span aria-hidden="true">›</span></span>
                     </a>
                   </li>
                 );

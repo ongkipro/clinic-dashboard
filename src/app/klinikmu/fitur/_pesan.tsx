@@ -69,7 +69,7 @@ export function Pesan() {
           <div className="min-w-0">
             <h2 id="h-hubungi" className={H2}>Setiap nama punya batas waktu</h2>
             <p className={`${BODY} mt-4 max-w-[60ch]`}>Yang terlambat ada di urutan teratas. Nomor telepon pasien disamarkan. Siapa pun yang membukanya tercatat di Log Audit.</p>
-            <div className="mt-6"><Waits>WhatsApp belum bisa dikirim dari KlinikMu. Pengingat dan kampanye bisa disiapkan, dan baru terkirim setelah akun WhatsApp resmi terhubung. Sampai saat itu, tim menelepon dari daftar.</Waits></div>
+            <div className="mt-6"><Waits>WhatsApp belum bisa dikirim dari KlinikMu. Pengingat dan kampanye bisa disiapkan, dan baru terkirim setelah akun WhatsApp resmi klinik Anda terhubung. Sampai saat itu, tim menelepon dari daftar.</Waits></div>
           </div>
           <Shot pic={tindak} phone={tindakHp} name="Tindak Lanjut" alt="Daftar Tindak Lanjut dengan dua pasien yang terlambat dihubungi, alasan, tanggal, dan tombol Tampilkan Nomor" />
         </div>

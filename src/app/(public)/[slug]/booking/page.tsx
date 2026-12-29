@@ -13,6 +13,9 @@ import {
   publicBookingIntentRef,
   verifyBookingCookiePayload,
 } from "../../../../modules/public-site/booking/db";
+import { onlineBookingOpen } from "../../../../modules/public-site/booking/open";
+import { buildPage } from "../../../../modules/public-site/pages";
+import { siteInput } from "../_load";
 import { resolveHostName, turnstileKeys } from "../../../../modules/public-site/hosts";
 import { FixedPage, loadPublicSite, NEUTRAL_NOT_FOUND_META } from "../_shared";
 import {
@@ -21,6 +24,7 @@ import {
   isDate,
   isSlot,
   payBy,
+  phoneLink,
   prefill,
   type Query,
   doctorBranches,
@@ -34,7 +38,7 @@ import {
   WRONG_TEXT,
   wrongFields,
 } from "../../../../modules/public-site/booking/model";
-import { BookingUnavailable, BookingView, type BookingViewState, type SlotOption } from "./view";
+import { BookingClosed, BookingUnavailable, BookingView, type BookingViewState, type SlotOption } from "./view";
 
 // Blocking dynamic route so closed/unpublished/unknown tenants never stream stale/partial state. No Suspense around it: streamed content
 // is put in place by a script, so a visitor without JavaScript would only ever see the grey placeholder.
@@ -95,6 +99,8 @@ export default async function PublicBookingPage({
     return <BookingUnavailable />;
   }
 
+  // No code can be sent: the page says so before anything is typed. The code route keeps its own checks.
+  const open = await onlineBookingOpen(catalogRes.slug, db);
   const pf = prefill(q, catalogRes);
   const defaultStep = firstStep(pf);
   const requestedStep = parseStep(one(q.langkah), defaultStep);
@@ -135,7 +141,7 @@ export default async function PublicBookingPage({
   // The chosen date and the free ones after it. Without a chosen date the page opens on the first free one, not on a full today.
   const free: { date: string; slots: SlotOption[] }[] = [];
   const scanFrom = chosenDate;
-  if (step === 2 && pf.treatmentSlug && effectiveBranchSlug) {
+  if (open && step === 2 && pf.treatmentSlug && effectiveBranchSlug) {
     for (let i = 0; i < SCAN_DAYS && free.length <= NEXT_DATES; i++) {
       const date = addDays(scanFrom, i);
       const res = await getPublicBookingSlots(db, {
@@ -194,6 +200,11 @@ export default async function PublicBookingPage({
   const typed = typedPayload?.slug === catalogRes.slug && typedPayload.untuk === typedKey({ get: (k) => one(q[k]) }) ? typedPayload : null;
   const wrong = step === 3 ? wrongFields(errCode) : [];
   const wrongCode = step === 4 && errCode === "otp_salah";
+  const branchHere = catalogRes.branches.find((b) => b.slug === effectiveBranchSlug) ?? catalogRes.branches[0] ?? null;
+  const sourcePage = pf.source.startsWith("situs-") ? (pf.source.slice("situs-".length) as "beranda" | "perawatan" | "cabang" | "dokter") : "beranda";
+  const waOf = (number: string | null | undefined) => whatsappLink(number ?? null, { brand: catalogRes.brand, page: sourcePage });
+  // The code did not go out, or cannot any more: what was typed stays on the page, and the clinic is one press away.
+  const notSent = errCode === "kirim_gagal" || (step === 3 && !open && errCode !== "");
   let bookedBranch: (typeof catalogRes.branches)[number] | undefined;
   if (finished && own && confirmedCode && confirmedKind) {
     // The signed confirmation holds slugs and the time; the names come from the live catalogue, the address from the published site.
@@ -230,7 +241,7 @@ export default async function PublicBookingPage({
       sesi_berakhir: "Pembuatan janji ini sudah tidak berlaku di perangkat ini. Pilih waktu lagi, lalu minta kode baru.",
       batas_permintaan: "Terlalu banyak permintaan kode. Tunggu beberapa menit lalu coba lagi.",
       tunggu_kode: "Kode baru saja dikirim. Tunggu 1 menit, lalu tekan Kirim Ulang Kode lagi.",
-      kirim_gagal: "Kode OTP belum dapat dikirim. Silakan coba lagi beberapa saat.",
+      kirim_gagal: "Kode OTP belum dapat dikirim. Coba lagi beberapa saat, atau hubungi klinik.",
       masih_ditahan: "Nomor ini masih punya booking yang menunggu DP. Bayar DP booking itu, atau hubungi klinik untuk mengubahnya.",
       slot_penuh: "Waktu yang dipilih sudah terisi. Silakan pilih waktu lain.",
       tidak_tersedia: "Janji online belum bisa dibuat untuk pilihan ini. Pilih waktu lain, atau hubungi klinik.",
@@ -238,24 +249,37 @@ export default async function PublicBookingPage({
     };
     // HYG-AUDIT-22: a step 3 refusal returns here with the choices kept (otp route); the personal data never travels in the URL,
     // so it comes back from the cookie, and without that the patient is told to fill it in again.
-    const again = step !== 3 ? "" : typed ? " Isian Anda masih ada di bawah. Perbaiki yang perlu, lalu kirim lagi." : " Layanan dan waktu pilihan Anda tetap; isi ulang data diri lalu kirim lagi.";
+    const again = step !== 3 ? "" : notSent ? (typed ? " Isian Anda masih ada di bawah." : " Layanan dan waktu pilihan Anda tetap.") : typed ? " Isian Anda masih ada di bawah. Perbaiki yang perlu, lalu kirim lagi." : " Layanan dan waktu pilihan Anda tetap; isi ulang data diri lalu kirim lagi.";
     state = {
       kind: "error",
-      message: `${wrongCode && /^[1-9]$/.test(one(q.sisa)) ? `Kode OTP belum cocok. Sisa ${one(q.sisa)} percobaan.` : messages[errCode] ?? (wrong.length > 1 ? "Beberapa isian belum benar." : wrong.length === 1 ? WRONG_TEXT[wrong[0]] : "Permintaan tidak dapat diproses. Silakan coba lagi.")}${again}`,
+      message: `${notSent && !open && step === 3 ? "Kode OTP tidak dapat dikirim saat ini, jadi janji ini belum dibuat. Hubungi klinik untuk membuat janji." : wrongCode && /^[1-9]$/.test(one(q.sisa)) ? `Kode OTP belum cocok. Sisa ${one(q.sisa)} percobaan.` : messages[errCode] ?? (wrong.length > 1 ? "Beberapa isian belum benar." : wrong.length === 1 ? WRONG_TEXT[wrong[0]] : "Permintaan tidak dapat diproses. Silakan coba lagi.")}${again}`,
       // One field to repair on this step: no way out that throws the whole booking away beside it.
-      retryHref: wrong.length > 0 || wrongCode ? null : "/booking",
+      retryHref: wrong.length > 0 || wrongCode || notSent ? null : "/booking",
+      contact: notSent || errCode === "verifikasi" || errCode === "tidak_tersedia"
+        ? { link: waOf(branchHere?.whatsapp) ?? phoneLink(branchHere?.whatsapp), address: site.dto.sections?.branches ? site.dto.branches.find((b) => b.slug === branchHere?.slug)?.address ?? null : null }
+        : null,
     };
   }
 
-  const branchForWa =
-    bookedBranch ??
-    catalogRes.branches.find((b) => b.slug === effectiveBranchSlug) ?? catalogRes.branches[0] ?? null;
-  const wa = whatsappLink(branchForWa?.whatsapp ?? null, {
-    brand: catalogRes.brand,
-    page: pf.source.startsWith("situs-")
-      ? (pf.source.slice("situs-".length) as "beranda" | "perawatan" | "cabang" | "dokter")
-      : "beranda",
-  });
+  // A patient who already has a code, a booking or a filled form goes on; anybody else learns it here, at the start.
+  if (!open && state.kind !== "confirmed" && step !== 4 && !(step === 3 && errCode)) {
+    const shown = buildPage(await siteInput(site, false), { page: "branches" }); // null: the clinic keeps its addresses off its site
+    const views = shown?.page === "branches" ? shown.branches : [];
+    const here = catalogRes.branches.filter((b) => offeredAt.includes(b.slug));
+    return (
+      <FixedPage site={site} kind="booking">
+        <BookingClosed
+          brand={catalogRes.brand}
+          branches={[...here].sort((a, b) => Number(b.slug === effectiveBranchSlug) - Number(a.slug === effectiveBranchSlug)).map((b) => (
+            { slug: b.slug, name: b.name, view: views.find((x) => x.slug === b.slug) ?? null, link: waOf(b.whatsapp) ?? phoneLink(b.whatsapp) }
+          ))}
+        />
+      </FixedPage>
+    );
+  }
+
+  const branchForWa = bookedBranch ?? branchHere;
+  const wa = waOf(branchForWa?.whatsapp);
 
   const basePath = "/booking";
   // G-07: the widget renders only when a site key is configured; the proxy widens this page's CSP to match.

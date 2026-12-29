@@ -11,6 +11,7 @@ vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => nul
 
 const { CancelForm } = await import("../../src/app/(app)/jadwal/janji-forms");
 const { WeekHours } = await import("../../src/site-designs/_parts/section");
+const { Home } = await import("../../src/site-designs/contoh-studio/home");
 
 const read = (f: string) => readFileSync(`src/${f}`, "utf8");
 const forms = readdirSync("src/app/(app)", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => [f, read(`app/(app)/${f}`)] as const);
@@ -49,12 +50,19 @@ it("the clinic's own site: Hari ini is one piece, the menu follows the size of t
   const frame = read("site-designs/_parts/frame.tsx");
   expect(frame).toContain('<header className="@container/top ');
   expect(frame).toMatch(/@min-\[43\.75rem\]\/top:grid /);
-  expect(read("site-designs/contoh-studio/home.tsx")).toMatch(/order-first min-\[900px\]:col-span-full/);
+  // The line is the first text after the name, above the buttons in the same column; the branch facts stand beside them, never before it.
+  const branch = { slug: "kemang", name: "Kemang", href: "/cabang/kemang", address: "Jl. Kemang Raya 1", map: null, whatsapp: null, today: "Buka hari ini", zone: "WIB", week, book: null, changes: [], licence: null };
+  const site = { brand: "Klinik Senja", logo: null, line: "Perawatan berbasis evaluasi dokter.", city: "Jakarta", home: "/", menu: [], mood: "tenang", book: "/booking", whatsapp: null, legal: [], branches: [branch] };
+  for (const branches of [[branch], [branch, { ...branch, slug: "tebet", name: "Tebet" }], []]) {
+    const page = html(h(Home, { page: "home", site, cover: null, sections: [], treatments: [], treatmentCount: 0, treatmentsHref: null, branches, branchesHref: "/cabang", doctors: [], doctorCount: 0, doctorsHref: "/dokter", priceNote: null, steps: [] } as never));
+    expect(page).toMatch(/<\/h1><div[^>]*><div class="flex min-w-0 flex-col[^"]*"><p[^>]*>Perawatan berbasis evaluasi dokter\.<\/p>/);
+  }
 });
 
 it("the patient's page: without an appointment the guide fills the first column, and it is drawn once (NH-41)", () => {
   const page = read("app/(public)/aftercare/[token]/page.tsx");
   expect(page.match(/id="panduan"/g)).toHaveLength(1);
-  expect(page).toMatch(/\{beside && write\}\s*\{guideFirst && guide\}\s*<\/div>/);
-  expect(page).toContain("{!guideFirst && guide}");
+  expect(page).toContain("p.appointments.length === 0 && [guide, routine, products, plan, packages].find(Boolean)");
+  expect(page).toMatch(/\{lead\}\s*<\/div>/);
+  expect(page).toMatch(/\{rest\}\s*\{write\}/); // the instructions before the empty message, on a phone too (BA-07)
 });

@@ -1,6 +1,6 @@
 // T-005: host resolver unit tests (ARCH-3, SEC-21, API-1); the optional site host (HYG-AUDIT-93, DEC-219).
 import { describe, expect, it, vi } from "vitest";
-import { indexable, robotsTxt, siteMeta, siteOrigin, sitemapXml } from "../../src/app/klinikmu/_site";
+import { indexable, robotsTxt, SITE_PRIVACY_VERSION, siteMeta, siteOrigin, sitemapXml } from "../../src/app/klinikmu/_site";
 import {
   canonicalPath,
   clinicRoute,
@@ -293,6 +293,9 @@ describe("site host (HYG-AUDIT-93, DEC-219)", () => {
     }
     const xml = sitemapXml("https://site.example.test");
     expect([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])).toEqual(SITE_PAGES.map((p) => `https://site.example.test${p}`));
+    // A date only where the page itself carries one.
+    expect([...xml.matchAll(/<loc>[^<]*?(\/[a-z-]*)<\/loc><lastmod>([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([["/kebijakan-privasi", SITE_PRIVACY_VERSION]]);
+    expect(xml.match(/<lastmod>/g)).toHaveLength(1);
     const meta = siteMeta("/keamanan", "T", "D", prod);
     expect(meta.metadataBase?.toString()).toBe("https://site.example.test/");
     expect(meta.alternates?.canonical).toBe("/keamanan");

@@ -33,9 +33,10 @@ A page that is not in `pages` is the default's page inside the design's `theme`,
 
 ### Rules
 
-- A page is a plain, synchronous function of its model. `SiteFrame` is the outermost element: it brings the menu, the footer with the policies and the phone's Buat Janji bar.
+- A page is a plain, synchronous function of its model. `SiteFrame` is the outermost element: it brings the menu, the footer with the policies and the phone's bar.
 - Every address comes from the model. Never write one yourself: the preview and the clinic's own domain use other addresses.
-- Must be shown in full: one `h1`, the clinic's name, the policies, Buat Janji, every price or price sentence, `caution`, `result`. The renderer checks this on every request.
+- The main button is `MainWay` of `_parts/actions.tsx`: Buat Janji, or WhatsApp while the clinic cannot take a booking online (`site.book` is null). With neither, no button: `Places` says address and hours.
+- Must be shown in full: one `h1`, the clinic's name, the policies, Buat Janji (or WhatsApp in its place), every price or price sentence, `caution`, `result`. The renderer checks this on every request.
 - Allowed imports: `react`, `../_contract`, `../_registry` (type), `../_parts/*`, and files of the own folder (`.module.css`, `.svg`, `.webp`, `.jpg`).
 - Not allowed: `"use client"`, hooks, `async`, `dangerouslySetInnerHTML`, `<script>`, `<style>`, `<form>`, `<iframe>`, inline `style`, web fonts, `url()`, outside addresses.
 - Pictures in the folder need a `LICENCE.md`: source, licence, and the written consent of every person who can be recognised. Never before and after pictures.

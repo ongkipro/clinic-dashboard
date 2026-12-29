@@ -2,9 +2,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { homeLd } from "../../../modules/public-site/structured";
+import { homeLd, pageWords } from "../../../modules/public-site/structured";
 import { loadPage } from "./_load";
-import { DrawnPage, NEUTRAL_NOT_FOUND_META, pageMeta, urlOf, words } from "./_shared";
+import { DrawnPage, NEUTRAL_NOT_FOUND_META, pageMeta, urlOf } from "./_shared";
 
 // Drawn on every request (nonce, live closures). The 404 of what is not public comes from the proxy (sitePageShown): this page is streamed as a 200.
 export const instant = false;
@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const page = await loadPage(slug, { page: "home" });
   if (!page) return NEUTRAL_NOT_FOUND_META;
   const { dto } = page.site;
-  return pageMeta(dto, "/", words(dto).home);
+  return pageMeta(dto, "/", pageWords(page.input).home);
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {

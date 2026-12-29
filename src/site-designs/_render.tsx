@@ -66,6 +66,7 @@ export function leftOut(model: PageModel, tree: ReactNode): string | null {
   if (!says(model.site.brand)) return "brand";
   if (!model.site.legal.every((l) => seen.hrefs.has(l.href))) return "legal";
   if (model.site.book && !seen.hrefs.has(model.site.book)) return "book";
+  if (!model.site.book && model.site.whatsapp && !seen.hrefs.has(model.site.whatsapp.href)) return "whatsapp"; // then it is the main button
   if (model.page === "treatment") {
     if (!says(model.treatment.price)) return "price";
     if (!says(model.caution)) return "caution";

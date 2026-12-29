@@ -1,24 +1,16 @@
 import { cn } from "cn";
 import type { TreatmentPage } from "../_contract";
-import { DoctorGrid } from "../_parts/cards";
+import { AskToo, MainWay, Places } from "../_parts/actions";
+import { DoctorGrid, TreatmentPlaceRow } from "../_parts/cards";
 import { SiteFrame } from "../_parts/frame";
-import { FactList, OpenToday, PageHead, PriceLine, Section } from "../_parts/section";
-import { CARD, longTitle, siteButton, WITH_BAR, WRAP } from "../_parts/style";
+import { FactList, PageHead, PriceLine, Section } from "../_parts/section";
+import { CARD, longTitle, WITH_BAR, WRAP } from "../_parts/style";
 
 /** Default treatment detail page of the public clinic site. */
 export function Treatment(model: TreatmentPage) {
   const { treatment } = model;
-  const branchSlugSet = new Set(model.branches.map((branch) => branch.slug));
-  const fallbackBranches = (
-    branchSlugSet.size > 0
-      ? model.site.branches.filter((branch) => branchSlugSet.has(branch.slug))
-      : model.site.branches
-  ).filter((branch) => Boolean(branch.address));
-
-  const place = new Map(model.site.branches.map((b) => [b.slug, b]));
-
-  // Little is written about it: one wide card instead of a column beside an empty page.
-  const short = !treatment.photo && !model.caution && !model.priceDetail;
+  // Little is written about it: one wide card and the text below it instead of a column beside an empty page.
+  const short = !treatment.photo && (model.caution ?? "").length + (model.priceDetail ?? "").length < 320;
 
   const head = (
     <PageHead trail={[{ href: model.site.home, label: "Beranda" }, model.back]} name={treatment.name}>
@@ -40,7 +32,7 @@ export function Treatment(model: TreatmentPage) {
             {/* Placed first in DOM so phone readers see price, actions, and facts right after purpose; pinned beside text from 1000 px. */}
             <aside
               aria-labelledby="ringkasan-perawatan"
-              className={`${CARD} p-[var(--site-card-pad)] ${short ? "grid gap-x-12 min-[700px]:grid-cols-2" : "min-[1000px]:sticky min-[1000px]:top-24 min-[1000px]:col-start-2 min-[1000px]:row-start-1"}`}
+              className={`${CARD} p-[var(--site-card-pad)] ${short ? `grid gap-x-12 ${model.facts.length > 0 ? "min-[700px]:grid-cols-2" : ""}` : "min-[1000px]:sticky min-[1000px]:top-24 min-[1000px]:col-start-2 min-[1000px]:row-start-1"}`}
             >
               <div className="min-w-0">
               <h2 id="ringkasan-perawatan" className="text-[length:var(--site-h3)]">
@@ -55,48 +47,11 @@ export function Treatment(model: TreatmentPage) {
                 />
               </div>
 
-              {model.book || model.site.whatsapp || fallbackBranches.length > 0 ? (
-                <div className={cn("mt-5 flex flex-col gap-3", model.book && WITH_BAR)}>
-                  {model.book ? (
-                    <>
-                      <a
-                        href={model.book}
-                        className={siteButton("default", `w-full justify-center ${WITH_BAR}`)}
-                      >
-                        Buat Janji
-                      </a>
-                      {model.site.whatsapp ? (
-                        <a
-                          href={model.site.whatsapp.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={siteButton("outline", `w-full justify-center ${WITH_BAR}`)}
-                        >
-                          {model.site.whatsapp.label}
-                        </a>
-                      ) : null}
-                    </>
-                  ) : model.site.whatsapp ? (
-                    <a
-                      href={model.site.whatsapp.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={siteButton("outline", "w-full justify-center rounded-[min(var(--site-r-button),1.75rem)] px-3 text-center [overflow-wrap:normal]")}
-                    >
-                      Tanyakan jadwal lewat WhatsApp
-                    </a>
-                  ) : (
-                    <div className="space-y-2 border-t border-[var(--separator)] pt-4 text-[0.9375rem] leading-relaxed text-[var(--label-2)]">
-                      {fallbackBranches.map((branch) => (
-                        <p key={branch.slug} className="[overflow-wrap:anywhere]">
-                          <span className="font-semibold text-[var(--label)]">{branch.name}:</span>{" "}
-                          {branch.address}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : null}
+              <div className={cn("mt-5 flex flex-col gap-3 empty:hidden", (model.book || (model.site.whatsapp && !model.site.book)) && WITH_BAR)}>
+                <MainWay site={model.site} book={model.book} label={model.site.book ? "Tanyakan jadwal lewat WhatsApp" : undefined} className="w-full justify-center" />
+                <AskToo site={model.site} book={model.book} className="w-full justify-center" />
+                <Places site={model.site} branches={model.branches} className="border-t border-[var(--separator)] pt-4" />
+              </div>
               </div>
 
               {model.facts.length > 0 ? (
@@ -107,7 +62,7 @@ export function Treatment(model: TreatmentPage) {
               ) : null}
             </aside>
 
-            <div className={short ? "min-w-0" : "grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-10 min-[1000px]:col-start-1 min-[1000px]:row-start-1"}>
+            <div className={short ? "grid min-w-0 gap-6" : "grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-10 min-[1000px]:col-start-1 min-[1000px]:row-start-1"}>
               {treatment.photo ? (
                 <figure className="m-0">
                   <div className="aspect-[16/10] w-full overflow-hidden rounded-[var(--site-r-photo)] bg-[var(--surface-2)]">
@@ -160,40 +115,8 @@ export function Treatment(model: TreatmentPage) {
 
       {model.branches.length > 0 ? (
         <Section id="tersedia-di-cabang" title="Tersedia di Cabang" tone="ground">
-          <ul className="m-0 list-none border-b border-[var(--separator)] p-0">
-            {model.branches.map((branch) => (
-              <li
-                key={branch.slug}
-                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-[var(--separator)] py-5"
-              >
-                <div className="min-w-0">
-                  <a
-                    href={branch.href}
-                    className="inline-flex min-h-[44px] items-center text-[1.0625rem] font-semibold text-[var(--label)] no-underline transition-colors hover:text-tint-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] [overflow-wrap:anywhere]"
-                  >
-                    {branch.name}
-                  </a>
-                  {place.get(branch.slug)?.address ? (
-                    <p className="max-w-[52ch] text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">{place.get(branch.slug)?.address}</p>
-                  ) : null}
-                  <OpenToday text={place.get(branch.slug)?.today ?? null} />
-                  {branch.price ? (
-                    <p className="mt-1 tabular-nums text-[0.9375rem] font-medium text-[var(--label)]">
-                      {branch.price}
-                    </p>
-                  ) : null}
-                </div>
-                {branch.book ? (
-                  <a
-                    href={branch.book}
-                    aria-label={`Buat Janji di ${branch.name}`}
-                    className={siteButton("outline", "shrink-0")}
-                  >
-                    Buat Janji
-                  </a>
-                ) : null}
-              </li>
-            ))}
+          <ul className="m-0 list-none border-t border-[var(--separator)] p-0">
+            {model.branches.map((branch) => <TreatmentPlaceRow key={branch.slug} branch={branch} />)}
           </ul>
         </Section>
       ) : null}

@@ -63,7 +63,7 @@ export function Cover({
       ) : null}
       {renderedFacts ? <div className="min-w-0">{renderedFacts}</div> : null}
       {renderedActions ? (
-        <div className="mt-1 flex flex-wrap items-center gap-3">{renderedActions}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-3 empty:hidden">{renderedActions}</div>
       ) : null}
     </div>
   );

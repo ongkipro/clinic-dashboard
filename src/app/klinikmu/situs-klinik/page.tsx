@@ -2,7 +2,8 @@
 // 25 Dec 2026: address and lock after the first publication (public-site/hosts, 0425), a published snapshot (0430: changes need a new publication),
 // moods and preview (look.ts, situs/tampilan), own domain not open (SITE_DOMAIN_ADAPTER is off in deploy/production/compose.yaml; "atas permintaan" may
 // return when it is on), custom design (0429, on request, the Owner can go back), link and button (situs/tautan, only after publication), API (0431,
-// flag public_api: reads published data only, but takes a booking). Promos stay off the public site. Online booking needs the WhatsApp sender (WHATSAPP_* settings).
+// flag public_api: reads published data only, but takes a booking). Promos stay off the public site. Online booking needs the WhatsApp sender (WHATSAPP_* settings):
+// the code goes out from KlinikMu's own number, never the clinic's.
 import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import type { StaticImageData } from "next/image";
@@ -23,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return siteMeta(
     "/situs-klinik",
     "Situs Klinik Kecantikan yang Terhubung ke Data Klinik Anda - KlinikMu",
-    "Setiap klinik mendapat situs dengan alamat dan pilihan tampilan sendiri. Booking online dibuka setelah akun WhatsApp resmi klinik terhubung.",
+    "Setiap klinik mendapat situs dengan alamat dan pilihan tampilan sendiri. Booking online dibuka setelah akun WhatsApp resmi KlinikMu terhubung.",
   );
 }
 
@@ -48,7 +49,7 @@ const Address = ({ children, open = true }: { children: ReactNode; open?: boolea
 );
 const WAYS: readonly { ask: string; sign: ReactNode; take: string; when: string; text: string; waits?: string }[] = [
   { ask: "Belum punya situs?", sign: <Address>namaklinik<wbr />.klinikmu.id</Address>, take: "Alamat dari KlinikMu", when: "Tersedia untuk setiap klinik", text: "Alamatnya memakai nama klinik Anda. Nama itu bisa diganti sampai situs pertama kali terbit. Setelah itu tetap, supaya kode QR di brosur tidak pernah salah alamat." },
-  { ask: "Situs lama masih bagus?", sign: <span className="inline-block rounded-[var(--radius-field)] bg-[var(--tint)] px-5 py-2.5 text-[1.0625rem] font-semibold text-[var(--on-tint)]">Buat Janji</span>, take: "Tombol di situs yang sudah ada", when: "Menunggu booking online", text: "Tombol itu membuka halaman booking klinik Anda di KlinikMu, setelah situsnya terbit dan booking online dibuka. Tim pengembang Anda juga bisa memakai API, yang dibuka atas permintaan. Lewat API, situs lama Anda menampilkan isi yang sudah terbit: perawatan, cabang, dokter, dan jam kosong. Data pasien tidak bisa dibaca dari sana.", waits: "Booking online memakai kode verifikasi lewat WhatsApp, dan belum bisa dibuka sebelum akun WhatsApp resmi terhubung. Situsnya sendiri sudah bisa ditayangkan." },
+  { ask: "Situs lama masih bagus?", sign: <span className="inline-block rounded-[var(--radius-field)] bg-[var(--tint)] px-5 py-2.5 text-[1.0625rem] font-semibold text-[var(--on-tint)]">Buat Janji</span>, take: "Tombol di situs yang sudah ada", when: "Menunggu booking online", text: "Tombol itu membuka halaman booking klinik Anda di KlinikMu, setelah situsnya terbit dan booking online dibuka. Tim pengembang Anda juga bisa memakai API, yang dibuka atas permintaan. Lewat API, situs lama Anda menampilkan isi yang sudah terbit: perawatan, cabang, dokter, dan jam kosong. Data pasien tidak bisa dibaca dari sana.", waits: "Booking online memakai kode verifikasi lewat WhatsApp, dan belum bisa dibuka sebelum akun WhatsApp resmi KlinikMu terhubung. Situsnya sendiri sudah bisa ditayangkan." },
   { ask: "Ingin tampil lain dari yang lain?", sign: <span aria-hidden="true" className="flex h-12 w-[12.5rem] max-w-full gap-1.5">{["f1", "f2", "f3", "f4"].map((f, i) => <span key={f} className={`${f} block rounded-[6px] bg-[var(--c)] ${i === 0 ? "flex-[2]" : "flex-1"}`} />)}</span>, take: "Desain dibuat khusus", when: "Dibuka atas permintaan", text: "Tim kami membuat desainnya dengan biaya yang ditulis di penawaran. Anda melihat pratinjaunya sebelum pasien. Halaman booking dan kebijakan tetap memakai bentuk standar, dan Owner bisa kembali ke tampilan standar kapan saja." },
   { ask: "Sudah membeli domain?", sign: <Address open={false}>domain klinik Anda</Address>, take: "Domain klinik sebagai alamat situs", when: "Belum dibuka", text: "Domain Anda belum bisa dipasang. Sampai pemasangannya dibuka, situs memakai alamat di klinikmu.id." },
 ];

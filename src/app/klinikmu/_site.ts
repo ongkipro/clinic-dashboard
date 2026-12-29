@@ -2,6 +2,7 @@
 // the domain is SITE_HOST, never written in code). Pure: tests/platform/hosts.test.ts calls them without a server.
 import type { Metadata } from "next";
 import { SITE_PAGES } from "../../lib/hosts";
+import { SHARE, SHARE_SIZE } from "./_share";
 
 export type SitePath = (typeof SITE_PAGES)[number];
 
@@ -60,14 +61,16 @@ export const demoUrl = (env: Env = process.env): string | undefined => {
 // Search engines index the site only when DEPLOY_ENV is exactly "production": unset or unknown stays noindex (fails closed).
 export const indexable = (env: Env = process.env) => env.DEPLOY_ENV === "production";
 
-// Title (55–70 characters, " - KlinikMu"), description (120–155, a full stop), canonical and Open Graph per page.
+// Title (55–70 characters, " - KlinikMu"), description (120–155, a full stop), canonical, Open Graph and the share picture per page.
 export function siteMeta(path: SitePath, title: string, description: string, env: Env = process.env): Metadata {
   const origin = siteOrigin(env);
+  const images = [{ url: SHARE[path].pic.src, ...SHARE_SIZE, alt: SHARE[path].title }];
   return {
     title,
     description,
     ...(origin ? { metadataBase: new URL(origin), alternates: { canonical: path } } : {}),
-    openGraph: { type: "website", locale: "id_ID", siteName: "KlinikMu", title, description, ...(origin ? { url: path } : {}) },
+    openGraph: { type: "website", locale: "id_ID", siteName: "KlinikMu", title, description, ...(origin ? { url: path, images } : {}) },
+    ...(origin ? { twitter: { card: "summary_large_image", title, description, images } } : {}),
     ...(indexable(env) ? {} : { robots: { index: false, follow: false } }),
     referrer: "no-referrer",
   };
@@ -79,8 +82,11 @@ export function robotsTxt(env: Env = process.env): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
 }
 
+// The one page whose text carries its own date. No other page has a true one (a build date is none), so the others say nothing.
+const CHANGED: Partial<Record<SitePath, string>> = { "/kebijakan-privasi": SITE_PRIVACY_VERSION };
+
 // SITE_HOST passed the host[:port] check (src/lib/hosts.ts), so the origin needs no XML escaping.
 export function sitemapXml(origin: string): string {
-  const urls = SITE_PAGES.map((p) => `  <url><loc>${origin}${p}</loc></url>`).join("\n");
+  const urls = SITE_PAGES.map((p) => `  <url><loc>${origin}${p}</loc>${CHANGED[p] ? `<lastmod>${CHANGED[p]}</lastmod>` : ""}</url>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
