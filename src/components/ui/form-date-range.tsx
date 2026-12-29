@@ -241,8 +241,9 @@ export function FormDateRangePicker({
   const typedField = (
     <span className={cn(FRAME, disabled && "pointer-events-none bg-muted shadow-none", isInvalid ? FRAME_INVALID : FRAME_VALID, className)}>
       {/* One line of an input cuts the end date with large text. While nobody types in it, its text is drawn by the span over it, which goes on to a second line
-          between the two dates and gives the field its height. */}
-      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] items-center self-stretch">
+          between the two dates and gives the field its height. It reaches over the frame's border (-my-px), so a press on the edge meets the input too and
+          the input has the full target. */}
+      <span className="-my-px grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] items-center self-stretch">
         <input
           ref={inputRef}
           id={id}
