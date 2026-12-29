@@ -29,12 +29,13 @@ export function SiteFrame({ site, cover, children }: SiteFrameProps) {
         >
           <a
             href={site.home}
-            className="inline-flex min-h-[44px] min-w-0 items-center gap-2.5 text-[1.0625rem] font-semibold leading-tight text-[var(--label)] no-underline hover:text-tint-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            className="group/logo inline-flex min-h-[44px] min-w-0 items-center gap-2.5 text-[1.0625rem] font-semibold leading-tight text-[var(--label)] no-underline outline-none hover:text-tint-ink"
           >
             {site.logo ? (
               <img src={site.logo} alt="" className="h-9 w-auto shrink-0 object-contain" />
             ) : null}
-            <span className="[overflow-wrap:anywhere]">{site.brand}</span>
+            {/* no box around a logo: the keyboard sees a thick line under the name */}
+            <span className="[overflow-wrap:anywhere] decoration-tint-ink decoration-[3px] underline-offset-[6px] group-focus-visible/logo:underline">{site.brand}</span>
           </a>
 
           {site.menu.length > 0 ? (

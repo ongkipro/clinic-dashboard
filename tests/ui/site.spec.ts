@@ -323,7 +323,8 @@ async function run() {
           "beranda_keyboard_first_stop_visible",
           await page.evaluate(() => {
             const a = document.activeElement as HTMLElement | null;
-            return a?.textContent === "KlinikMu" && getComputedStyle(a).outlineStyle !== "none";
+            const name = a?.querySelector("span"); // no box around the logo, a line under its name
+            return a?.textContent === "KlinikMu" && getComputedStyle(a).outlineStyle === "none" && !!name && getComputedStyle(name).textDecorationLine === "underline";
           }),
         ]);
       }

@@ -59,6 +59,9 @@ const MORE: { label: string; href: SitePath }[] = [
   { label: "Kontak", href: LINKS.kontak },
 ];
 
+// No box around the logo (owner, 29 December 2026): the keyboard sees a thick line under the name instead.
+const LOGO_FOCUS = "decoration-[var(--tint)] decoration-[3px] underline-offset-[6px] group-focus-visible/logo:underline";
+
 /** The same drawing as the icon of the browser tab and of the app. */
 function BrandMark() {
   return <img src={appSvg.src} width={32} height={32} alt="" className="block size-8 shrink-0" />;
@@ -107,10 +110,10 @@ export function SiteShell({ active, identity, wide = false, children }: { active
             <a
               href={LINKS.home}
               aria-current={active === "/" ? "page" : undefined}
-              className="mr-auto -ml-2 inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-field)] px-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
+              className="group/logo mr-auto inline-flex min-h-11 items-center gap-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline outline-none"
             >
               <BrandMark />
-              KlinikMu
+              <span className={LOGO_FOCUS}>KlinikMu</span>
             </a>
             <nav aria-label="Navigasi KlinikMu" className="hidden items-center @min-[60em]:flex">
               {TOP.map((i) => item(i.label, i.href))}
