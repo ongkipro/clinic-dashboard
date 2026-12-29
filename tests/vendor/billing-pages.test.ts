@@ -30,7 +30,7 @@ const invoice = {
   issue_date: "2026-12-11", due_date: "2026-12-21", fee_amount: 1_000_000, fee_source: "default", proration: { days: 21, days_in_month: 31 }, amount: 677_419, vat: 74_516,
   total: 751_935, state: "issued", outstanding: 751_935, payable: 751_935, vat_status: "pkp", tax_invoice: null, withholding: null as object | null, transfers: [] as object[], reminders: [{ kind: "due", sent_at: "2026-12-21T02:00:00Z" }],
   attempts: [{ id: "0193a000-0000-7000-8000-0000000000b1", reff_id: "KM-0001", channel: "VABNI", amount: 751_935, state: "unknown", rc: "05", closed_by: null,
-    expires_at: "2026-12-12T02:00:00Z", advice_count: 1, channel_cost: null, observations: [{ at: "2026-12-11T03:00:00Z", interpreted: "settled_unconfirmed", rc: "00", status: "PAID" }],
+    expires_at: "2026-12-12T02:00:00Z", advice_count: 1, channel_cost: null, observations: [{ at: "2026-12-11T03:00:00Z", interpreted: "settled_unconfirmed", rc: "00", status: "PAID", amount: "500000.00" }],
     notes: [{ at: "2026-12-11T04:00:00Z", evidence_ref: "CS-1", reason: "Sedang diperiksa" }] }],
 };
 const request = (over: object) => ({ id: "0193a000-0000-7000-8000-0000000000c1", kind: "server_fee_change", payload: { amount_rupiah: 1_250_000, effective_month: "2027-01" },
@@ -129,12 +129,22 @@ describe("the clinic page", () => {
       expect((await detail({ invoices: [invoice], reviews: [review(closed)] })).includes('aria-label="Buka Lagi: VND-202612-0001"'), role).toBe(may);
     }
     h.roles = ["vendor_finance"];
-    for (const [stands, says] of [["review_checking", "Pembayaran masih dicek otomatis ke AutoLaris"], ["review_held", "Bisa ditutup setelah status PKP"],
+    for (const [stands, says] of [["review_checking", "Bisa ditutup 24 jam setelah batas bayarnya lewat"], ["review_held", "Bisa ditutup setelah status PKP"],
       ["review_holds_bill", "minta klinik membayar lewat transfer bank dan catat transfernya, atau ajukan pembebasan"]]) {
       const html = await detail({ invoices: [invoice], reviews: [review({ stands })] });
       expect(html).not.toContain("Tutup Tinjauan");
       expect(text(html)).toContain(says);
     }
+  });
+  it("an answer of AutoLaris names its amount as it was written (0661)", async () => {
+    expect(text(await detail({ invoices: [invoice] }))).toContain("status PAID · nominal 500000.00");
+  });
+  it("a payment still open a day after its expiry has its own words (0661)", async () => {
+    h.roles = ["vendor_finance"];
+    const t = text(await detail({ invoices: [invoice], reviews: [review({ kind: "attempt_overdue", stands: "review_holds_bill" })] }));
+    expect(t).toContain("Pembayaran belum pasti setelah kedaluwarsa");
+    expect(t).toContain("minta klinik membayar lewat transfer bank");
+    expect(t).not.toContain("attempt_overdue");
   });
   it("a closed review leaves Perlu ditinjau, keeps who, when and why, and its settled bill folds away (0660)", async () => {
     const paid = { ...invoice, state: "paid", outstanding: 0, payable: 0, vat_status: "non_pkp" };

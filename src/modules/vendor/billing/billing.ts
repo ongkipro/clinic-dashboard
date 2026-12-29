@@ -88,8 +88,9 @@ export async function finish(unbound: pg.Pool, attemptId: string, finishToken: s
   return one<string>(unbound, `select vendor_billing_bayar_finish($1, $2, $3, $4, $5::jsonb, $6, $7)`, [attemptId, finishToken, generation, outcome, JSON.stringify(p), now, service]);
 }
 
-// The Advice worker: every due attempt (pending / unknown / expired with a provider id, inside expires_at + 24 h), one provider read each;
-// one attempt failing never stops the others.
+// The Advice worker: every due attempt (pending / unknown / expired / failed with a provider id, as long as vendor_billing_advice_step says: hourly,
+// then daily), one provider read each; one attempt failing never stops the others. `settled` counts answers whose payment is recorded, by this
+// answer or by the same one a moment earlier; it is not a count of new payments.
 export type AdviceResult = { read: number; settled: number; expired: number; failed: number; errors: number };
 export async function runAdvice(executor: pg.Pool, port: AutolarisPort, o: { now?: Date; limit?: number; service?: string } = {}): Promise<AdviceResult> {
   const now = o.now ?? new Date();
@@ -112,7 +113,8 @@ export async function runAdvice(executor: pg.Pool, port: AutolarisPort, o: { now
   return r;
 }
 
-// The daily job (0331, V1): recover abandoned `creating` attempts, then per clinic the later monthly bills and at most one reminder per bill. A
+// The daily job (0331, V1): recover abandoned `creating` attempts and raise a review for
+// one still open a day after its expiry (0661), then per clinic the later monthly bills and at most one reminder per bill. A
 // clinic's first bill is never made here: vendor finance issues it in the console after seeing the fee, the days and the VAT.
 export type DailyResult = { issued: number; held: number; reminded: number };
 export const dailyTenant = (executor: pg.Pool, tenantId: string, now = new Date()) =>

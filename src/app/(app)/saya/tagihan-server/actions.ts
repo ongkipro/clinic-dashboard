@@ -23,7 +23,7 @@ export type BayarState = { error?: string; n?: number; channel?: string };
 const COPY: Record<string, string> = {
   fee_policy_pending: "Pembayaran belum tersedia. Hubungi KlinikMu.",
   fee_policy_unsupported: "Pembayaran belum tersedia.",
-  attempt_open: "Masih ada pembayaran yang menunggu kepastian. Gunakan instruksi yang sudah ada atau tunggu statusnya.",
+  attempt_open: "Masih ada pembayaran yang menunggu kepastian. Gunakan instruksi yang sudah ada. Bila batas bayarnya sudah lewat, bayar lewat transfer bank atau hubungi KlinikMu.",
   invoice_closed: "Tagihan ini sudah selesai. Muat ulang halaman.",
   nothing_payable: "Tidak ada sisa yang perlu dibayar.",
   channel_unavailable: "Metode bayar ini sedang tidak tersedia. Pilih metode lain.",
@@ -77,7 +77,7 @@ export type PotongState = { error?: string; ok?: string; fields?: Record<string,
 const POTONG: Record<string, string> = {
   income_tax_pending: "Tarif PPh 23 belum diisi KlinikMu. Hubungi KlinikMu.",
   withholding_active: "Potongan PPh 23 untuk tagihan ini sudah dicatat. Muat ulang halaman.",
-  attempt_open: "Masih ada pembayaran QRIS atau VA yang menunggu. Selesaikan dulu atau tunggu sampai kedaluwarsa.",
+  attempt_open: "Masih ada pembayaran QRIS atau VA yang menunggu. Selesaikan dulu. Bila batas bayarnya sudah lewat, hubungi KlinikMu.",
   slip_sent: "Bukti potong sudah dikirim dan sedang diperiksa.",
   slip_number_used: "Nomor bukti potong ini sudah dipakai untuk tagihan lain.",
   invoice_closed: "Tagihan ini sudah selesai. Muat ulang halaman.",

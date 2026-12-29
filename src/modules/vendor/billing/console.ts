@@ -20,7 +20,7 @@ export type PlannedBill = { period: string; kind: "first" | "monthly"; service_f
 export type ConsoleTransfer = { id: string; received_on: string; amount: number; sender: string; reference: string; state: "recorded" | "confirmed" | "rejected"; mine: boolean;
   decision_reason: string | null; recorded_by: string | null; decided_by: string | null };
 export type ConsoleAttempt = { id: string; reff_id: string; channel: string; amount: number; state: string; rc: string | null; closed_by: string | null;
-  expires_at: string; advice_count: number; channel_cost: number | null; observations: { at: string; interpreted: string; rc: string | null; status: string | null }[];
+  expires_at: string; advice_count: number; channel_cost: number | null; observations: { at: string; interpreted: string; rc: string | null; status: string | null; amount: string | null }[];
   notes: { at: string; evidence_ref: string; reason: string }[] };
 export type ConsoleInvoice = { id: string; number: string; kind: "first" | "monthly"; period: string; service_from: string; service_to: string; issue_date: string;
   due_date: string; fee_amount: number; fee_source: string; proration: { days: number; days_in_month: number }; amount: number; vat: number; total: number;
