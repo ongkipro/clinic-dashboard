@@ -1,7 +1,7 @@
 import type { TreatmentsPage } from "../_contract";
 import { SiteFrame } from "../_parts/frame";
 import { EmptyNote } from "../_parts/section";
-import { siteButton, TEXT_LINK, WITH_BAR, WRAP } from "../_parts/style";
+import { TEXT_LINK, WRAP } from "../_parts/style";
 import styles from "./design.module.css";
 import { formatIndex, TreatmentIndexList } from "./pieces";
 
@@ -18,22 +18,7 @@ export function Treatments(model: TreatmentsPage) {
             <div className="min-w-0 min-[900px]:col-span-7">
               <h1 className={styles.coverTitle}>Perawatan</h1>
             </div>
-            {model.intro || model.site.book ? (
-              <div className="grid min-w-0 content-start gap-5 min-[900px]:col-span-5">
-                {model.intro ? (
-                  <p className="m-0 text-[1.0625rem] leading-relaxed text-[var(--label-2)]">
-                    {model.intro}
-                  </p>
-                ) : null}
-                {model.site.book ? (
-                  <div>
-                    <a href={model.site.book} className={siteButton("default", WITH_BAR)}>
-                      Buat Janji
-                    </a>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            {model.intro ? <p className="m-0 min-w-0 text-[1.0625rem] leading-relaxed text-[var(--label-2)] min-[900px]:col-span-5">{model.intro}</p> : null}
           </div>
 
           {model.categories.length > 0 ? (

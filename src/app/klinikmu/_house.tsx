@@ -15,7 +15,7 @@ export function House() {
                 <span className="km-name min-w-0">{a.name}</span>
                 <ChevronRight aria-hidden="true" className="mt-[0.15em] size-[1.1em] shrink-0 text-[var(--c)]" />
               </span>
-              <span className="mt-1 hidden text-[0.9375rem] leading-snug text-[var(--label-2)] @min-[34em]:block">{a.gain}</span>
+              <span className="mt-1 hidden text-[0.9375rem] leading-snug text-[var(--label-2)] @min-[20em]:block">{a.gain}</span>
             </span>
           </a>
         ))}

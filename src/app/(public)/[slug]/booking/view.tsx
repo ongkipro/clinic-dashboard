@@ -1,12 +1,14 @@
 // Booking publik (UX-24, PR-67; T-126) — presentational server components.
 // Zero internal UUIDs (opaque public slugs only), zero tracking/pixels (PR-39), identical neutral screen for closed/unpublished/unknown tenants.
-import { CalendarCheck, Clock } from "lucide-react";
+import { ArrowLeft, CalendarCheck, Clock } from "lucide-react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { EdgePage } from "../../../../components/edge-page";
 import { FieldCheck } from "../../../../components/ui/field-check";
 import { Input } from "../../../../components/ui/input";
 import { NativeSelect } from "../../../../components/ui/native-select";
+import { WeekHours } from "../../../../site-designs/_parts/section";
+import type { BranchView } from "../../../../site-designs/_contract";
 import { CARD, siteButton, TEXT_LINK, WRAP } from "../../../../site-designs/_parts/style";
 import {
   addDays,
@@ -64,6 +66,67 @@ export function BookingUnavailable() {
   );
 }
 
+export type ContactLink = { href: string; label: string } | null; // WhatsApp, or tel: when the number is no WhatsApp number
+export type ClosedBranch = { slug: string; name: string; view: BranchView | null; link: ContactLink }; // view null: the clinic keeps its addresses off its site
+
+function ContactButton({ link, main }: { link: NonNullable<ContactLink>; main: boolean }) {
+  const wa = !link.href.startsWith("tel:");
+  return (
+    <a href={link.href} {...(wa ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={siteButton(main ? "default" : "outline", "min-h-[48px] justify-self-start")}>
+      {wa ? "Buat Janji lewat WhatsApp" : link.label}
+    </a>
+  );
+}
+
+// No code can be sent now (booking/open.ts): said at the start, with the way that does work. The branch she came for stands first.
+export function BookingClosed({ brand, branches }: { brand: string; branches: ClosedBranch[] }) {
+  const reachable = branches.some((b) => b.link);
+  const main = branches.find((b) => b.link)?.slug; // one main button a page
+  return (
+    <div className={cn(WRAP, "grid min-w-0 gap-6 py-8 min-[700px]:gap-8 min-[700px]:py-12")} data-booking="closed">
+      <div className="grid min-w-0 justify-items-start gap-3">
+        <BackLink href="/" to="Beranda" />
+        <h1>Buat Janji</h1>
+        <p role="status" className="m-0 max-w-[68ch] text-[1.0625rem] leading-relaxed text-[var(--label)] [overflow-wrap:anywhere]">
+          {`Booking online ${brand} belum dibuka. ${reachable ? "Buat janji langsung dengan klinik." : "Untuk membuat janji, datang langsung ke klinik."}`}
+        </p>
+      </div>
+      <ul className="m-0 grid list-none gap-4 p-0 min-[900px]:grid-cols-2">
+        {branches.map((b) => (
+          <li key={b.slug} className={siteCard}>
+            <h2 className="text-[length:var(--site-h3)]">{b.name}</h2>
+            {(b.view?.address || b.view?.today) && (
+              <div className="grid min-w-0 gap-1 text-[1rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
+                {b.view.address && <p className="m-0">{b.view.address}</p>}
+                {b.view.today && <p className="m-0 font-semibold text-[var(--label)]">{b.view.today}{b.view.today.startsWith("Buka") ? ` ${b.view.zone}` : ""}</p>}
+              </div>
+            )}
+            {b.link && <ContactButton link={b.link} main={b.slug === main} />}
+            {b.view?.map && <a href={b.view.map} target="_blank" rel="noopener noreferrer" className={TEXT_LINK}>Peta</a>}
+            {b.view && <WeekHours branch={b.view} />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function BackLink({ href, to }: { href: string; to: string }) {
+  return (
+    <a href={href} className={`${TEXT_LINK} gap-1.5`}>
+      <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+      {`Kembali ke ${to}`}
+    </a>
+  );
+}
+
+/** The step before this one, with every choice so far; from the first step the clinic's home page. */
+function backOf(p: BookingViewProps): { href: string; to: string } {
+  if (p.step === 1) return { href: "/", to: "Beranda" };
+  const step = (p.step - 1) as Step;
+  return { href: stepHref(p.actions.step1, p.prefill, { step, date: step > 1 ? p.chosenDate : null, slot: step > 1 ? p.chosenSlot : null }), to: STEPS[step - 1] };
+}
+
 export type SlotOption = { startsAt: string; localTime: string };
 // The booked visit as the confirmation shows it. A name the live site no longer has is null, and its row is left out.
 export type BookedVisit = {
@@ -76,7 +139,7 @@ export type BookedVisit = {
 };
 export type BookingViewState =
   | { kind: "loading" }
-  | { kind: "error"; message: string; retryHref: string | null }
+  | { kind: "error"; message: string; retryHref: string | null; contact?: { link: ContactLink; address: string | null } | null }
   | { kind: "blocked"; reason: string; unblock: string }
   | { kind: "confirmed"; held: boolean; payBy?: string | null; dp?: string | null; visit: BookedVisit; bookingCode: string; summary: string; homeHref: string; pageHref?: string | null; againHref: string }
   | { kind: "ready"; notice?: string };
@@ -307,9 +370,12 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 
 // Compact: a bottom action bar above the safe area; regular: inline under the form.
 // `once`: the form submits a single time (SubmitOnce), for a POST that sends a WhatsApp code or books.
-function PrimaryAction({ label, once }: { label: string; once?: string }) {
+// `afterChoice`: the bar comes only once a time is ticked in the form (group/jam); before that it would lie on the first times (BA-01).
+const BAR = "fixed inset-x-0 bottom-0 z-10 border-t border-[var(--separator)] bg-[var(--surface)] px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 min-[700px]:static min-[700px]:border-0 min-[700px]:bg-transparent min-[700px]:p-0 min-[700px]:pt-2";
+const BAR_AFTER_CHOICE = "pt-2 max-[699px]:group-has-[[name=mulai]:checked]/jam:fixed max-[699px]:group-has-[[name=mulai]:checked]/jam:inset-x-0 max-[699px]:group-has-[[name=mulai]:checked]/jam:bottom-0 max-[699px]:group-has-[[name=mulai]:checked]/jam:z-10 max-[699px]:group-has-[[name=mulai]:checked]/jam:border-t max-[699px]:group-has-[[name=mulai]:checked]/jam:border-[var(--separator)] max-[699px]:group-has-[[name=mulai]:checked]/jam:bg-[var(--surface)] max-[699px]:group-has-[[name=mulai]:checked]/jam:px-4 max-[699px]:group-has-[[name=mulai]:checked]/jam:pt-3 max-[699px]:group-has-[[name=mulai]:checked]/jam:pb-[max(env(safe-area-inset-bottom),12px)]";
+function PrimaryAction({ label, once, afterChoice }: { label: string; once?: string; afterChoice?: boolean }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[var(--separator)] bg-[var(--surface)] px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 min-[700px]:static min-[700px]:border-0 min-[700px]:bg-transparent min-[700px]:p-0 min-[700px]:pt-2">
+    <div className={afterChoice ? BAR_AFTER_CHOICE : BAR}>
       {once ? (
         <SubmitOnce label={label} busy={once} className={primary} />
       ) : (
@@ -476,7 +542,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
             <FollowChoice hours="jam" />
           </form>
 
-          <form id="jam" method="get" action={p.actions.step2} className={cn(siteCard, clear, "inert:[&_button]:opacity-50 inert:[&_fieldset]:opacity-50")} aria-labelledby="h-waktu">
+          <form id="jam" method="get" action={p.actions.step2} className={cn(siteCard, clear, "group/jam inert:[&_button]:opacity-50 inert:[&_fieldset]:opacity-50")} aria-labelledby="h-waktu">
             <h2 id="h-waktu" className="scroll-mt-6 min-[700px]:scroll-mt-28">Pilih waktu kunjungan</h2>
             {p.slots.length > 0 ? (
               <p className="m-0 text-[1rem] font-semibold text-[var(--label)] [overflow-wrap:anywhere]">
@@ -556,7 +622,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
             <input type="hidden" name="langkah" value="3" />
             <input type="hidden" name="tanggal" value={p.chosenDate} />
             <HiddenContext prefill={p.prefill} />
-            {p.slots.length > 0 && <PrimaryAction label="Lanjut" />}
+            {p.slots.length > 0 && <PrimaryAction label="Lanjut" afterChoice />}
           </form>
         </div>
       );
@@ -759,7 +825,7 @@ function Confirmed({ state, wa }: { state: Extract<BookingViewState, { kind: "co
             <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-4">
               <p className="m-0 text-[1rem] text-[var(--label)]">{state.held ? "Lihat DP dan batas waktunya, dan jawab pertanyaan kesehatan sebelum datang." : "Lihat, ubah, atau batalkan jadwal ini, dan jawab pertanyaan kesehatan sebelum datang."}</p>
               <a href={state.pageHref} rel="noreferrer" className={siteButton("default", "min-h-[44px] justify-self-start")}>Buka Halaman Saya</a>
-              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Buka sekarang di perangkat ini, lalu simpan alamatnya. Tombol ini berlaku 1 jam.</p>
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">{`Buka sekarang di perangkat ini, lalu simpan alamatnya. Tombol ini berlaku 1 jam; ${state.held ? "batas waktu DP tetap seperti di atas" : "jadwal Anda tetap tercatat setelah itu"}.`}</p>
             </div>
           )}
 
@@ -795,7 +861,10 @@ export function BookingView(p: BookingViewProps) {
     >
       <FieldCheck />
       <div className="grid min-w-0 gap-5">
-        <h1>Buat Janji</h1>
+        <div className="grid min-w-0 justify-items-start gap-1">
+          <BackLink {...backOf(p)} />
+          <h1>Buat Janji</h1>
+        </div>
         <Steps step={p.step} />
       </div>
 
@@ -829,6 +898,8 @@ export function BookingView(p: BookingViewProps) {
               className="grid min-w-0 gap-2 rounded-[var(--site-r-card)] border border-[var(--danger)] bg-[var(--danger-soft)] p-5"
             >
               <p id="salah-booking" className="m-0 font-semibold text-[var(--danger)] [overflow-wrap:anywhere]">{state.message}</p>
+              {state.contact?.link && <ContactButton link={state.contact.link} main={false} />}
+              {state.contact && !state.contact.link && state.contact.address && <p className="m-0 text-[var(--label)]">{`Alamat klinik: ${state.contact.address}`}</p>}
               {state.retryHref && (
                 <a href={state.retryHref} className={TEXT_LINK}>
                   Ulangi dari awal

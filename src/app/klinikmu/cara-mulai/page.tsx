@@ -1,9 +1,10 @@
 // KlinikMu /cara-mulai on SITE_HOST: from the demo to the first working day, and moving from an old system. Imports: src/modules/import (a dry run,
 // then all rows or none; 2.000 rows a file). The Owner uploads, approves and applies each file (import/executor.ts); KlinikMu's team only helps to
-// prepare it. The patient file has no allergies. Catalogue and opening stock have files of their own.
+// prepare it. An old allergy warns until a doctor confirms it (DEC-287), old treatments are
+// read only (DEC-286), a coming appointment obeys today's book (DEC-290). No importer takes old notes, photos or bills. Catalogue and opening stock have files of their own.
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { Band, BODY, Closing, crumbs, DemoButton, Exhibit, H2, H3, Ld, Near, PageHead } from "../_parts";
+import { Band, BODY, Closing, crumbs, DemoButton, Exhibit, H2, H3, Ld, Near, PageHead, Waits } from "../_parts";
 import { SiteShell, siteIdentity } from "../_shell";
 import { siteMeta } from "../_site";
 
@@ -26,9 +27,11 @@ const STAGES = [
 const DATA = [
   { what: "Layanan dan harga", how: "Anda mengisi templat spreadsheet.", after: "Langsung bisa dipilih di jadwal dan kasir." },
   { what: "Stok awal", how: "Anda menghitung per cabang, dengan batch dan kedaluwarsa.", after: "Menjadi baris pertama di Kartu Stok." },
-  { what: "Data pasien", how: "Berkas lama dirapikan bersama kami, lalu diunggah oleh Owner.", after: "Pasien lama dikenali saat datang lagi. Alerginya dicatat saat itu." },
+  { what: "Data pasien", how: "Berkas lama dirapikan bersama kami, lalu diunggah oleh Owner.", after: "Pasien lama dikenali saat datang lagi. Alergi dari berkas langsung tampil sebagai peringatan, dengan tanda belum dipastikan sampai dokter memastikannya." },
+  { what: "Riwayat perawatan", how: "Tanggal, tindakan, dan pelaksananya disalin ke templat.", after: "Tampil di profil pasien dengan tanda dari sistem lama, hanya untuk dibaca." },
   { what: "Sisa paket dan saldo", how: "Dicocokkan per pasien.", after: "Pasien melanjutkan sesinya tanpa membeli ulang." },
   { what: "Piutang dan DP", how: "Dicatat sebagai angka awal.", after: "Tidak terhitung sebagai penjualan baru." },
+  { what: "Janji mendatang", how: "Dicocokkan dengan jam buka, jadwal staf, dan ruang.", after: "Langsung ada di kalender. Pasien tidak menerima pesan apa pun." },
 ];
 const READY = [
   "Satu orang yang boleh memutuskan harga, komisi, dan batas diskon.",
@@ -89,6 +92,8 @@ export default async function KlinikMuStart() {
             </div>
           ))}
         </dl>
+        <div className="mt-6"><Waits title="Belum bisa ikut pindah">Isi rekam medis, foto, dan tagihan dari sistem lama. Simpan arsipnya sebelum sistem lama ditutup.</Waits></div>
+        <p className={`${BODY} mt-4 max-w-[68ch]`}>Satu berkas memuat paling banyak 2.000 baris. Data yang lebih banyak dibagi ke beberapa berkas.</p>
       </Band>
       <Band labelledBy="h-siap">
         <div className="grid grid-cols-1 gap-8 @min-[60em]:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] @min-[60em]:gap-16">

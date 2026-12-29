@@ -43,6 +43,7 @@ export function Komisi() {
         aside={
           <Exhibit name="Persentase ditentukan klinik Anda">
             <Pick
+              big
               id="slip"
               legend="Facial 500 ribu rupiah, dibayar lunas oleh pasien"
               options={[

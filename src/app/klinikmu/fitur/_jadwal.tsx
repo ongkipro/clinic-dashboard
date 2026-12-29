@@ -55,6 +55,7 @@ export function Jadwal() {
           <Exhibit name="Coba pilih jam untuk pasien baru">
             <div className="f1">
               <Pick
+                big
                 id="jam"
                 legend="Ibu Dewi ingin laser hari ini, satu jam"
                 options={[
@@ -96,7 +97,7 @@ export function Jadwal() {
             <h2 id="h-online" className={H2}>Janji yang dibuat pasien sendiri</h2>
             <p className={`${BODY} mt-4 max-w-[60ch]`}>Pasien akan memilih jam yang masih kosong di situs klinik Anda. Janji itu masuk ke kalender yang sama, jadi tidak ada buku kedua yang harus dicocokkan. Untuk layanan tertentu, klinik bisa meminta DP.</p>
           </div>
-          <Waits>Booking online baru bisa dibuka setelah akun WhatsApp resmi terhubung, karena kode verifikasi pasien dikirim ke sana. DP belum bisa dibayar online. DP yang diterima di klinik sudah bisa dicatat.</Waits>
+          <Waits>Booking online baru bisa dibuka setelah akun WhatsApp resmi KlinikMu terhubung, karena kode verifikasi untuk pasien dikirim dari akun itu. DP belum bisa dibayar online. DP yang diterima di klinik sudah bisa dicatat.</Waits>
         </div>
         <div className="mt-10">
           <Near items={[{ href: "/situs-klinik", label: "Situs klinik", why: "Halaman yang dibuka calon pasien sebelum datang." }, { href: "/fitur/rekam-medis", label: "Rekam medis", why: "Yang terjadi setelah pasien dipanggil." }]} />

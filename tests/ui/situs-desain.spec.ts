@@ -26,7 +26,7 @@ async function run() {
   const flow: [string, boolean][] = [], errors: string[] = [];
   const check = (what: string, ok: boolean) => { flow.push([what, ok]); };
 
-  type Seen = { status: number; html: string; h1: number; over: number; robots: string };
+  type Seen = { status: number; html: string; h1: number; over: number; robots: string; bar: number; rows: number; times: number[]; more: boolean };
   async function look(url: string, name: string, width: number, zoom = false): Promise<Seen> {
     const ctx = await browser.newContext({ viewport: { width, height: width < 700 ? 844 : 900 }, javaScriptEnabled: false });
     const page = await ctx.newPage();
@@ -37,9 +37,20 @@ async function run() {
     const over = (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.offsetWidth)) as number;
     const robots = ((await page.locator('meta[name="robots"]').first().getAttribute("content", { timeout: 1000 }).catch(() => "")) ?? "") as string;
     const h1 = (await page.locator("h1").count()) as number;
+    // The phone's bar: its height as a share of the window, and on how many lines its buttons stand (CS-01).
+    const { bar, rows, times, more } = (await page.evaluate(() => {
+      const nav = [...document.querySelectorAll("nav")].find((n) => getComputedStyle(n).position === "fixed" && getComputedStyle(n).display !== "none");
+      const list = document.querySelector("main ol > li a");
+      const edge = list?.getBoundingClientRect().right ?? 0;
+      // how far each duration ends before the right edge of its row (CS-02)
+      const times = [...document.querySelectorAll("main ol > li a span")].filter((e) => /^\d+ menit$/.test(e.textContent ?? "")).map((e) => Math.round(edge - e.getBoundingClientRect().right));
+      const h2 = document.getElementById("perawatan"), link = h2?.closest("section")?.querySelector('a[href="/perawatan"]');
+      const more = !h2 || !link || link.getBoundingClientRect().top < h2.getBoundingClientRect().bottom;
+      return { bar: nav ? nav.getBoundingClientRect().height / innerHeight : 0, rows: nav ? new Set([...nav.children].map((c) => Math.round(c.getBoundingClientRect().top))).size : 0, times, more };
+    })) as Pick<Seen, "bar" | "rows" | "times" | "more">;
     await page.screenshot({ path: `${OUT}/${name}-${width}${zoom ? "-200" : ""}.png`, fullPage: true });
     await ctx.close();
-    return { status: res?.status() ?? 0, html, h1, over, robots };
+    return { status: res?.status() ?? 0, html, h1, over, robots, bar, rows, times, more };
   }
   const studio = (html: string) => /class="[^"]*studio[^"]*"/.test(html);
 
@@ -71,7 +82,17 @@ async function run() {
         const p = await look(`${CLINIC}${path}`, name, width, zoom);
         check(`${name} ${width}${zoom ? " 200%" : ""}: the design, one h1, nothing sideways (${p.status}, ${p.h1}, ${p.over})`, p.status === 200 && studio(p.html) && p.h1 === 1 && p.over <= 0);
         check(`${name} ${width}${zoom ? " 200%" : ""}: the way to book and the policies are there`, p.html.includes("/booking") && p.html.includes("kebijakan-privasi"));
+        if (width === 390) check(`${name} 390${zoom ? " 200%" : ""}: the bar is one row and under a sixth of the window (${p.rows}, ${p.bar.toFixed(2)})`, p.rows === 1 && p.bar < 1 / 6);
+        if (name === "perawatan" && width >= 1180 && !zoom) check(`perawatan ${width}: the time stands at the right edge of its row (${p.times})`, p.times.length > 0 && p.times.every((d) => d >= 0 && d < 8));
+        if (name === "beranda" && width === 820) check("beranda 820: the link stands on the line of its heading", p.more);
+        if (name === "satu-perawatan") check(`satu-perawatan ${width}${zoom ? " 200%" : ""}: address, hours and the way back`, /Jl\. Kemang Raya 1/.test(p.html.slice(p.html.indexOf('id="cabang-perawatan"'), p.html.indexOf("<footer"))) && p.html.includes('aria-label="Breadcrumb"'));
       }
+    // No photo of its own: a shared link shows the drawn picture (share-picture.tsx), served by the built app.
+    const drawn = /property="og:image" content="[^"]*?(\/media\/public\/[^"]+\.png)"/.exec((await look(`${CLINIC}/`, "bagikan", 1440)).html)?.[1];
+    const asker = await browser.newContext();
+    const png = drawn ? await asker.request.get(`${CLINIC}${drawn}`) : null;
+    check(`the shared link's drawn picture is served (${drawn?.slice(0, 40)}, ${png?.status()})`, png?.status() === 200 && png.headers()["content-type"] === "image/png");
+    await asker.close();
     for (const [name, path] of [["booking", "/booking"], ["privasi", "/kebijakan-privasi"]]) {
       const p = await look(`${CLINIC}${path}`, name, 1440);
       check(`${name}: ours, not the design's`, p.status === 200 && !studio(p.html));

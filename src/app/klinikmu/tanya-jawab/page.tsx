@@ -26,8 +26,8 @@ const TOPICS = [
       { q: "Berapa biaya KlinikMu?", a: "Ada biaya bulanan per klinik, dan angkanya Anda terima dalam penawaran tertulis. Yang memengaruhinya: jumlah cabang, data lama, pelatihan, dan permintaan khusus. Tidak ada penarikan otomatis." },
       { q: "Kapan kami mulai membayar?", a: "Biaya bulanan dihitung sejak klinik mulai beroperasi di KlinikMu, bukan sejak demo. Bulan pertama dihitung menurut sisa harinya. Biaya pemindahan data dan pelatihan, bila ada, tertulis di penawaran." },
       { q: "Apakah bisa untuk beberapa cabang?", a: "Bisa, sampai lima cabang di bawah satu badan usaha. Stok, jadwal, dan harga diatur per cabang. Owner melihat ringkasan per cabang atau gabungan." },
-      { q: "Bisakah pindah dari sistem lama?", a: "Bisa. Data pasien, paket, saldo, piutang, dan DP memakai templat, lalu diunggah oleh Owner. Layanan dengan harga dan stok awal juga diisi di spreadsheet. Setiap berkas diuji coba dulu sebelum datanya benar-benar masuk, dan tim kami membantu Anda membaca hasilnya." },
-      { q: "Bisakah memakai domain atau situs klinik sendiri?", a: "Situs klinik memakai alamat di klinikmu.id. Pemasangan domain milik klinik belum dibuka. Klinik yang sudah punya situs bisa memasang tautan ke halaman booking setelah booking online dibuka, dan itu masih menunggu akun WhatsApp resmi." },
+      { q: "Bisakah pindah dari sistem lama?", a: "Bisa. Data pasien, riwayat perawatan, sisa paket, saldo, piutang, DP, dan janji mendatang memakai templat, lalu diunggah oleh Owner. Layanan dengan harga dan stok awal juga diisi di spreadsheet. Setiap berkas diuji coba dulu sebelum datanya benar-benar masuk, dan tim kami membantu Anda membaca hasilnya. Isi rekam medis, foto, dan tagihan lama belum bisa dipindahkan." },
+      { q: "Bisakah memakai domain atau situs klinik sendiri?", a: "Situs klinik memakai alamat di klinikmu.id. Pemasangan domain milik klinik belum dibuka. Klinik yang sudah punya situs bisa memasang tautan ke halaman booking setelah booking online dibuka, dan itu masih menunggu akun WhatsApp resmi KlinikMu." },
       { q: "Perangkat apa yang diperlukan?", a: "KlinikMu dibuka lewat browser di komputer atau tablet dengan koneksi internet. Peran tertentu juga memerlukan aplikasi autentikator di ponsel untuk masuk." },
       { q: "Bagaimana kalau internet di klinik mati?", a: "KlinikMu memerlukan internet, jadi catatan pasien tidak bisa dibuka selama koneksi putus. Isian di layar tetap ada selama halamannya tidak ditutup. Yang sudah Anda simpan dikirim ulang sendiri setelah tersambung. Untuk gangguan yang lama, klinik menyiapkan formulir kertas dan kuitansi bernomor. Contoh SOP-nya tersedia di KlinikMu." },
     ],
@@ -47,10 +47,10 @@ const TOPICS = [
     id: "sambungan",
     title: "Layanan lain",
     items: [
-      { q: "Apakah KlinikMu sudah terhubung ke SATUSEHAT?", a: "Belum. Hubungan ke SATUSEHAT menunggu akses resmi untuk klinik. Rekam medisnya sudah bisa dipakai tanpa itu." },
-      { q: "Apakah pengingat WhatsApp sudah otomatis?", a: "Belum. Pesan WhatsApp baru bisa dikirim setelah akun WhatsApp resmi terhubung. Sampai saat itu, tim menghubungi pasien dari daftar kerja di KlinikMu." },
+      { q: "Apakah KlinikMu sudah terhubung ke SATUSEHAT?", a: "Belum. Sambungan ke SATUSEHAT belum selesai dibuat, dan klinik juga memerlukan akses resmi. Rekam medisnya sudah bisa dipakai tanpa itu." },
+      { q: "Apakah pengingat WhatsApp sudah otomatis?", a: "Belum. Pesan WhatsApp baru bisa dikirim setelah akun WhatsApp resmi klinik Anda terhubung. Sampai saat itu, tim menghubungi pasien dari daftar kerja di KlinikMu." },
       { q: "Bisakah situs klinik kami membaca data dari KlinikMu?", a: "Bisa, lewat API yang dibuka atas permintaan. Yang bisa dibaca hanya perawatan, cabang, dokter, dan jam kosong yang sudah terbit. API ini tidak memberikan data pasien." },
-      { q: "Bisakah pasien membayar online?", a: "Belum. Kami menunggu akun dari penyedia pembayaran. Di kasir, tunai, EDC, transfer, QRIS, dan saldo pasien sudah bisa dicatat." },
+      { q: "Bisakah pasien membayar online?", a: "Belum. Sambungan ke penyedia pembayaran belum selesai dibuat. Di kasir, tunai, EDC, transfer, QRIS, dan saldo pasien sudah bisa dicatat." },
     ],
   },
 ];
@@ -58,10 +58,10 @@ const TOPICS = [
 // The one full list of what waits (each limit also stands beside its subject). Sources: src/lib/sending.ts, SITE_DOMAIN_ADAPTER, flags public_api and
 // site_custom_design (0429, 0431), the mock payment provider.
 const WAITING = [
-  { what: "Pesan WhatsApp otomatis", until: "akun WhatsApp resmi", now: "Pengingat dan kampanye disiapkan di KlinikMu, lalu tim menelepon dari daftar kerja." },
-  { what: "Booking online oleh pasien", until: "akun WhatsApp resmi, untuk kode verifikasi", now: "Situs klinik sudah bisa ditayangkan. Janji dibuat oleh resepsionis." },
-  { what: "Pembayaran online", until: "akun penyedia pembayaran", now: "Kasir mencatat tunai, EDC, transfer, QRIS, dan saldo pasien." },
-  { what: "SATUSEHAT", until: "akses resmi untuk klinik", now: "Rekam medis lengkap dipakai di dalam klinik." },
+  { what: "Pesan WhatsApp otomatis", until: "akun WhatsApp resmi klinik Anda", now: "Pengingat dan kampanye disiapkan di KlinikMu, lalu tim menelepon dari daftar kerja." },
+  { what: "Booking online oleh pasien", until: "akun WhatsApp resmi KlinikMu, untuk kode verifikasi", now: "Situs klinik sudah bisa ditayangkan. Janji dibuat oleh resepsionis." },
+  { what: "Pembayaran online", until: "sambungan ke penyedia pembayaran, yang belum selesai dibuat", now: "Kasir mencatat tunai, EDC, transfer, QRIS, dan saldo pasien." },
+  { what: "SATUSEHAT", until: "sambungan yang belum selesai dibuat, lalu akses resmi klinik", now: "Rekam medis lengkap dipakai di dalam klinik." },
   { what: "Domain milik klinik", until: "pemasangan domain dibuka oleh KlinikMu", now: "Situs klinik memakai alamat di klinikmu.id." },
   { what: "API untuk situs lain", until: "permintaan Anda", now: "Situs dari KlinikMu bisa dipakai tanpa API." },
   { what: "Buku besar resmi", until: "keputusan Owner bersama akuntan", now: "Jurnalnya bisa dibaca sebagai pratinjau." },

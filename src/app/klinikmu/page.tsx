@@ -5,6 +5,7 @@
 // Gated out (DEC-219): hosting location, Permenkes or PSE claims, WhatsApp, client counts, testimonials, a price.
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { MANIFEST_ICONS } from "../../lib/icons";
 import ringkasanHp from "./gambar/ringkasan-hp.webp";
 import ringkasan from "./gambar/ringkasan.webp";
 import { House } from "./_house";
@@ -12,13 +13,11 @@ import { Band, BODY, Closing, Exhibit, H2, H3, Ld, MoreLink, Pick, Shot } from "
 import { SiteShell, siteIdentity } from "./_shell";
 import { LINKS, MEASURE, PRIMARY, SECONDARY, siteMeta, siteOrigin } from "./_site";
 
+const DESCRIPTION = "Satu sistem untuk klinik kecantikan 1-5 cabang: reservasi, rekam medis elektronik, kasir, paket dan saldo, stok, komisi, serta laporan owner.";
+
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
-  return siteMeta(
-    "/",
-    "Sistem Klinik Kecantikan: RME, Kasir dan Reservasi - KlinikMu",
-    "Satu sistem untuk klinik kecantikan 1-5 cabang: reservasi, rekam medis elektronik, kasir, paket dan saldo, stok, komisi, serta laporan owner.",
-  );
+  return siteMeta("/", "Sistem Klinik Kecantikan: RME, Kasir dan Reservasi - KlinikMu", DESCRIPTION);
 }
 
 const OWNER = [
@@ -55,7 +54,7 @@ function VisitSheet({ at }: { at: number }) {
 
 const ASKED = [
   { q: "Berapa biayanya?", a: "Biayanya per bulan. Besarnya mengikuti jumlah cabang, data lama yang dipindahkan, pelatihan, dan permintaan khusus. Angkanya Anda terima dalam penawaran setelah demo.", href: LINKS.biaya, link: "Yang memengaruhi biaya" },
-  { q: "Bagaimana dengan data lama kami?", a: "Data pasien, paket, saldo, katalog, dan stok awal diuji coba dulu. Anda melihat hasilnya sebelum data benar-benar masuk.", href: LINKS.mulai, link: "Langkah pindah sistem" },
+  { q: "Bagaimana dengan data lama kami?", a: "Data pasien, riwayat perawatan, sisa paket, saldo, dan janji mendatang bisa ikut pindah. Semuanya diuji coba dulu, dan Anda melihat hasilnya sebelum data benar-benar masuk.", href: LINKS.mulai, link: "Langkah pindah sistem" },
   { q: "Siapa yang bisa membuka data pasien?", a: "Setiap staf membuka data sesuai perannya. Untuk tim KlinikMu, rekam medis, foto, dan chat pasien tetap tertutup di aplikasi.", href: LINKS.keamanan, link: "Rincian keamanan" },
   { q: "Bagaimana kalau kami berhenti?", a: "Owner membuat ekspor data klinik sendiri, dalam format yang bisa dibuka tanpa KlinikMu.", href: LINKS.tanya, link: "Tanya jawab lengkap" },
 ];
@@ -66,7 +65,7 @@ export default async function KlinikMuHome() {
   const origin = siteOrigin();
   const org = {
     "@type": "Organization",
-    ...(origin ? { "@id": `${origin}/#organization`, url: `${origin}/` } : {}),
+    ...(origin ? { "@id": `${origin}/#organization`, url: `${origin}/`, logo: `${origin}${MANIFEST_ICONS[1].src}` } : {}),
     name: "KlinikMu",
     ...(identity.legalName ? { legalName: identity.legalName } : {}),
     ...(identity.email || identity.phone
@@ -87,10 +86,20 @@ export default async function KlinikMuHome() {
     name: "KlinikMu",
     inLanguage: "id-ID",
   };
+  // No price, rating or review: none is published.
+  const app = {
+    "@type": "SoftwareApplication",
+    ...(origin ? { "@id": `${origin}/#app`, url: `${origin}/`, publisher: { "@id": `${origin}/#organization` } } : {}),
+    name: "KlinikMu",
+    description: DESCRIPTION,
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    inLanguage: "id-ID",
+  };
 
   return (
     <SiteShell active="/" identity={identity} wide>
-      <Ld data={[org, site]} />
+      <Ld data={[org, site, app]} />
 
       <section aria-labelledby="h-hero" className="bg-[image:var(--glow)] pt-10 min-[700px]:pt-16">
         <div className={`${MEASURE} @container`}>
@@ -120,7 +129,7 @@ export default async function KlinikMuHome() {
             <h2 id="h-owner" className={H2}>Keadaan klinik terbaca tanpa menunggu rekap</h2>
             <p className={`${BODY} mt-4 max-w-[60ch]`}>Owner membuka satu halaman untuk melihat uang masuk, layanan selesai, piutang, dan hal yang perlu diputuskan. Pilih hari, minggu, atau bulan, untuk satu cabang atau gabungan.</p>
           </div>
-          <Shot pic={ringkasan} phone={ringkasanHp} name="Ringkasan Owner untuk satu bulan" alt="Ringkasan Owner: tiga persetujuan menunggu, uang masuk, layanan selesai, kunjungan pasien, rata-rata per tagihan, piutang, dan kewajiban prabayar" />
+          <Shot pic={ringkasan} phone={ringkasanHp} name="Ringkasan Owner untuk satu bulan" alt="Ringkasan Owner: uang masuk, layanan selesai, kunjungan pasien, rata-rata per tagihan, piutang, dan kewajiban prabayar" />
         </div>
         <dl className="m-0 mt-12 grid grid-cols-1 gap-x-10 gap-y-8 border-t border-[var(--border)] pt-10 @min-[50em]:grid-cols-3">
           {OWNER.map((o) => (
@@ -139,7 +148,7 @@ export default async function KlinikMuHome() {
         <Pick
           id="kunjungan"
           legend="Langkah kunjungan"
-          start={2}
+          start={5}
           options={VISIT.map((v, i) => ({
             label: `${i + 1}. ${v.step}`,
             view: (

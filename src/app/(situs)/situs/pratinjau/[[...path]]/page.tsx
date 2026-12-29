@@ -6,11 +6,12 @@ import { connection } from "next/server";
 import { withTenantContext } from "../../../../../db/rls/context";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
 import { previewPublicSite, resolvePublicDoctorsBySlug } from "../../../../../modules/public-site";
+import { onlineBookingOpen } from "../../../../../modules/public-site/booking/open";
 import { currentDesign } from "../../../../../modules/public-site/design";
 import { siteLinks } from "../../../../../modules/public-site/links";
 import { getSiteLook, normalizeLook } from "../../../../../modules/public-site/look";
 import { askOf, buildPage, fixedSiteInfo, LEGAL_TITLE, type SiteInput } from "../../../../../modules/public-site/pages";
-import { SiteFrame } from "../../../../../site-designs/_parts/frame";
+import { hasBar, SiteFrame } from "../../../../../site-designs/_parts/frame";
 import { LegalText } from "../../../../../site-designs/_parts/legal";
 import { TEXT_LINK, WRAP } from "../../../../../site-designs/_parts/style";
 import { renderSitePage } from "../../../../../site-designs/_render";
@@ -41,7 +42,7 @@ export default async function SitePreviewPage({ params, searchParams }: { params
     steps: sp.cara === undefined ? saved.steps : sp.cara === "1", accent: /^#[0-9a-f]{6}$/i.test(one(sp.warna) ?? "") ? one(sp.warna) : saved.accent, heroSmall: saved.heroSmall,
   });
   const input: SiteInput = {
-    dto, look, licences: {}, now: new Date(),
+    dto, look, licences: {}, now: new Date(), bookingOpen: await onlineBookingOpen(dto.slug, db), // the buttons patients would see
     doctors: dto.sections.doctors ? await resolvePublicDoctorsBySlug(dto.slug, db) : [], // live, so only once the site is published
     links: siteLinks((to) => previewHref(to, look), (ref) => `${PREVIEW}/berkas/${ref.slice(ref.lastIndexOf("/") + 1)}`),
   };
@@ -49,7 +50,7 @@ export default async function SitePreviewPage({ params, searchParams }: { params
   const model = ask && ask !== "ours" ? buildPage(input, ask) : null;
   const legal = ask === "ours" && Object.hasOwn(LEGAL_TITLE, path[0]) ? (path[0] as LegalKind) : null;
   return (
-    <SiteRoot mood={look.mood} accent={look.accent} bar={!model || model.site.book !== null}>
+    <SiteRoot mood={look.mood} accent={look.accent} bar={hasBar(model?.site ?? fixedSiteInfo(input, "legal"))}>
       {model ? renderSitePage(model, design) : (
         <SiteFrame site={fixedSiteInfo(input, "legal")}>
           {legal ? <LegalText title={LEGAL_TITLE[legal]} kind={legal} brand={dto.brand} page={dto.legalPages[legal]} builtAt={dto.builtAt} /> : (

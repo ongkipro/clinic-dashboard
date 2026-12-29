@@ -171,6 +171,21 @@ async function run() {
       await miss.close();
     }
 
+    // BA-01: on a phone nothing lies over the times until one is ticked; then Lanjut comes to the bottom of the screen. BA-06: a way back.
+    const bar = () => page.evaluate(() => {
+      const box = [...document.querySelectorAll("button")].find((b) => b.textContent === "Lanjut")?.parentElement;
+      return box ? getComputedStyle(box).position : "none";
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(step2Url, { waitUntil: "networkidle" });
+    const before = await bar();
+    await page.locator('label:has(input[name="mulai"])').first().click();
+    flow.push(["step2_bar_only_after_a_time", before !== "fixed" && (await bar()) === "fixed"]);
+    if (before === "fixed" || (await bar()) !== "fixed") throw new Error(`BA-01: the bar was ${before} before a time was ticked and ${await bar()} after`);
+    await page.getByRole("link", { name: "Kembali ke Layanan" }).first().click();
+    await page.getByRole("heading", { name: "Pilih layanan" }).waitFor();
+    flow.push(["step2_way_back_to_step1", true]);
+
     // 2b. G-01: submit step 2 -> 3 -> 4 as plain form posts and prove the origin gate admits them.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(step2Url, { waitUntil: "networkidle" });

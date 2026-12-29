@@ -15,7 +15,7 @@ import tagihanHp from "../gambar/tagihan-hp.webp";
 import tagihan from "../gambar/tagihan.webp";
 import uangHp from "../gambar/uang-masuk-hp.webp";
 import uang from "../gambar/uang-masuk.webp";
-import { Band, BODY, Closing, crumbs, H2, Ld, MoreLink, PageHead, Pick, Shot, Waits } from "../_parts";
+import { Band, BODY, Closing, crumbs, DemoButton, H2, Ld, MoreLink, PageHead, Pick, Shot, Waits } from "../_parts";
 import { SiteShell, siteIdentity } from "../_shell";
 import { LINKS, siteMeta } from "../_site";
 
@@ -72,7 +72,9 @@ export default async function KlinikMuFeatures() {
             </ul>
           </nav>
         }
-      />
+      >
+        <DemoButton />
+      </PageHead>
       <Band labelledBy="h-ikuti">
         <h2 id="h-ikuti" className={H2}>Satu kunjungan, enam layar</h2>
         <p className={`${BODY} mb-8 mt-4 max-w-[66ch]`}>Pilih satu langkah. Anda melihat potongan layar yang dibuka staf di langkah itu.</p>
@@ -115,12 +117,13 @@ export default async function KlinikMuFeatures() {
             <p className={`${BODY} mt-2 max-w-[60ch]`}>Halaman publik dengan perawatan, cabang, dan dokter yang Anda pilih untuk ditampilkan.</p>
             <MoreLink href={LINKS.situs}>Lihat situs klinik</MoreLink>
           </div>
-          <div aria-hidden="true" className="hidden aspect-[3.3] min-h-0 min-w-0 @min-[44em]:block overflow-hidden rounded-[var(--radius-field)] border border-[var(--border)]">
+          {/* 36 : 29 ends the picture where the first part of the clinic's page ends, so nothing is cut through. */}
+          <div aria-hidden="true" className="hidden aspect-[36/29] min-h-0 min-w-0 @min-[44em]:block overflow-hidden rounded-[var(--radius-field)] border border-[var(--border)]">
             {/* eslint-disable-next-line @next/next/no-img-element -- a first-party static file; the site host serves no /_next/image */}
             <img src={situs.src} width={situs.width} height={situs.height} alt="" loading="lazy" className="block h-auto w-full" />
           </div>
         </section>
-        <div className="mt-6"><Waits>WhatsApp otomatis masih menunggu akun WhatsApp resmi. SATUSEHAT dan pembayaran online juga belum tersambung. Daftarnya ada di <a href={LINKS.tanya} className="font-semibold text-[var(--tint)] underline underline-offset-4">Tanya Jawab</a>.</Waits></div>
+        <div className="mt-6"><Waits>WhatsApp otomatis masih menunggu akun WhatsApp resmi. Sambungan ke SATUSEHAT dan pembayaran online belum selesai dibuat. Daftarnya ada di <a href={LINKS.tanya} className="font-semibold text-[var(--tint)] underline underline-offset-4">Tanya Jawab</a>.</Waits></div>
       </Band>
       <Closing title="Pilih satu masalah, kami tunjukkan alurnya" text="Tulis masalah itu di catatan formulir. Demo dimulai dari sana, memakai data contoh." />
     </SiteShell>

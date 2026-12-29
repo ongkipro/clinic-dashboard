@@ -2,19 +2,18 @@
 // clinic or from an online booking; before the code only clinic, branch and the masked phone show. Behind it: the next appointments, health questions before
 // the visit, a word to the clinic, sessions left, the plan, products at home, aftercare and receipts. No diagnosis, no photo but a new one of her own, no staff session, no
 // tracking, no third-party script (AGENTS.md, PRIV-10); the tenant accent only (UI-8).
-import { MapPin, MessageCircle, TriangleAlert } from "lucide-react";
+import { MapPin, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { Suspense, type CSSProperties, type ReactNode } from "react";
-import { ClinicLine } from "../../../../components/clinic-line";
+import { Fragment, Suspense, type ReactNode } from "react";
 import { EdgePage } from "../../../../components/edge-page";
 import { aftercarePage, sessionCookie } from "../../../../modules/crm/aftercare/aftercare";
 import { payments, type PageAppointment, type PagePayment, type PatientPageContent } from "../../../../modules/crm/patient-page/page";
 import { logFailure } from "../../../../lib/log";
 import { appPool } from "../../../../modules/org/context/store";
-import { waNumber, zoneLabel } from "../../../../modules/public-site/links";
-import { openBooking, siteLogo } from "../../../../modules/public-site/patient-head";
+import { zoneLabel } from "../../../../modules/public-site/links";
+import { openBooking, patientSite } from "../../../../modules/public-site/patient-head";
 import { isSimulatedBody, receiptLines } from "../../../(app)/kasir/struk/body";
 import { simulatedLines } from "../../../(app)/kasir/struk/correction";
 import { STORE_LABEL } from "../../../(app)/apotek/labels";
@@ -24,15 +23,11 @@ import { OUTCOME, type OnlineState } from "../../../../modules/clinical/online/w
 import { CAN_TEXT, depositText, paidText, QUESTIONS, REQUEST_TEXT, rp, STATE_TEXT } from "./labels";
 import { AskForm, Instructions, LeavePage, OnlineCheckForm, PayDeposit, PhoneNow, PrevisitForm, ProductsAgain, VisitActions } from "./opened";
 import { OtpFlow } from "./otp-flow";
-import "../../../../styles/site.css";
-import { readableAccent } from "../../../../styles/tokens";
+import { ClinicContact, deadLinkAction, panel, PatientFrame, PatientHead, shell } from "../_frame";
 import { buttonVariants } from "../../../../components/ui/button";
 
 export const metadata: Metadata = { title: "Halaman Pasien", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-// The share of the width leaves room for whole words on a phone with 200 % text; at normal size it hardly binds.
-const shell = "min-h-dvh bg-[var(--bg-grouped)] px-[min(1rem,4.5vw)] pb-10 pt-[max(env(safe-area-inset-top),32px)] text-[var(--label)] min-[700px]:px-5";
-const panel = "mx-auto grid w-full max-w-[640px] grid-cols-[minmax(0,1fr)] gap-6 [overflow-wrap:anywhere]";
 const card = "grid min-w-0 content-start gap-4 rounded-[var(--radius-group)] bg-[var(--surface)] p-[min(1rem,4.5vw)]";
 // Never wider than "Perawatan" fits on a phone: with doubled text the word broke in the middle.
 const title = "m-0 text-[min(2rem,14.5vw)] font-bold leading-tight";
@@ -50,7 +45,7 @@ function Card({ id, name, note, children }: { id: string; name: string; note?: s
   return (
     <section aria-labelledby={`h-${id}`} className={card}>
       <div className="grid gap-1">
-        <h2 id={`h-${id}`} className="m-0 text-[1.25rem] font-semibold">{name}</h2>
+        <h2 id={`h-${id}`} className="m-0 scroll-mt-24 text-[1.25rem] font-semibold">{name}</h2>
         {note && <p className={quiet}>{note}</p>}
       </div>
       {children}
@@ -120,6 +115,9 @@ function OnlineCheck({ o, token, phone, write }: { o: OnlineState; token: string
   );
 }
 
+/** A new patient without an appointment: two or three cards, one column (BA-11). */
+const sparse = (p: PatientPageContent) => [p.appointments, p.packages, p.plan, p.routine, p.products, p.again, p.aftercare].every((x) => x.length === 0);
+
 function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; pay: PagePayment[]; token: string; online: OnlineState | null; phone: string | null; book: string | null }) {
   const tz = p.appointments[0]?.timezone ?? "Asia/Jakarta";
   const now = new Date();
@@ -128,11 +126,48 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
   const soon = new Date(now.getTime() + 14 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const pickup = new Date(now.getTime() + 29 * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
   const next = p.appointments[0] && new Date(p.appointments[0].starts_at).toLocaleDateString("en-CA", { timeZone: tz });
-  // A new patient has nothing (or only a receipt) for the second column yet: the card to write to the clinic stands there then, so a wide screen is not half empty.
-  const beside = [p.packages, p.plan, p.routine, p.products, p.again, p.aftercare].some((x) => x.length > 0);
-  // Without an appointment the first column ends early: the guide stands there then, unless the second column would have nothing else.
-  const guideFirst = p.appointments.length === 0 && [p.packages, p.plan, p.routine, p.products, p.again].some((x) => x.length > 0);
   const guide = p.aftercare.length > 0 && <Card id="panduan" name="Panduan Setelah Perawatan"><Instructions items={p.aftercare.map((x) => ({ ...x, on: dayOf(x.on) }))} /></Card>;
+  const packages = p.packages.length > 0 && (
+    <Card id="sesi" name="Sisa Sesi Paket">
+      <ul className={list}>{p.packages.map((x, i) => <li key={i} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4"><span className="min-w-0">{x.name}{x.until && <span className={`block ${quiet}`}>Berlaku sampai {dayOf(x.until)}</span>}{x.until && x.until <= soon && <span className="mt-1 inline-block rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-2 py-0.5 text-[0.875rem] font-semibold text-[var(--warning)]">Segera berakhir</span>}</span><strong className="tabular-nums">{x.left} sesi</strong></li>)}</ul>
+    </Card>
+  );
+  const plan = p.plan.length > 0 && (
+    <Card id="rencana" name="Rencana Perawatan" note="Yang disarankan dokter untuk Anda. Tanggalnya perkiraan.">
+      <ul className={list}>{p.plan.map((x, i) => (
+        <li key={i} className="grid gap-0.5"><span className="font-semibold">{x.name}</span><span className={quiet}>{[`Tahap ${x.stage}`, x.kind === "product" ? `${x.qty} buah` : `${x.done} dari ${x.qty} kali selesai`, x.from && `mulai sekitar ${dayOf(x.from)}`].filter(Boolean).join(" · ")}</span></li>
+      ))}</ul>
+    </Card>
+  );
+  const routine = p.routine.length > 0 && (
+    <Card id="rutinitas" name="Rutinitas di Rumah" note="Hentikan dan tulis ke klinik bila kulit terasa perih, bengkak atau timbul ruam.">
+      {PARTS.map(({ key, label }) => ({ key, label, lines: p.routine.filter((l) => l[key]) })).filter((x) => x.lines.length > 0).map(({ key, label, lines }) => (
+        <section key={key} aria-labelledby={`rutinitas-${key}`} className="grid gap-2">
+          <h3 id={`rutinitas-${key}`} className="m-0 text-[1rem] font-semibold">{label}</h3>
+          <ol className="m-0 grid grid-cols-[minmax(0,1fr)] gap-3 pl-5">{lines.map((l, i) => (
+            <li key={i}><span className="font-semibold">{l.name}</span><span className="block whitespace-pre-line">{l.use}</span><span className={`block ${quiet}`}>{lineNotes(l, today, next).join(" · ")}</span></li>
+          ))}</ol>
+        </section>
+      ))}
+    </Card>
+  );
+  const products = p.products.length > 0 && (
+    <Card id="produk" name="Produk dari Klinik" note="Obat dan produk yang Anda terima dari klinik.">
+      <ul className={list}>{p.products.map((x, i) => (
+        <li key={i} className="grid gap-1">
+          <h3 className="m-0 text-[1rem] font-semibold">{x.name}</h3>
+          {x.external && <p className="m-0 font-semibold text-[var(--warning)]">OBAT LUAR, TIDAK UNTUK DIMINUM</p>}
+          <p className="m-0 whitespace-pre-line">{x.use ?? "Pakai sesuai penjelasan klinik."}</p>
+          <p className={quiet}>{[x.until && `Pakai sebelum ${dayOf(x.until)}`, x.storage && STORE_LABEL[x.storage], `diterima ${dayOf(x.on)}`].filter(Boolean).join(" · ")}</p>
+        </li>
+      ))}</ul>
+    </Card>
+  );
+  // What the clinic told her stands before the empty message, also on a phone, where the second column follows the first (BA-07). Without an appointment
+  // the first column ends early: the guide, or the next card there is, stands there then.
+  const shown = [packages, plan, routine, products, guide];
+  const lead = p.appointments.length === 0 && [guide, routine, products, plan, packages].find(Boolean);
+  const rest = shown.map((card, i) => card !== lead && card && <Fragment key={i}>{card}</Fragment>);
   const write = (
     <Card id="pesan" name="Tulis ke Klinik" note="Dijawab pada jam buka klinik.">
       {p.requests.length > 0 && (
@@ -152,7 +187,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
     </Card>
   );
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-6 ${sparse(p) ? "" : "min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"}`}>
       <div className="grid min-w-0 gap-6">
         <Card id="janji" name="Jadwal Berikutnya">
           {p.appointments.length === 0 ? (book ? (
@@ -180,54 +215,17 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
             ) : <PrevisitForm token={token} female={p.female} before={p.answers?.answers ?? null} />}
           </Card>
         )}
-        {beside && write}
-        {guideFirst && guide}
+        {lead}
       </div>
       <div className="grid min-w-0 gap-6">
-        {!beside && write}
-        {p.packages.length > 0 && (
-          <Card id="sesi" name="Sisa Sesi Paket">
-            <ul className={list}>{p.packages.map((x, i) => <li key={i} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4"><span className="min-w-0">{x.name}{x.until && <span className={`block ${quiet}`}>Berlaku sampai {dayOf(x.until)}</span>}{x.until && x.until <= soon && <span className="mt-1 inline-block rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-2 py-0.5 text-[0.875rem] font-semibold text-[var(--warning)]">Segera berakhir</span>}</span><strong className="tabular-nums">{x.left} sesi</strong></li>)}</ul>
-          </Card>
-        )}
-        {p.plan.length > 0 && (
-          <Card id="rencana" name="Rencana Perawatan" note="Yang disarankan dokter untuk Anda. Tanggalnya perkiraan.">
-            <ul className={list}>{p.plan.map((x, i) => (
-              <li key={i} className="grid gap-0.5"><span className="font-semibold">{x.name}</span><span className={quiet}>{[`Tahap ${x.stage}`, x.kind === "product" ? `${x.qty} buah` : `${x.done} dari ${x.qty} kali selesai`, x.from && `mulai sekitar ${dayOf(x.from)}`].filter(Boolean).join(" · ")}</span></li>
-            ))}</ul>
-          </Card>
-        )}
-        {p.routine.length > 0 && (
-          <Card id="rutinitas" name="Rutinitas di Rumah" note="Hentikan dan tulis ke klinik bila kulit terasa perih, bengkak atau timbul ruam.">
-            {PARTS.map(({ key, label }) => ({ key, label, lines: p.routine.filter((l) => l[key]) })).filter((x) => x.lines.length > 0).map(({ key, label, lines }) => (
-              <section key={key} aria-labelledby={`rutinitas-${key}`} className="grid gap-2">
-                <h3 id={`rutinitas-${key}`} className="m-0 text-[1rem] font-semibold">{label}</h3>
-                <ol className="m-0 grid grid-cols-[minmax(0,1fr)] gap-3 pl-5">{lines.map((l, i) => (
-                  <li key={i}><span className="font-semibold">{l.name}</span><span className="block whitespace-pre-line">{l.use}</span><span className={`block ${quiet}`}>{lineNotes(l, today, next).join(" · ")}</span></li>
-                ))}</ol>
-              </section>
-            ))}
-          </Card>
-        )}
-        {p.products.length > 0 && (
-          <Card id="produk" name="Produk dari Klinik" note="Obat dan produk yang Anda terima dari klinik.">
-            <ul className={list}>{p.products.map((x, i) => (
-              <li key={i} className="grid gap-1">
-                <h3 className="m-0 text-[1rem] font-semibold">{x.name}</h3>
-                {x.external && <p className="m-0 font-semibold text-[var(--warning)]">OBAT LUAR, TIDAK UNTUK DIMINUM</p>}
-                <p className="m-0 whitespace-pre-line">{x.use ?? "Pakai sesuai penjelasan klinik."}</p>
-                <p className={quiet}>{[x.until && `Pakai sebelum ${dayOf(x.until)}`, x.storage && STORE_LABEL[x.storage], `diterima ${dayOf(x.on)}`].filter(Boolean).join(" · ")}</p>
-              </li>
-            ))}</ul>
-          </Card>
-        )}
+        {rest}
+        {write}
         {p.again.length > 0 && (
           <Card id="lagi" name="Minta Produk Lagi" note="Produk hampir habis? Klinik menyiapkannya, Anda mengambil dan membayarnya di klinik.">
             {p.requests.some((r) => r.kind === "produk" && !r.done) ? <p className="m-0">Permintaan produk Anda sudah terkirim. Tunggu jawaban klinik sebelum datang mengambilnya.</p>
               : <ProductsAgain key={p.requests.find((r) => r.kind === "produk")?.id ?? "baru"} token={token} branches={p.again} today={today} last={pickup} />}
           </Card>
         )}
-        {!guideFirst && guide}
         {p.receipts.length > 0 && (
           <Card id="struk" name="Struk">
             <ul className={list}>{p.receipts.map((r) => (
@@ -257,21 +255,20 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
   const session = (await cookies()).get(sessionCookie(token))?.value ?? null;
   const p = await aftercarePage(await appPool(), token, session);
   if (p.state === "not_found") return <EdgePage title="Halaman Pasien">Tautan ini tidak dikenali. Buka kembali tautan dari klinik, atau minta tautan baru.</EdgePage>;
-  const logo = await siteLogo(await appPool(), p.site_slug);
-  if (p.state === "ended") return <EdgePage title={p.clinic_name} accent={p.accent} logo={logo}>Tautan ini sudah tidak berlaku. Pakai tautan terbaru dari klinik, atau minta yang baru.</EdgePage>;
-  if (p.state === "link_expired") return <EdgePage title={p.clinic_name} accent={p.accent} logo={logo}>Tautan ini sudah kedaluwarsa. Minta tautan baru ke klinik.</EdgePage>;
-  const accent = p.accent && /^#[0-9A-Fa-f]{6}$/.test(p.accent) ? ({ "--tint": readableAccent(p.accent).accent } as CSSProperties) : undefined;
-  const wa = waNumber(p.contact);
+  const site = await patientSite(await appPool(), p.site_slug);
+  const dead = { title: p.clinic_name, accent: p.accent, logo: site?.logo, action: deadLinkAction(site) };
+  if (p.state === "ended") return <EdgePage {...dead}>Tautan ini sudah tidak berlaku. Pakai tautan terbaru dari klinik, atau minta yang baru, misalnya dengan membalas pesan yang berisi tautan ini.</EdgePage>;
+  if (p.state === "link_expired") return <EdgePage {...dead}>Tautan ini sudah kedaluwarsa. Minta tautan baru ke klinik, misalnya dengan membalas pesan yang berisi tautan ini.</EdgePage>;
   const page = p.state === "verified" ? p.page : undefined;
   const book = page && page.appointments.length === 0 ? await openBooking(await appPool(), p.site_slug) : null;
   // the DP part never closes the page: without it the visit says to ask the clinic
   const pay = page && session ? await payments(await appPool(), { token, session }).catch((e) => { logFailure("patient_page: payments", e); return []; }) : [];
   const online = page ? await onlineState(await appPool(), { token, session }) : null;
   return (
-    <main className={shell} style={accent} data-patient="">
-      <div className={page ? panel.replace("max-w-[640px]", "max-w-[640px] min-[1000px]:max-w-[1080px]") : panel}>
+    <PatientFrame site={site} head={p}>
+      <div className={page && !sparse(page) ? panel.replace("max-w-[640px]", "max-w-[640px] min-[1000px]:max-w-[1080px]") : panel}>
         <header className="grid gap-1">
-          <ClinicLine name={p.clinic_name} branch={p.branch_name} logo={logo} />
+          <PatientHead site={site} head={p} />
           <h1 className={title}>{page ? `Halo, ${page.name}` : p.state === "verified" ? "Panduan Perawatan Anda" : "Halaman Anda di Klinik"}</h1>
           {p.state === "verified" && !page && p.visit_date && <p className="m-0 text-[var(--label-2)]">Kunjungan {dayOf(p.visit_date)}</p>}
           {p.state !== "verified" && <p className="m-0 text-[var(--label-2)]">Jadwal, sisa sesi, panduan perawatan, dan struk Anda.</p>}
@@ -285,10 +282,9 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
             <OtpFlow token={token} initial={p.state === "otp_sent" ? "code" : "send"} maskedPhone={p.masked_phone} by={p.code_by} canSend={p.can_send} />
           </section>
         )}
-        {wa ? <a href={`https://wa.me/${wa}`} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-[var(--target)] items-center gap-2 justify-self-start text-tint-ink underline-offset-4 hover:underline"><MessageCircle aria-hidden className="size-4" />Hubungi klinik lewat WhatsApp</a>
-          : <p className={quiet}>Ada yang mendesak? Hubungi klinik langsung.</p>}
+        <ClinicContact site={site} contact={p.contact} branch={p.branch_name} ask="Ada yang mendesak?" words="Hubungi klinik lewat WhatsApp" />
       </div>
-    </main>
+    </PatientFrame>
   );
 }
 

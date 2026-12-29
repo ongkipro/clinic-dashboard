@@ -5,7 +5,7 @@ import { CATEGORY_LABEL } from "../catalog/service/labels";
 import type { PublicDoctorDto } from "./doctors";
 import { type BookingContext, clockLabel, type LegalKind, type Page, type SiteLinks, whatsappLink, zoneLabel } from "./links";
 import type { SiteLook } from "./look";
-import type { PublicBranchDto, PublicSiteDto, PublicTreatmentDto } from "./snapshot";
+import { lowestTariff, type PublicBranchDto, type PublicSiteDto, type PublicTreatmentDto } from "./snapshot";
 
 export type SiteInput = {
   dto: PublicSiteDto;
@@ -13,6 +13,7 @@ export type SiteInput = {
   licences: Record<string, string>; // by branch slug; empty while the clinic does not show them
   doctors: PublicDoctorDto[]; // read live (consent); [] when the clinic hides its doctors
   links: SiteLinks;
+  bookingOpen: boolean; // a patient can finish a booking online now (booking/open.ts); false: no Buat Janji anywhere, WhatsApp takes its place
   now: Date;
 };
 export type PageAsk =
@@ -29,15 +30,18 @@ export const PRICE_NOTE = "Harga dijelaskan saat konsultasi.";
 export const LEGAL_TITLE: Record<LegalKind, string> = { "kebijakan-privasi": "Kebijakan Privasi", "syarat-ketentuan": "Syarat & Ketentuan", "kebijakan-pembatalan": "Kebijakan Pembatalan" };
 
 /** "Praktik di Cabang BSD dan Cabang Senopati" (a branch name already says that it is a branch). Doctors are read live, branches from the published
-    copy: a branch opened since then is left out, never shown by its code. */
+    copy: a branch opened since then is left out, never shown by its code. A clinic that hides its branches has none named here either. */
 export function practiceAt(site: PublicSiteDto, branchSlugs: string[]): string | null {
+  if (!site.sections.branches) return null;
   const known = site.branches.filter((b) => branchSlugs.includes(b.slug)).map((b) => b.name);
   return known.length > 0 ? `Praktik di ${names.format(known)}` : null;
 }
 
-/** The city only when all these branches share one. The snapshot falls back to the branch name when the address has no city part (0136), which is none. */
-export function sharedCity(branches: readonly PublicBranchDto[]): string | null {
-  const cities = new Set(branches.map((b) => (b.city && b.city !== b.name ? b.city : null)));
+/** The city of the clinic, or of these branches, only when all share one. It is known from the branches alone: a clinic that hides them has none here. The
+    snapshot falls back to the branch name when the address has no city part (0136), which is none. */
+export function cityOf(dto: PublicSiteDto, slugs?: readonly string[]): string | null {
+  if (!dto.sections.branches) return null;
+  const cities = new Set(dto.branches.filter((b) => !slugs || slugs.includes(b.slug)).map((b) => (b.city && b.city !== b.name ? b.city : null)));
   return cities.size === 1 ? [...cities][0] : null;
 }
 
@@ -78,14 +82,16 @@ export function buildPage(i: SiteInput, ask: PageAsk): PageModel | null {
   const { dto, look, links, now } = i;
   const from: Page = ask.page === "home" ? "beranda" : ask.page === "treatments" || ask.page === "treatment" ? "perawatan" : ask.page === "doctors" || ask.page === "doctor" ? "dokter" : "cabang";
   const wa = (number: string | null | undefined) => whatsappLink(number, { brand: dto.brand, page: from });
-  const anyNumber = dto.branches.find((b) => b.whatsapp)?.whatsapp;
+  /** The first of these branches with a number that opens WhatsApp, else the first of the clinic. */
+  const askAt = (slugs: readonly string[] = []) => [...dto.branches.filter((b) => slugs.includes(b.slug)), ...dto.branches].map((b) => wa(b.whatsapp)).find(Boolean) ?? null;
+  const book = (ctx: BookingContext) => (i.bookingOpen ? links.booking(ctx) : null);
   const picture = (ref: string | null, alt: string, caption?: string | null): Picture | null => (ref ? { src: links.media(ref), alt, caption: caption ?? null } : null);
 
   const branch = (b: PublicBranchDto): BranchView => {
     const day = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: b.timezone }).format(now)}T00:00:00Z`).getUTCDay();
     return {
       slug: b.slug, name: b.name, href: links.branch(b.slug), address: b.address, map: b.mapUrl,
-      whatsapp: wa(b.whatsapp), book: links.booking({ page: from, branch: b.slug }), zone: zoneLabel(b.timezone), today: openToday(b, now),
+      whatsapp: wa(b.whatsapp), book: book({ page: from, branch: b.slug }), zone: zoneLabel(b.timezone), today: openToday(b, now),
       week: b.hours.length === 0 ? [] : [1, 2, 3, 4, 5, 6, 0].map((d) => ({
         day: WEEK[d], today: d === day,
         hours: b.hours.filter((h) => h.weekday === d).map(span).join(", ") || "Tutup",
@@ -97,28 +103,31 @@ export function buildPage(i: SiteInput, ask: PageAsk): PageModel | null {
       licence: i.licences[b.slug] ?? null,
     };
   };
-  const treatment = (t: PublicTreatmentDto): TreatmentView => ({
+  const treatment = (t: PublicTreatmentDto): TreatmentView => {
+    const { tariff, from: least } = lowestTariff(t);
+    return {
     slug: t.slug, name: t.name, href: links.treatment(t.slug), purpose: t.purpose, category: t.category && (CATEGORY_LABEL[t.category] ?? t.category),
-    duration: t.duration, price: t.tariff.text, priced: t.tariff.kind === "amount", photo: picture(t.heroPhoto, t.heroAlt ?? "", t.caption),
-  });
+    duration: t.duration, price: least ? `Mulai dari ${tariff.text}` : tariff.text, priced: tariff.kind === "amount", photo: picture(t.heroPhoto, t.heroAlt ?? "", t.caption),
+    };
+  };
   const doctor = (d: PublicDoctorDto): DoctorView => ({
     slug: d.slug, name: d.name, href: links.doctor(d.slug), title: d.title, photo: picture(d.photoUrl, `Foto ${d.name}`), initials: initialsOf(d.name),
-    practice: practiceAt(dto, d.branchSlugs), focus: d.focusAreas, schedule: d.scheduleSummary, sip: d.sipNumbers.map((s) => ({ branch: s.branchName, number: s.sip })),
-    book: links.booking({ page: "dokter", doctor: d.slug, branch: d.branchSlugs.length === 1 ? d.branchSlugs[0] : null }),
+    practice: practiceAt(dto, d.branchSlugs), focus: d.focusAreas, schedule: d.scheduleSummary, sip: d.sipNumbers.map((s) => ({ branch: dto.sections.branches ? s.branchName : "Nomor SIP", number: s.sip })),
+    book: book({ page: "dokter", doctor: d.slug, branch: d.branchSlugs.length === 1 ? d.branchSlugs[0] : null }),
   });
-  const frame = (o: Pick<BookingContext, "treatment" | "branch" | "doctor" | "without"> & { number?: string | null } = {}): SiteInfo =>
-    siteInfo(i, from, links.booking({ page: from, treatment: o.treatment, branch: o.branch, doctor: o.doctor, without: o.without }), wa(o.number ?? anyNumber), dto.branches.map(branch));
+  const frame = (o: Pick<BookingContext, "treatment" | "branch" | "doctor" | "without"> & { at?: readonly string[] } = {}): SiteInfo =>
+    siteInfo(i, from, book({ page: from, treatment: o.treatment, branch: o.branch, doctor: o.doctor, without: o.without }), askAt(o.at), dto.branches.map(branch));
   const doctors = dto.sections.doctors ? i.doctors : [];
-  const noPrice = (list: readonly PublicTreatmentDto[]) => (list.length > 0 && list.every((t) => t.tariff.kind !== "amount") ? PRICE_NOTE : null);
+  const noPrice = (list: readonly PublicTreatmentDto[]) => (list.length > 0 && list.every((t) => lowestTariff(t).tariff.kind !== "amount") ? PRICE_NOTE : null);
 
   switch (ask.page) {
     case "home": {
-      const has: Record<SectionId, boolean> = { perawatan: dto.sections.treatments, dokter: doctors.length > 0, cabang: dto.sections.branches, cara: look.steps };
+      const has: Record<SectionId, boolean> = { perawatan: dto.sections.treatments && dto.treatments.length > 0, dokter: doctors.length > 0, cabang: dto.sections.branches, cara: look.steps && i.bookingOpen };
       const cover = look.cover === "foto" ? picture(dto.heroPhoto, `Suasana ${dto.brand}`) : null;
       return {
         page: "home", site: frame(), sections: look.order.filter((s) => has[s]),
         cover: cover && look.heroSmall ? { ...cover, srcSet: `${links.media(look.heroSmall)} 960w, ${cover.src} 2048w` } : cover,
-        treatments: dto.treatments.slice(0, 6).map(treatment), treatmentCount: dto.treatments.length, treatmentsHref: dto.sections.treatments ? links.treatments : null,
+        treatments: dto.treatments.slice(0, 6).map(treatment), treatmentCount: dto.treatments.length, treatmentsHref: has.perawatan ? links.treatments : null,
         priceNote: noPrice(dto.treatments), doctors: doctors.slice(0, 4).map(doctor), doctorCount: doctors.length, doctorsHref: links.doctors,
         branches: dto.sections.branches ? dto.branches.map(branch) : [], branchesHref: links.branches,
         steps: [
@@ -151,31 +160,31 @@ export function buildPage(i: SiteInput, ask: PageAsk): PageModel | null {
       if (!t) return null;
       const only = t.branchSlugs.length === 1 ? t.branchSlugs[0] : null;
       const priced = t.branchTariffs.some((x) => x.tariff.kind === "amount");
-      const number = dto.branches.find((b) => t.branchSlugs.includes(b.slug) && b.whatsapp)?.whatsapp;
+      const low = lowestTariff(t).tariff;
       const facts: [string, string | null][] = [["Dilakukan oleh", t.performedBy], ["Estimasi durasi", t.duration], ["Masa pemulihan", t.downtime], ["Rangkaian sesi", t.sessions]];
       return {
         page: "treatment", back: { href: links.treatments, label: "Perawatan" }, treatment: treatment(t),
         // PR-67: booking is offered on every page; a treatment that is not bookable online opens the booking without it, and the booking page says so.
-        site: frame({ treatment: t.bookable ? t.slug : null, without: t.bookable ? null : t.slug, branch: only, number }),
+        site: frame({ treatment: t.bookable ? t.slug : null, without: t.bookable ? null : t.slug, branch: only, at: t.branchSlugs }),
         facts: facts.filter((f): f is [string, string] => Boolean(f[1])).map(([label, value]) => ({ label, value })),
-        caution: t.contraindications, priceDetail: t.tariff.kind === "amount" ? t.tariff.note : null, result: "Hasil setiap orang berbeda.",
-        book: t.bookable ? links.booking({ page: "perawatan", treatment: t.slug, branch: only }) : null,
-        branches: t.branchTariffs.flatMap((x) => {
+        caution: t.contraindications, priceDetail: low.kind === "amount" ? low.note : null, result: "Hasil setiap orang berbeda.",
+        book: t.bookable ? book({ page: "perawatan", treatment: t.slug, branch: only }) : null,
+        branches: !dto.sections.branches ? [] : t.branchTariffs.flatMap((x) => {
           const b = dto.branches.find((y) => y.slug === x.branchSlug);
-          return b ? [{ slug: b.slug, name: b.name, href: links.branch(b.slug), price: priced ? x.tariff.text : null,
-            book: t.bookable && t.branchTariffs.length > 1 ? links.booking({ page: "perawatan", treatment: t.slug, branch: b.slug }) : null }] : [];
+          return b ? [{ slug: b.slug, name: b.name, href: links.branch(b.slug), address: b.address, map: b.mapUrl, whatsapp: wa(b.whatsapp), today: openToday(b, now), price: priced ? x.tariff.text : null,
+            book: t.bookable && t.branchTariffs.length > 1 ? book({ page: "perawatan", treatment: t.slug, branch: b.slug }) : null }] : [];
         }),
         doctors: doctors.filter((d) => d.branchSlugs.some((b) => t.branchSlugs.includes(b))).map(doctor),
       };
     }
     case "doctors":
       if (!dto.sections.doctors) return null;
-      return { page: "doctors", site: frame(), intro: "Dokter yang praktik di klinik kami. Pilih dokter untuk melihat jadwal praktiknya.", doctors: doctors.map(doctor) };
+      return { page: "doctors", site: frame(), intro: `Dokter yang praktik di klinik kami.${doctors.some((d) => d.scheduleSummary) ? " Pilih dokter untuk melihat jadwal praktiknya." : ""}`, doctors: doctors.map(doctor) };
     case "doctor": {
       const d = doctors.find((x) => x.slug === ask.slug);
       if (!d) return null;
-      const number = dto.branches.find((b) => d.branchSlugs.includes(b.slug) && b.whatsapp)?.whatsapp;
-      return { page: "doctor", site: frame({ doctor: d.slug, branch: d.branchSlugs.length === 1 ? d.branchSlugs[0] : null, number }), back: { href: links.doctors, label: "Dokter" }, doctor: doctor(d) };
+      return { page: "doctor", site: frame({ doctor: d.slug, branch: d.branchSlugs.length === 1 ? d.branchSlugs[0] : null, at: d.branchSlugs }), back: { href: links.doctors, label: "Dokter" }, doctor: doctor(d),
+        branches: dto.sections.branches ? dto.branches.filter((b) => d.branchSlugs.includes(b.slug)).map(branch) : [] };
     }
     case "branches":
       if (!dto.sections.branches) return null;
@@ -186,7 +195,7 @@ export function buildPage(i: SiteInput, ask: PageAsk): PageModel | null {
       const here = dto.treatments.filter((t) => t.branchSlugs.includes(b.slug)).map((t) => ({ t, tariff: t.branchTariffs.find((x) => x.branchSlug === b.slug)?.tariff ?? t.tariff }));
       const priced = here.some((x) => x.tariff.kind === "amount");
       return {
-        page: "branch", site: frame({ branch: b.slug, number: b.whatsapp }), back: { href: links.branches, label: "Cabang" }, branch: branch(b),
+        page: "branch", site: frame({ branch: b.slug, at: [b.slug] }), back: { href: links.branches, label: "Cabang" }, branch: branch(b),
         treatments: here.map(({ t, tariff }) => ({ slug: t.slug, name: t.name, href: links.treatment(t.slug), price: priced ? tariff.text : null })),
         priceNote: here.length > 0 && !priced ? PRICE_NOTE : null, doctors: doctors.filter((d) => d.branchSlugs.includes(b.slug)).map(doctor),
       };
@@ -196,8 +205,8 @@ export function buildPage(i: SiteInput, ask: PageAsk): PageModel | null {
 
 /** The frame of the pages a design never draws: booking (no Buat Janji of its own, no menu) and the policies. */
 export function fixedSiteInfo(i: SiteInput, kind: "booking" | "legal"): SiteInfo {
-  const wa = whatsappLink(i.dto.branches.find((b) => b.whatsapp)?.whatsapp, { brand: i.dto.brand, page: null });
-  const site = siteInfo(i, null, kind === "booking" ? null : i.links.booking({ page: null }), kind === "booking" ? null : wa, []);
+  const wa = i.dto.branches.map((b) => whatsappLink(b.whatsapp, { brand: i.dto.brand, page: null })).find(Boolean) ?? null;
+  const site = siteInfo(i, null, kind === "booking" || !i.bookingOpen ? null : i.links.booking({ page: null }), kind === "booking" ? null : wa, []);
   return kind === "booking" ? { ...site, menu: [] } : site;
 }
 
@@ -209,7 +218,7 @@ function siteInfo({ dto, look, links }: SiteInput, current: Page | null, book: s
     { id: "dokter", label: "Dokter", href: links.doctors, show: dto.sections.doctors },
   ];
   return {
-    brand: dto.brand, line: dto.oneLine, city: sharedCity(dto.branches), logo: dto.logo ? links.media(dto.logo) : null, mood: look.mood, home: links.home,
+    brand: dto.brand, line: dto.oneLine, city: cityOf(dto), logo: dto.logo ? links.media(dto.logo) : null, mood: look.mood, home: links.home,
     menu: menu.filter((m) => m.show).map(({ id, label, href }) => ({ label, href, current: id === current })),
     legal: (Object.keys(LEGAL_TITLE) as LegalKind[]).map((k) => ({ href: links.legal(k), label: LEGAL_TITLE[k] })),
     branches: dto.sections.branches ? branches : [], book, whatsapp,

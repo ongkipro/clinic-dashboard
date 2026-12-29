@@ -7,12 +7,13 @@ import { appCsp } from "../../src/proxy";
 import type { PublicDoctorDto } from "../../src/modules/public-site/doctors";
 import { siteLinks } from "../../src/modules/public-site/links";
 import { normalizeLook } from "../../src/modules/public-site/look";
-import { askOf, buildPage, type PageAsk, type SiteInput } from "../../src/modules/public-site/pages";
-import { branchLd, doctorLd, homeLd, pageWords } from "../../src/modules/public-site/structured";
-import type { PublicBranchDto, PublicSiteDto, PublicTreatmentDto } from "../../src/modules/public-site/snapshot";
+import { askOf, buildPage, fixedSiteInfo, type PageAsk, type SiteInput } from "../../src/modules/public-site/pages";
+import { branchLd, doctorLd, homeLd, legalWords, pageWords, treatmentLd } from "../../src/modules/public-site/structured";
+import { applyLiveBranchOverlay, type PublicBranchDto, type PublicSiteDto, type PublicTreatmentDto } from "../../src/modules/public-site/snapshot";
 import { sitePageShown } from "../../src/modules/public-site/shown";
 import { MOODS } from "../../src/site-designs/_contract";
-import { leftOut, renderSitePage, workOut } from "../../src/site-designs/_render";
+import { hasBar } from "../../src/site-designs/_parts/frame";
+import { drawPage, leftOut, renderSitePage, workOut } from "../../src/site-designs/_render";
 import { SiteRoot } from "../../src/site-designs/_root";
 import { previewHref } from "../../src/app/(app)/situs/tampilan/preview";
 
@@ -34,7 +35,7 @@ const dto = (o: Partial<PublicSiteDto> = {}) => ({ brand: "Klinik Senja", slug: 
   sections: { treatments: true, branches: true, doctors: true }, branches: [branch("dago")], treatments: [treatment("facial")], ...o }) as unknown as PublicSiteDto;
 const doctor = (slug: string) => ({ slug, name: `dr. ${slug}`, title: null, branchSlugs: ["dago"], focusAreas: ["Jerawat"], scheduleSummary: null, photoUrl: null, sipNumbers: [{ branchSlug: "dago", branchName: "Cabang dago", sip: "SIP-1" }] }) as unknown as PublicDoctorDto;
 const input = (o: Partial<PublicSiteDto> = {}, doctors: PublicDoctorDto[] = [], raw: Parameters<typeof normalizeLook>[0] = null): SiteInput =>
-  ({ dto: dto(o), look: normalizeLook(raw), licences: {}, doctors, links: siteLinks(), now: new Date("2026-12-25T03:00:00Z") });
+  ({ dto: dto(o), look: normalizeLook(raw), licences: {}, doctors, links: siteLinks(), bookingOpen: true, now: new Date("2026-12-25T03:00:00Z") });
 const large = input({
   branches: ["dago", "pasteur", "buahbatu"].map((s) => branch(s)),
   treatments: Array.from({ length: 12 }, (_, i) => treatment(`t${i}`, { category: i % 2 ? "facial" : "filler", branchSlugs: ["dago", "pasteur"], tariff: { kind: "amount", amount: 350000, text: "Rp350.000", note: "Termasuk konsultasi." } as never,
@@ -152,8 +153,8 @@ describe("structured data and titles", () => {
     expect(JSON.stringify(branchLd(dto(), branch("dago"), url))).toContain('"name":"Klinik Senja, Cabang dago"');
   });
   it("names the city only when it is known", () => {
-    expect(pageWords(dto(), "Bandung").home.title).toBe("Klinik Senja, klinik kecantikan di Bandung");
-    expect(pageWords(dto(), null).home.title).toBe("Klinik Senja, klinik kecantikan");
+    expect(pageWords(input()).home.title).toBe("Klinik Senja, klinik kecantikan di Bandung");
+    expect(pageWords(input({ branches: [branch("dago"), branch("bsd", { city: "Tangerang" })] })).home.title).toBe("Klinik Senja, klinik kecantikan");
   });
 });
 
@@ -168,5 +169,158 @@ describe("the preview in its frame", () => {
   it("only this page may be framed, and only by the app itself", () => {
     expect(appCsp("n")).toContain("frame-ancestors 'none'");
     expect(appCsp("n", true)).toContain("frame-ancestors 'self'");
+  });
+});
+
+describe("while no code can be sent (B1)", () => {
+  const closed = (i: SiteInput): SiteInput => ({ ...i, bookingOpen: false });
+  const two = input({ branches: [branch("dago", { whatsapp: null }), branch("pasteur", { whatsapp: "6281299990000" })], treatments: [treatment("facial", { branchSlugs: ["pasteur"], branchTariffs: [{ branchSlug: "pasteur", tariff: { kind: "consultation", text: "Harga dijelaskan saat konsultasi" } }] })] }, [doctor("ani")]);
+  const mute = input({ branches: [branch("dago", { whatsapp: null })] }, [doctor("ani")]);
+  it.each([["default", null], ["contoh-studio", { key: "contoh-studio", contract: 1 }]] as const)("%s: WhatsApp takes the place of Buat Janji on every page; without a number no button at all", (_n, design) => {
+    const draw = (i: SiteInput, ask: PageAsk) => { const m = buildPage(i, ask)!; const d = drawPage(m, design); expect(d.reason, ask.page).toBeNull(); return renderToStaticMarkup(el(SiteRoot, { mood: "tenang", accent: i.look.accent, bar: hasBar(m.site), children: d.node })); };
+    for (const ask of asks(two)) {
+      const page = draw(closed(two), ask);
+      expect(page, ask.page).not.toMatch(/\/booking|Buat Janji|Masukkan kode/);
+      expect(page).toMatch(/<nav aria-label="Hubungi klinik"[^>]*><a href="https:\/\/wa\.me\/6281299990000/);
+      expect(draw(two, ask), ask.page).toMatch(/<nav aria-label="Buat janji atau hubungi klinik"[^>]*><a href="\/booking/);
+    }
+    for (const ask of asks(mute)) {
+      const page = draw(closed(mute), ask);
+      expect(page, ask.page).not.toMatch(/\/booking|wa\.me|Buat Janji|WhatsApp|class="fixed inset-x-0/);
+      if (ask.page !== "treatments" && ask.page !== "doctors") expect(page, ask.page).toContain("Buka hari ini 09.00 sampai 18.00");
+      expect(page, ask.page).toContain("Jl. dago No. 1, Bandung");
+    }
+  });
+  it("takes the number of the fitting branch, and the clinic's own frame of the policies too", () => {
+    const wide = input({ branches: [branch("dago"), branch("pasteur", { whatsapp: "6281299990000" })], treatments: [treatment("facial", { branchSlugs: ["pasteur"], branchTariffs: [] })] }, [{ ...doctor("ani"), branchSlugs: ["pasteur"] }]);
+    for (const ask of [{ page: "treatment", slug: "facial" }, { page: "doctor", slug: "ani" }, { page: "branch", slug: "pasteur" }] as const) expect(buildPage(closed(wide), ask)!.site.whatsapp!.href, ask.page).toContain("6281299990000");
+    expect(fixedSiteInfo(closed(wide), "legal")).toMatchObject({ book: null, whatsapp: { label: "Tanya lewat WhatsApp" } });
+  });
+  it("a design that leaves the WhatsApp button out is not drawn", () => {
+    const m = buildPage(closed(two), { page: "branches" })!;
+    expect(leftOut(m, el("main", null, el("h1", null, m.site.brand), m.site.legal.map((l) => el("a", { key: l.href, href: l.href }))))).toBe("whatsapp");
+  });
+});
+
+describe("prices that differ by branch (B4)", () => {
+  const rp = (amount: number) => ({ kind: "amount", amount, text: `Rp${amount / 1000}.000`, note: null }) as const;
+  const ask = { kind: "consultation", text: "Harga dijelaskan saat konsultasi" } as const;
+  const at = (dago: unknown, pasteur: unknown) => input({ branches: [branch("dago"), branch("pasteur")],
+    treatments: [treatment("facial", { branchSlugs: ["dago", "pasteur"], tariff: dago as never, branchTariffs: [{ branchSlug: "dago", tariff: dago }, { branchSlug: "pasteur", tariff: pasteur }] as never })] });
+  const card = (i: SiteInput) => { const m = buildPage(i, { page: "home" })!; return m.page === "home" ? m.treatments[0].price : null; };
+  it("says the lowest with 'Mulai dari' and keeps each branch exact on the treatment page", () => {
+    const i = at(rp(500000), rp(350000));
+    expect(card(i)).toBe("Mulai dari Rp350.000");
+    const page = html(i, { page: "treatment", slug: "facial" })!;
+    expect(page).toContain("Mulai dari Rp350.000");
+    expect(page).toMatch(/>Rp500\.000</);
+    expect(page).toMatch(/>Rp350\.000</);
+  });
+  it("one price everywhere is said plainly; a branch without a published price makes it 'Mulai dari'; none is the sentence", () => {
+    expect(card(at(rp(350000), rp(350000)))).toBe("Rp350.000");
+    expect(card(at(ask, rp(350000)))).toBe("Mulai dari Rp350.000");
+    expect(card(at(ask, ask))).toBe(ask.text);
+  });
+  it("a branch that went offline takes its price with it, in a site published before this rule too", () => {
+    const i = at(rp(350000), rp(500000));
+    const dtoNow = applyLiveBranchOverlay(i.dto, new Set(["pasteur"]), [])!;
+    const all = JSON.stringify([dtoNow, buildPage({ ...i, dto: dtoNow }, { page: "home" }), treatmentLd(dtoNow, dtoNow.treatments[0], (p) => p)]);
+    expect(card({ ...i, dto: dtoNow })).toBe("Rp500.000");
+    expect(all).not.toMatch(/350/);
+  });
+  it("structured data: the clinic has the service and makes the offer, the procedure carries no price (B8)", () => {
+    const graph = (i: SiteInput) => (treatmentLd(i.dto, i.dto.treatments[0], (p) => `https://senja.test${p}`)["@graph"] as Record<string, unknown>[]);
+    const [procedure, clinic] = graph(at(rp(500000), rp(350000)));
+    expect(procedure).toMatchObject({ "@type": "MedicalProcedure", "@id": "https://senja.test/perawatan/facial#perawatan" });
+    expect(Object.keys(procedure)).not.toEqual(expect.arrayContaining(["offers"]));
+    expect(procedure).not.toHaveProperty("provider");
+    expect(clinic).toMatchObject({ "@type": "MedicalClinic", availableService: { "@id": procedure["@id"] }, makesOffer: { "@type": "AggregateOffer", lowPrice: 350000, priceCurrency: "IDR" } });
+    expect(graph(at(rp(350000), rp(350000)))[1]).toMatchObject({ makesOffer: { "@type": "Offer", price: 350000 } });
+    expect(graph(at(ask, ask))[1]).not.toHaveProperty("makesOffer");
+  });
+});
+
+describe("nothing hidden, nothing promised", () => {
+  it("the doctors' description names SIP and schedule only when one is shown (B5)", () => {
+    const d = (o: object) => pageWords(input()).doctors([{ ...doctor("ani"), sipNumbers: [], ...o }]).description;
+    expect(d({})).toBe("Dokter yang praktik di Klinik Senja.");
+    expect(d({ scheduleSummary: "Senin" })).toBe("Dokter yang praktik di Klinik Senja, dengan jadwal.");
+    expect(d({ scheduleSummary: "Senin", sipNumbers: doctor("ani").sipNumbers })).toBe("Dokter yang praktik di Klinik Senja, dengan jadwal dan nomor SIP.");
+  });
+  it("a clinic that hides its branches names no branch or address on a treatment, nor in structured data", () => {
+    const i = input({ sections: { treatments: true, branches: false, doctors: false } });
+    const m = buildPage(i, { page: "treatment", slug: "facial" })!;
+    expect(JSON.stringify([m, homeLd(i.dto, (p) => p)])).not.toMatch(/Jl\. dago|\/cabang|Cabang dago/);
+  });
+});
+
+describe("the sparse clinic: no photo, one treatment, one branch, no doctor, no price", () => {
+  const sparse: SiteInput = { ...input({ oneLine: null, sections: { treatments: true, branches: true, doctors: false }, branches: [branch("dago", { address: null, mapUrl: null, whatsapp: null, hours: [], closures: [] })],
+    treatments: [treatment("facial", { duration: null, performedBy: null as never, contraindications: null, category: null })] }), bookingOpen: false };
+  it.each([["default", null], ["contoh-studio", { key: "contoh-studio", contract: 1 }]] as const)("%s: no empty box and no heading without content", (_n, design) => {
+    for (const ask of asks(sparse).filter((a) => a.page !== "doctors")) {
+      const d = drawPage(buildPage(sparse, ask)!, design);
+      expect(d.reason).toBeNull();
+      const page = renderToStaticMarkup(d.node as never);
+      const bare = page.replace(/<div class="[^"]*empty:hidden[^"]*"><\/div>/g, "");
+      expect(bare, ask.page).not.toMatch(/<(?:div|p|ul|ol|dl|section|aside|dd)(?: [^>]*)?><\/(?:div|p|ul|ol|dl|section|aside|dd)>/);
+      expect(page, ask.page).not.toMatch(/Jam Buka|belum tersedia|Dokter<\/h2>|Hubungi/);
+      expect(page.match(/<h2[^>]*>[^<]*<\/h2>\s*<\/div>\s*<\/div>\s*<\/section>/), ask.page).toBeNull();
+    }
+  });
+  it("contoh-studio: without a price and a photo the title takes the freed columns and the time stands at the edge (CS-02)", () => {
+    const page = renderToStaticMarkup(drawPage(buildPage(input(), { page: "home" })!, { key: "contoh-studio", contract: 1 }).node as never);
+    expect(page).toContain("min-[900px]:col-span-10");
+    expect(page).toMatch(/min-\[900px\]:text-right[^"]*">45 menit/);
+  });
+  it("contoh-studio: a treatment says address, hours and the ways to each branch, with the way back above (CS-03, CS-08)", () => {
+    const page = renderToStaticMarkup(drawPage(buildPage(large, { page: "treatment", slug: "t0" })!, { key: "contoh-studio", contract: 1 }).node as never);
+    const list = page.slice(page.indexOf('id="cabang-perawatan"'), page.indexOf("<footer"));
+    for (const s of ["Jl. pasteur No. 1, Bandung", "Buka hari ini 09.00 sampai 18.00", 'aria-label="Peta Cabang pasteur"', 'aria-label="Buat Janji di Cabang pasteur"', "Rp350.000"]) expect(list).toContain(s);
+    expect(page).toContain('aria-label="Breadcrumb"');
+  });
+});
+
+describe("titles, descriptions, share data and structured data (outside review of wave 33)", () => {
+  const url = (p: string) => `https://senja.test${p}`;
+  const kinds = (i: SiteInput): Record<string, unknown> => {
+    const w = pageWords(i), t = i.dto.treatments[0], d = i.doctors[0], b = i.dto.branches[0];
+    return {
+      home: [w.home, homeLd(i.dto, url)], treatments: w.treatments, treatment: [w.treatment(t), treatmentLd(i.dto, t, url)], doctors: w.doctors(i.doctors), doctor: [w.doctor(d), doctorLd(i.dto, d, url)],
+      ...(i.dto.sections.branches ? { branches: w.branches, branch: [w.branch(b), branchLd(i.dto, b, url)] } : {}), legal: legalWords(i.dto, "kebijakan-privasi"),
+    };
+  };
+  const sections = { treatments: true, branches: false, doctors: true };
+  // a doctor with a licence number and a schedule, so that every place that could name a branch is filled
+  const full = (o: Partial<PublicSiteDto> = {}) => input({ oneLine: null, ...o }, [{ ...doctor("ani"), scheduleSummary: "Senin" }]);
+
+  it.each(Object.keys(kinds(full({ sections }))))("hidden branches: %s names no city, branch or address", (kind) => {
+    expect(JSON.stringify(kinds(full())[kind]) + JSON.stringify(kinds(full()).home)).toMatch(/Bandung/); // the same clinic with its branches shown
+    expect(JSON.stringify(kinds(full({ sections }))[kind])).not.toMatch(/Bandung|dago|[Cc]abang|Jl\./);
+  });
+  it.each([["default", null], ["contoh-studio", { key: "contoh-studio", contract: 1 }]] as const)("hidden branches: the pages of %s name none either, beside a licence number too", (_n, design) => {
+    const i = full({ sections });
+    for (const ask of asks(i).filter((a) => a.page !== "branches" && a.page !== "branch")) {
+      const m = buildPage(i, ask)!;
+      const page = renderToStaticMarkup(drawPage(m, design).node as never).replace(/ href="[^"]*"/g, ""); // the booking link carries the branch it is for
+      expect(m.site.city, ask.page).toBeNull();
+      expect(page, ask.page).not.toMatch(/Bandung|Cabang|Jl\./);
+    }
+    expect(html(i, { page: "doctor", slug: "ani" })).toMatch(/>Nomor SIP<\/dt><dd[^>]*>SIP-1</);
+  });
+  it("booking closed: no description speaks of janji temu; open, the home page and the branch do", () => {
+    expect(JSON.stringify(kinds({ ...full(), bookingOpen: false }))).not.toMatch(/janji/i);
+    expect(pageWords(full()).home.description).toBe("Informasi perawatan, cabang, dan janji temu Klinik Senja.");
+    expect(pageWords(full()).branch(branch("dago")).description).toBe("Cabang dago: Jl. dago No. 1, Bandung. Jam buka, peta, dan janji temu.");
+    expect(pageWords({ ...full(), bookingOpen: false }).branch(branch("dago")).description).toBe("Cabang dago: Jl. dago No. 1, Bandung. Jam buka dan peta.");
+  });
+  it("a description names only what is there: schedule, hours, map, treatments", () => {
+    const w = pageWords({ ...full({ treatments: [], sections }), bookingOpen: false });
+    expect(w.home.description).toBe("Klinik Senja, klinik kecantikan.");
+    expect(w.treatments.description).toBe("Daftar perawatan di Klinik Senja.");
+    expect(w.doctor(doctor("ani")).description).toBe("Profil dr. ani di Klinik Senja.");
+    expect(w.doctor({ ...doctor("ani"), scheduleSummary: "Senin" }).description).toBe("Profil dan jadwal praktik dr. ani di Klinik Senja.");
+    expect(w.branch(branch("dago", { address: null, mapUrl: null, hours: [] })).description).toBe("Cabang dago, Klinik Senja.");
+    expect(html(input({}, [doctor("ani")]), { page: "doctors" })).not.toContain("jadwal praktik");
   });
 });

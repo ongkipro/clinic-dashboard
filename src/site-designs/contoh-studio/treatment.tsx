@@ -1,22 +1,21 @@
 import type { TreatmentPage } from "../_contract";
+import { AskToo, MainWay } from "../_parts/actions";
+import { TreatmentPlaceRow } from "../_parts/cards";
 import { SiteFrame } from "../_parts/frame";
-import { PriceLine } from "../_parts/section";
-import { siteButton, TEXT_LINK, WITH_BAR, WRAP } from "../_parts/style";
+import { PriceLine, Trail } from "../_parts/section";
+import { WRAP } from "../_parts/style";
 import styles from "./design.module.css";
 import { DoctorIndexList, formatIndex } from "./pieces";
 
 /** Editorial treatment detail page for Contoh Studio. */
 export function Treatment(model: TreatmentPage) {
   const { treatment } = model;
-  const bookHref = model.book;
 
   return (
     <SiteFrame site={model.site}>
       <article className="bg-white text-[var(--label)]">
         <header className={`${WRAP} pt-6 pb-8 min-[700px]:pt-10 min-[700px]:pb-12`}>
-          <a href={model.back.href} className={`${TEXT_LINK} mb-4 text-[0.9375rem]`}>
-            {model.back.label}
-          </a>
+          <Trail trail={[{ href: model.site.home, label: "Beranda" }, model.back]} name={treatment.name} />
 
           {treatment.category ? (
             <p className={`${styles.kicker} mb-3`}>{treatment.category}</p>
@@ -83,22 +82,9 @@ export function Treatment(model: TreatmentPage) {
                 </dl>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                {bookHref ? (
-                  <a href={bookHref} className={siteButton("default", WITH_BAR)}>
-                    Buat Janji
-                  </a>
-                ) : null}
-                {model.site.whatsapp ? (
-                  <a
-                    href={model.site.whatsapp.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={TEXT_LINK}
-                  >
-                    {model.site.whatsapp.label}
-                  </a>
-                ) : null}
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-3 pt-2 empty:hidden">
+                <MainWay site={model.site} book={model.book} />
+                <AskToo site={model.site} book={model.book} as="link" />
               </div>
             </aside>
 
@@ -107,7 +93,7 @@ export function Treatment(model: TreatmentPage) {
               {model.caution ? (
                 <section aria-labelledby="perhatian" className={styles.cautionBand}>
                   <h2 id="perhatian">Perhatian</h2>
-                  <p className="mt-4 max-w-[68ch] text-[1rem] leading-relaxed text-[var(--label)] [overflow-wrap:anywhere]">
+                  <p className="mt-4 max-w-[68ch] whitespace-pre-line text-[1rem] leading-relaxed text-[var(--label)] [overflow-wrap:anywhere]">
                     {model.caution}
                   </p>
                 </section>
@@ -122,39 +108,7 @@ export function Treatment(model: TreatmentPage) {
                   <h2 id="cabang-perawatan">Cabang</h2>
                   <ul className="m-0 mt-6 list-none border-t border-[var(--separator)] p-0">
                     {model.branches.map((branch, idx) => (
-                      <li
-                        key={branch.slug}
-                        className="grid min-w-0 gap-x-6 gap-y-2 border-b border-[var(--separator)] py-5 min-[700px]:grid-cols-12 min-[700px]:items-center"
-                      >
-                        <div className="flex min-w-0 items-baseline gap-3 min-[700px]:col-span-6">
-                          <span
-                            aria-hidden="true"
-                            className={`${styles.numeral} shrink-0 text-[0.875rem]`}
-                          >
-                            {formatIndex(idx)}
-                          </span>
-                          <h3 className={`${styles.display} m-0`}>
-                            <a
-                              href={branch.href}
-                              className="inline-flex min-h-[44px] items-center text-inherit no-underline transition-colors hover:text-tint-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
-                            >
-                              {branch.name}
-                            </a>
-                          </h3>
-                        </div>
-
-                        <div className="pl-7 text-[0.9375rem] tabular-nums text-[var(--label-2)] [overflow-wrap:anywhere] min-[700px]:col-span-3 min-[700px]:pl-0 min-[700px]:text-right">
-                          {branch.price ?? null}
-                        </div>
-
-                        {branch.book ? (
-                          <div className="pl-7 min-[700px]:col-span-3 min-[700px]:flex min-[700px]:justify-end min-[700px]:pl-0">
-                            <a href={branch.book} className={TEXT_LINK}>
-                              Buat Janji
-                            </a>
-                          </div>
-                        ) : null}
-                      </li>
+                      <TreatmentPlaceRow key={branch.slug} branch={branch} mark={model.branches.length > 1 ? <span aria-hidden="true" className={`${styles.numeral} shrink-0 text-[0.875rem]`}>{formatIndex(idx)}</span> : null} />
                     ))}
                   </ul>
                 </section>

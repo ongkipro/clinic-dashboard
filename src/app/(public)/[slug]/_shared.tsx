@@ -3,7 +3,7 @@
 // Finding #8: NEUTRAL_NOT_FOUND_META is byte-identical across unknown, unpublished, suspended, revoked-counsel, and expired-branch states.
 import type { Metadata } from "next";
 import { cache, type ReactNode } from "react";
-import { SiteFrame } from "../../../site-designs/_parts/frame";
+import { hasBar, SiteFrame } from "../../../site-designs/_parts/frame";
 import { LegalText } from "../../../site-designs/_parts/legal";
 import { renderSitePage } from "../../../site-designs/_render";
 import { SiteRoot } from "../../../site-designs/_root";
@@ -12,8 +12,9 @@ import { appPool } from "../../../modules/org/context/store";
 import type { LegalTemplateKind, PublicSiteDto } from "../../../modules/public-site";
 import { siteDesign } from "../../../modules/public-site/design";
 import { resolveHostName, siteUrl } from "../../../modules/public-site/hosts";
-import { fixedSiteInfo, LEGAL_TITLE, sharedCity } from "../../../modules/public-site/pages";
-import { pageWords } from "../../../modules/public-site/structured";
+import { fixedSiteInfo, LEGAL_TITLE } from "../../../modules/public-site/pages";
+import { SHARE_SIZE, sharePictureRef } from "../../../modules/public-site/share-picture";
+import { legalWords } from "../../../modules/public-site/structured";
 import { loadPublicSite, type PublishedSite, siteInput } from "./_load";
 import { PublicPixelGate } from "./_pixel-gate";
 
@@ -38,17 +39,19 @@ export async function urlOf(slug: string): Promise<(path: string) => string> {
   return (path) => (main ? siteUrl(main, path) : path);
 }
 
-/** Title, description, canonical and share data of a page that may be found by search engines. */
+/** Title, description, canonical and share data of a page that may be found by search engines. Without a photo the shared link shows the clinic's name on its colour. */
 export async function pageMeta(site: PublicSiteDto, path: string, text: { title: string; description: string }, picture = site.heroPhoto): Promise<Metadata> {
   const url = await pageUrl(site.slug, path);
+  const live = picture ? null : await loadPublicSite(site.slug); // the same read as the page's
+  const name = live?.state === "published" ? sharePictureRef({ slug: site.slug, brand: site.brand, accent: live.look.accent }) : null;
+  const images = !url ? null : picture ? [new URL(picture, url).href] : name && [{ url: new URL(name, url).href, ...SHARE_SIZE, alt: site.brand }];
   return {
     ...text,
     referrer: "no-referrer",
     ...(url ? { metadataBase: new URL(url), alternates: { canonical: url } } : {}),
-    openGraph: { type: "website", locale: "id_ID", siteName: site.brand, ...text, ...(url ? { url, ...(picture ? { images: [new URL(picture, url).href] } : {}) } : {}) },
+    openGraph: { type: "website", locale: "id_ID", siteName: site.brand, ...text, ...(url ? { url, ...(images ? { images } : {}) } : {}) },
   };
 }
-export const words = (dto: PublicSiteDto) => pageWords(dto, sharedCity(dto.branches));
 
 export function safeJsonLd(data: Record<string, unknown>): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -59,7 +62,7 @@ export function safeJsonLd(data: Record<string, unknown>): string {
 export async function DrawnPage({ site, model, ld, pixel }: { site: PublishedSite; model: PageModel; ld?: Record<string, unknown>; pixel?: string }) {
   const design = await siteDesign(await appPool(), site.slug);
   return (
-    <SiteRoot mood={site.look.mood} accent={site.look.accent} bar={model.site.book !== null} after={pixel && (
+    <SiteRoot mood={site.look.mood} accent={site.look.accent} bar={hasBar(model.site)} after={pixel && (
       <PublicPixelGate slug={site.slug} pathname={pixel} clinicName={site.dto.brand} metaPixelId={site.metaPixelId} gaMeasurementId={site.gaMeasurementId}
         pixelConfigRevision={site.pixelConfigRevision} />
     )}>
@@ -81,7 +84,7 @@ export async function FixedPage({ site, kind, children }: { site: PublishedSite;
 /** Metadata and page of one policy; the three routes differ by the kind only. */
 export async function legalMeta(slug: string, kind: LegalTemplateKind): Promise<Metadata> {
   const site = await loadPublicSite(slug);
-  return site.state === "published" ? pageMeta(site.dto, `/${kind}`, words(site.dto).legal(kind)) : NEUTRAL_NOT_FOUND_META;
+  return site.state === "published" ? pageMeta(site.dto, `/${kind}`, legalWords(site.dto, kind)) : NEUTRAL_NOT_FOUND_META;
 }
 export function LegalPage({ site, kind }: { site: PublishedSite; kind: LegalTemplateKind }) {
   return (
