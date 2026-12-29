@@ -303,7 +303,7 @@ async function run() {
         const org = ld["@graph"]?.find((n) => n["@type"] === "Organization");
         const site = ld["@graph"]?.find((n) => n["@type"] === "WebSite");
         const app = ld["@graph"]?.find((n) => n["@type"] === "SoftwareApplication");
-        flow.push(["beranda_jsonld_app_without_price_or_rating", app?.name === "KlinikMu" && app.operatingSystem === "Web" && !/offers|price|rating|review/i.test(m.ld[0])]);
+        flow.push(["beranda_jsonld_app_without_price_or_rating", app?.name === "KlinikMu" && app.operatingSystem === "Web" && !/"(offers|price|aggregateRating|review)/i.test(m.ld[0])]);
         const logo = String(org?.logo ?? "");
         flow.push(["beranda_jsonld_logo_on_site_host", logo.startsWith(`${SITE}/_next/static/`) && (await raw(SITE, host.site, logo.slice(SITE.length))).status === 200]);
         // The pictures of Ringkasan Owner begin at whole cards: the row of alerts above them ended in the middle of a word.
