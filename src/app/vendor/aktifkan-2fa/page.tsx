@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { AccountCue } from "../../(auth)/account-cue";
 import { AlreadyOn } from "../../(auth)/aktifkan-2fa/already-on";
 import { EnrolForm } from "../../(auth)/aktifkan-2fa/enrol-form";
@@ -24,11 +23,7 @@ export default async function VendorAktifkan2faPage() {
         <EnrolForm
           title="Aktifkan verifikasi dua langkah"
           lead="Setiap anggota tim KlinikMu memakai aplikasi autentikator sebelum membuka konsol. Siapkan ponsel Anda."
-          account={
-            <Suspense>
-              <AccountCue auth={vendorAuth} />
-            </Suspense>
-          }
+          account={<AccountCue auth={vendorAuth} />}
           base="/vendor/api/auth"
           home="/vendor"
         />

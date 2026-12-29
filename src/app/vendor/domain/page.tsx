@@ -1,9 +1,14 @@
 // Konsol Pengelola › Situs Klinik › Domain (0426, DOM-10): own domains of all clinics, first those that wait for KlinikMu. A step done by hand at Cloudflare is
 // recorded by one person and confirmed by another. Nothing is sent to Cloudflare from this page.
 import type { Metadata } from "next";
-import { Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { KpiRow } from "../../../components/templates/templates";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { clinicSiteConfig } from "../../../modules/public-site/hosts";
 import { type ConsoleDomain, consoleDomains } from "../../../modules/public-site/domains/db";
@@ -11,14 +16,13 @@ import { REASON_CONSOLE, STATE } from "../../../modules/public-site/domains/rule
 import { age, NO_NAME } from "../../../modules/vendor/home/labels";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { Address } from "../_lib/address";
-import { DetailsMenu } from "../_lib/details-menu";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, SiteTabs, whenWib } from "../_lib/shell";
-import s from "../_lib/console.module.css";
 import { DomainActions } from "./actions";
 import { nextStep, SLOTS } from "./words";
 
 const HREF = "/vendor/domain";
 export const metadata: Metadata = { title: "Situs Klinik" };
+const LINK = "inline-flex min-h-[var(--target)] min-w-[var(--target)] items-center text-sm font-medium text-primary underline-offset-2 [overflow-wrap:anywhere] hover:underline";
 const TABS = [
   { key: "tindakan", label: "Perlu ditangani", has: (d: ConsoleDomain) => d.step !== null },
   { key: "berjalan", label: "Sedang dipasang", has: (d: ConsoleDomain) => d.step === null && (d.state === "waiting" || d.state === "checking") },
@@ -46,78 +50,52 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
   const rows = all.filter(tab.has);
   const now = new Date();
   const mayStop = user.roles.some((x) => x === "platform_owner" || x === "support");
-  const cells = (d: ConsoleDomain) => ({
-    state: <><StatusBadge tone={STATE[d.state].tone}>{STATE[d.state].label}</StatusBadge>{d.reason && <p className={s.help}>{REASON_CONSOLE[d.reason]}</p>}</>,
-    since: <span title={whenWib(d.since)}>{age(d.since, now)}</span>,
-    next: <><p className={s.boxText}><Address text={nextStep(d, mode)} /></p>{d.hand_by && d.state !== "removed" && <p className={s.help}>{d.hand_ok_by ? `Dicatat ${d.hand_by}, dipastikan ${d.hand_ok_by}` : `Dicatat ${d.hand_by}, ${whenWib(d.hand_at!)}`}</p>}</>,
-    act: <DomainActions d={{ id: d.id, name: d.name, state: d.state, step: d.step, mine: d.mine === true, slot: d.slot, noted: d.hand_scope }} scope={mode === "cloudflare" ? "turnstile" : "all"} mayStop={mayStop} />,
-  });
+  const label = `Domain klinik: ${tab.label}`;
+  const badge = (d: ConsoleDomain) => <StatusBadge tone={STATE[d.state].tone}>{STATE[d.state].label}</StatusBadge>;
+  const main = (d: ConsoleDomain) => d.main && <StatusBadge tone="success">Alamat utama</StatusBadge>;
+  const why = (d: ConsoleDomain) => d.reason && <p className={FIELD_HINT}>{REASON_CONSOLE[d.reason]}</p>;
+  const since = (d: ConsoleDomain) => <span title={whenWib(d.since)}>{age(d.since, now)}</span>;
+  const next = (d: ConsoleDomain) => (
+    <>
+      <p className="m-0 text-sm [overflow-wrap:anywhere]"><Address text={nextStep(d, mode)} /></p>
+      {d.hand_by && d.state !== "removed" && <p className={FIELD_HINT}>{d.hand_ok_by ? `Dicatat ${d.hand_by}, dipastikan ${d.hand_ok_by}` : `Dicatat ${d.hand_by}, ${whenWib(d.hand_at!)}`}</p>}
+    </>
+  );
+  const act = (d: ConsoleDomain) => <DomainActions d={{ id: d.id, name: d.name, state: d.state, step: d.step, mine: d.mine === true, slot: d.slot, noted: d.hand_scope }} scope={mode === "cloudflare" ? "turnstile" : "all"} mayStop={mayStop} />;
+  const clinic = (d: ConsoleDomain) => <Link prefetch={false} className={LINK} href={`/vendor/tenant/${d.tenant_id}`}>{d.clinic ?? NO_NAME}</Link>;
+  const columns: [DataColumn<ConsoleDomain>, ...DataColumn<ConsoleDomain>[]] = [
+    { id: "domain", label: "Domain", cell: (d) => (
+      <span className="grid min-w-0 justify-items-start">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><span className="min-w-0"><Address text={d.name} /></span>{main(d)}</span>
+        {clinic(d)}
+      </span>
+    ) },
+    { id: "status", label: "Status", cell: (d) => <>{badge(d)}{why(d)}</> },
+    { id: "sejak", label: "Sejak", cell: (d) => <span className="whitespace-nowrap">{since(d)}</span> },
+    { id: "berikutnya", label: "Langkah berikutnya", fill: true, cell: next },
+    { id: "aksi", label: "Aksi", cell: act },
+  ];
   return (
     <ConsoleShell user={user} current={HREF}>
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead href={HREF} lead="Domain milik klinik yang menjadi alamat situs dan booking mereka." />
         <SiteTabs roles={user.roles} here={HREF} />
         <Attentions items={[
           mode === "off" && { text: "Pemasangan domain baru sedang ditutup. Domain yang aktif tetap melayani." },
           slots >= SLOTS.warn && { text: `${slots} dari ${SLOTS.max} tempat Turnstile terpakai. Rencanakan paket berikutnya sebelum penuh.` },
         ]} />
-        {one && <p className={s.boxText}>{all[0] ? `Hanya domain ${all[0].clinic ?? NO_NAME}.` : "Klinik ini belum memakai domain sendiri."} <Link prefetch={false} className={s.inlineLink} href={HREF}>Tampilkan semua klinik</Link></p>}
-        <section className={s.section} aria-label={tab.label}>
-          {/* The page has its row of tabs already (SiteTabs), so the state is a filter button with its list. */}
-          <DetailsMenu key={tab.key} className={s.filterMenu}>
-            <summary className={s.plain}><span className="font-normal whitespace-nowrap text-muted-foreground">Status:</span> {tab.label} ({all.filter(tab.has).length})<ChevronDown aria-hidden="true" className="size-4" /></summary>
-            <ul className={`${s.popup} m-0 list-none`}>
-              {TABS.map((t) => (
-                <li key={t.key}>
-                  <Link prefetch={false} className={s.popupRow} href={`${HREF}?${one ? `klinik=${encodeURIComponent(one)}&` : ""}bagian=${t.key}`} aria-current={t.key === tab.key ? "true" : undefined}>
-                    <span className="min-w-0 flex-1">{t.label} ({all.filter(t.has).length})</span>
-                    {t.key === tab.key && <Check aria-hidden="true" />}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </DetailsMenu>
-          {rows.length === 0 ? <ListEmpty title={EMPTY[tab.key]} filtered={all.length > 0}>Klinik menambahkan domainnya sendiri di Situs Klinik, bagian Alamat Situs.</ListEmpty> : (
-            <>
-              <div className={s.tableWrap} role="region" aria-label={`Domain klinik: ${tab.label}`} tabIndex={0}>
-                <table className={s.table}>
-                  <caption className="sr-only">{`Domain klinik: ${tab.label}`}</caption>
-                  <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">Sejak</th><th scope="col">Langkah berikutnya</th><th scope="col">Aksi</th></tr></thead>
-                  <tbody>
-                    {rows.map((d) => {
-                      const c = cells(d);
-                      return (
-                        <tr key={d.id} data-domain={d.name} data-state={d.state}>
-                          <th scope="row">{d.name}{d.main && <> <StatusBadge tone="success">Alamat utama</StatusBadge></>}<p className={s.help}><Link prefetch={false} className={s.rowLink} href={`/vendor/tenant/${d.tenant_id}`}>{d.clinic ?? NO_NAME}</Link></p></th>
-                          <td>{c.state}</td><td className="whitespace-nowrap">{c.since}</td><td>{c.next}</td><td>{c.act}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <ul className={s.cards} aria-label={`Domain klinik: ${tab.label}`}>
-                {rows.map((d) => {
-                  const c = cells(d);
-                  return (
-                    <li key={d.id} className={s.card}>
-                      <p className={s.cardTitle}><Address text={d.name} /></p>
-                      <Link prefetch={false} className={s.rowLink} href={`/vendor/tenant/${d.tenant_id}`}>{d.clinic ?? NO_NAME}</Link>
-                      <div>{c.state}</div>
-                      <dl className={s.pairs}><div><dt>Sejak</dt><dd>{c.since}</dd></div><div><dt>Berikutnya</dt><dd>{c.next}</dd></div></dl>
-                      {c.act}
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-        {!one && (
-          <dl className={s.facts}>
-            <div><dt>Kuota nama di Cloudflare</dt><dd>{names} dari 100 yang tanpa biaya</dd></div>
-            <div><dt>Kuota domain di Turnstile</dt><dd>{slots} dari {SLOTS.max}</dd></div>
-          </dl>
+        {one && <p className="m-0 text-sm [overflow-wrap:anywhere]">{all[0] ? `Hanya domain ${all[0].clinic ?? NO_NAME}.` : "Klinik ini belum memakai domain sendiri."} <Link prefetch={false} className={LINK} href={HREF}>Tampilkan semua klinik</Link></p>}
+        {!one && <KpiRow items={[{ label: "Kuota nama di Cloudflare", value: String(names), basis: "dari 100 yang tanpa biaya" }, { label: "Kuota domain di Turnstile", value: String(slots), basis: `dari ${SLOTS.max}` }]} />}
+        <LinkTabs variant="pills" label="Status domain" ariaCurrent="true"
+          items={TABS.map((t) => ({ label: t.label, count: all.filter(t.has).length, active: t.key === tab.key, href: `${HREF}?${one ? `klinik=${encodeURIComponent(one)}&` : ""}bagian=${t.key}` }))} />
+        {rows.length === 0 ? <ListEmpty title={EMPTY[tab.key]} filtered={all.length > 0}>Klinik menambahkan domainnya sendiri di Situs Klinik, bagian Alamat Situs.</ListEmpty> : (
+          <TablePart title={tab.label}>
+            <TableOrRows label={label} columns={columns} rows={rows} rowKey={(d) => d.id} mark={(d) => ({ "data-domain": d.name, "data-state": d.state })} row={(d) => (
+              <WorkRow key={d.id} name={<Address text={d.name} />} badge={<>{badge(d)}{main(d)}</>} detail={<>{clinic(d)} · sejak {since(d)}</>} next={act(d)}>
+                <div className="grid min-w-0 gap-1">{why(d)}{next(d)}</div>
+              </WorkRow>
+            )} />
+          </TablePart>
         )}
       </div>
     </ConsoleShell>

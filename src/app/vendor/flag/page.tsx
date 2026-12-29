@@ -5,10 +5,17 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../_lib/scene";
 import { listFeatureFlags } from "../../../modules/vendor/console/console";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { CardNote } from "../../../components/dashboard/section-card";
+import { buttonVariants } from "../../../components/ui/button";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, SiteTabs, tenantParam, WhenCell, whenWib } from "../_lib/shell";
-import s from "../_lib/console.module.css";
 import { clinicNames, openClinics } from "../tenant/tenant-list";
 import { FlagForm } from "./actions";
 
@@ -39,14 +46,9 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
   if (!res.ok) {
     if (res.reason === "role_not_held") return denied();
     return shell(
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         {head}
-        <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Daftar fitur khusus belum bisa dimuat.</p>
-          <Link prefetch={false} href={HREF} className={s.plain}>
-            Coba Lagi
-          </Link>
-        </div>
+        <Notice tone="danger" data-state="error" action={<Link prefetch={false} href={HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Daftar fitur khusus belum bisa dimuat.</Notice>
       </div>,
     );
   }
@@ -55,100 +57,47 @@ export default async function FlagPage({ searchParams }: { searchParams: Promise
   const names = new Map(catalogue.map((f) => [f.key, f.label]));
   const clinicOf = clinicNames(clinics);
   const choices = openClinics(clinics);
+  type Assigned = (typeof assignments)[number];
+  const clinicName = (a: Assigned) => clinicOf.get(a.tenantId) ?? a.clinic ?? "Klinik tanpa nama";
+  const feature = (a: Assigned) => names.get(a.flagKey) ?? a.flagKey;
+  const badge = (a: Assigned) => <StatusBadge tone={a.enabled ? "success" : "neutral"}>{a.enabled ? "Aktif" : "Tidak aktif"}</StatusBadge>;
+  const catalogueColumns: [DataColumn<(typeof catalogue)[number]>, ...DataColumn<(typeof catalogue)[number]>[]] = [
+    { id: "fitur", label: "Fitur", cell: (f) => <ItemCell name={f.label} code={<>{f.description}<span className="block">Kode {f.key}</span></>} /> },
+    { id: "kontrak", label: "Nomor kontrak", cell: (f) => f.tenderRef },
+  ];
+  const columns: [DataColumn<Assigned>, ...DataColumn<Assigned>[]] = [
+    { id: "klinik", label: "Klinik", cell: clinicName },
+    { id: "fitur", label: "Fitur", cell: feature },
+    { id: "status", label: "Status", cell: badge },
+    { id: "keputusan", label: "Keputusan", fill: true, cell: (a) => <>{a.decisionRef}{a.reason && <p className={FIELD_HINT}>{a.reason}</p>}</> },
+    { id: "diubah", label: "Diubah", cell: (a) => <WhenCell at={a.updatedAt} /> },
+  ];
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {head}
       {catalogue.length === 0 ? (
         <ListEmpty title="Belum ada fitur khusus.">
           Semua klinik memakai fitur yang sama. Fitur khusus baru muncul di sini setelah dibuat untuk kontrak satu klinik, lengkap dengan nomor kontraknya.
         </ListEmpty>
       ) : (
-        <section className={s.section} aria-labelledby="daftar">
-          <h2 id="daftar" className={s.sectionTitle}>Daftar fitur khusus</h2>
-          <div className={s.tableWrap} role="region" aria-label="Daftar fitur khusus" tabIndex={0}>
-            <table className={s.table}>
-              <caption className="sr-only">Daftar fitur khusus</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Fitur</th>
-                  <th scope="col">Nomor kontrak</th>
-                </tr>
-              </thead>
-              <tbody>
-                {catalogue.map((f) => (
-                  <tr key={f.key}>
-                    <th scope="row">
-                      {f.label}
-                      <p className={s.help}>{f.description}</p>
-                      <p className={s.help}>Kode {f.key}</p>
-                    </th>
-                    <td>{f.tenderRef}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ul className={s.cards} aria-label="Daftar fitur khusus">
-            {catalogue.map((f) => (
-              <li key={f.key} className={s.card}>
-                <div>
-                  <p className={s.cardTitle}>{f.label}</p>
-                  <p className={s.help}>{f.description}</p>
-                </div>
-                <dl className={s.pairs}>
-                  <div><dt>Kode</dt><dd>{f.key}</dd></div>
-                  <div><dt>Nomor kontrak</dt><dd>{f.tenderRef}</dd></div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <TablePart id="daftar" title="Daftar fitur khusus">
+          <TableOrRows label="Daftar fitur khusus" columns={catalogueColumns} rows={catalogue} rowKey={(f) => f.key}
+            row={(f) => <WorkRow key={f.key} name={f.label} detail={f.description}><p className={FIELD_HINT}>Kode {f.key} · Nomor kontrak {f.tenderRef}</p></WorkRow>} />
+        </TablePart>
       )}
       {catalogue.length > 0 && (
-        <section className={s.section} aria-labelledby="klinik">
-          <h2 id="klinik" className={s.sectionTitle}>Klinik dengan fitur khusus</h2>
-          {assignments.length === 0 ? <div className={s.box}><p className={s.boxMuted}>Belum ada klinik yang memakainya.</p></div> : (
-            <><div className={s.tableWrap} role="region" aria-label="Klinik dengan fitur khusus" tabIndex={0}>
-              <table className={s.table}>
-                <caption className="sr-only">Klinik dengan fitur khusus</caption>
-                <thead><tr><th scope="col">Klinik</th><th scope="col">Fitur</th><th scope="col">Status</th><th scope="col">Keputusan</th><th scope="col">Diubah</th></tr></thead>
-                <tbody>
-                  {assignments.map((a) => (
-                    <tr key={`${a.tenantId} ${a.flagKey}`}>
-                      <th scope="row">{clinicOf.get(a.tenantId) ?? a.clinic ?? "Klinik tanpa nama"}</th>
-                      <td>{names.get(a.flagKey) ?? a.flagKey}</td>
-                      <td><StatusBadge tone={a.enabled ? "success" : "neutral"}>{a.enabled ? "Aktif" : "Tidak aktif"}</StatusBadge></td>
-                      <td>{a.decisionRef}{a.reason && <p className={s.help}>{a.reason}</p>}</td>
-                      <td><WhenCell at={a.updatedAt} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ul className={s.cards} aria-label="Klinik dengan fitur khusus">
-              {assignments.map((a) => (
-                <li key={`${a.tenantId} ${a.flagKey}`} className={s.card}>
-                  <div className={s.rowHead}>
-                    <p className={s.cardTitle}>{clinicOf.get(a.tenantId) ?? a.clinic ?? "Klinik tanpa nama"}</p>
-                    <StatusBadge tone={a.enabled ? "success" : "neutral"}>{a.enabled ? "Aktif" : "Tidak aktif"}</StatusBadge>
-                  </div>
-                  <dl className={s.pairs}>
-                    <div><dt>Fitur</dt><dd>{names.get(a.flagKey) ?? a.flagKey}</dd></div>
-                    <div><dt>Keputusan</dt><dd>{a.decisionRef}</dd></div>
-                    {a.reason && <div><dt>Alasan</dt><dd>{a.reason}</dd></div>}
-                    <div><dt>Diubah</dt><dd>{whenWib(a.updatedAt)}</dd></div>
-                  </dl>
-                </li>
-              ))}
-            </ul></>
+        <TablePart id="klinik" title="Klinik dengan fitur khusus">
+          {assignments.length === 0 ? <CardNote>Belum ada klinik yang memakainya.</CardNote> : (
+            <TableOrRows label="Klinik dengan fitur khusus" columns={columns} rows={assignments} rowKey={(a) => `${a.tenantId} ${a.flagKey}`} row={(a) => (
+              <WorkRow key={`${a.tenantId} ${a.flagKey}`} name={clinicName(a)} badge={badge(a)} detail={feature(a)}>
+                <p className={FIELD_HINT}>{[a.decisionRef, a.reason, `diubah ${whenWib(a.updatedAt)}`].filter(Boolean).join(" · ")}</p>
+              </WorkRow>
+            )} />
           )}
-        </section>
+        </TablePart>
       )}
       {catalogue.length > 0 && choices.length > 0 && (
-        <section className={s.section} aria-labelledby="ubah">
-          <h2 id="ubah" className={s.sectionTitle}>Ubah fitur khusus satu klinik</h2>
-          <FlagForm clinics={choices} features={catalogue} on={assignments.filter((a) => a.enabled).map((a) => ({ tenant: a.tenantId, key: a.flagKey }))} />
-        </section>
+        <FlagForm clinics={choices} features={catalogue} on={assignments.filter((a) => a.enabled).map((a) => ({ tenant: a.tenantId, key: a.flagKey }))} />
       )}
     </div>,
   );

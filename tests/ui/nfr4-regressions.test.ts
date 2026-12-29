@@ -96,13 +96,15 @@ function extractFormTags(src: string): { line: number; tag: string; snippet: str
 
 describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
   it("shell search slot builds accessible name via sr-only suffix (no aria-label mismatch) while keeping aria-keyshortcuts", () => {
-    const src = readFileSync(resolve(ROOT, "src/components/shell/shell.tsx"), "utf8");
+    const src = readFileSync(resolve(ROOT, "src/components/shell/frame.tsx"), "utf8"); // one button for the clinic app and the console
     expect(src).toContain(`aria-keyshortcuts="Control+K Meta+K"`);
-    expect(src).toContain(`Cari<span className="sr-only"> halaman atau aksi</span>`);
+    expect(src).toContain('Cari<span className="sr-only">{` ${what}`}</span>');
+    expect(src).toContain('what = "halaman atau aksi"');
     expect(src).toMatch(/<kbd[^>]*aria-hidden="true"[^>]*>⌘K<\/kbd>/);
     // No aria-label on the trigger; the dialog's input has one, which also names patients for a role that may search them.
     expect(src.match(/data-shell-search\n[\s\S]*?<\/button>/)?.[0]).not.toContain("aria-label=");
-    expect(src).toContain(`aria-label={props.patients ? "Cari halaman, aksi atau pasien" : "Cari halaman atau aksi"}`);
+    const palette = readFileSync(resolve(ROOT, "src/components/shell/shell.tsx"), "utf8");
+    expect(palette).toContain(`aria-label={props.patients ? "Cari halaman, aksi atau pasien" : "Cari halaman atau aksi"}`);
   });
 
   it("public booking accent text uses the tenant --tint token, no literal hex (default #0A6E86 >= 4.5:1 on white and --tint-soft)", () => {
@@ -133,12 +135,10 @@ describe("NFR-4 targeted WCAG 2.2 AA regressions", () => {
   it("all editable text inputs/textareas have Bahasa Indonesia placeholders styled with --label-2 (>= 4.5:1 AA)", () => {
     const tokensCss = readFileSync(resolve(ROOT, "src/styles/tokens.css"), "utf8");
     const authCss = readFileSync(resolve(ROOT, "src/app/(auth)/auth.module.css"), "utf8");
-    const vendorCss = readFileSync(resolve(ROOT, "src/app/vendor/_lib/console.module.css"), "utf8");
     const signIn = readFileSync(resolve(ROOT, "src/app/(auth)/masuk/sign-in-form.tsx"), "utf8");
 
     expect(tokensCss).toMatch(/input::placeholder,\s*textarea::placeholder\s*\{[\s\S]*color:\s*var\(--label-2\);[\s\S]*opacity:\s*1;/);
     expect(authCss).toMatch(/\.input::placeholder\s*\{[^}]*color:\s*var\(--label-2\);\s*opacity:\s*1;/);
-    expect(vendorCss).toMatch(/\.input::placeholder\s*\{[^}]*color:\s*var\(--label-2\);\s*opacity:\s*1;/);
     const label2 = /--label-2: (#[0-9A-F]{6});/.exec(tokensCss)![1];
     expect(contrastRatio(hexToRgb(label2), hexToRgb("#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
 

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { getAuth } from "../../../auth/instance";
 import { PintuKhususScene } from "../../../components/art/scenes";
 import { AccountCue } from "../account-cue";
@@ -21,11 +20,7 @@ export default async function Aktifkan2faPage() {
         <EnrolForm
           title="Aktifkan verifikasi dua langkah"
           lead="Peran Anda memakai aplikasi autentikator, supaya data pasien tidak bisa dibuka hanya dengan kata sandi. Siapkan ponsel Anda."
-          account={
-            <Suspense>
-              <AccountCue auth={getAuth} />
-            </Suspense>
-          }
+          account={<AccountCue auth={getAuth} />}
           next={afterSignIn}
           home="/masuk/dipulihkan"
         />

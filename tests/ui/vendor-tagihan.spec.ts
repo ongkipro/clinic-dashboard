@@ -4,6 +4,7 @@
 // no payment instruction), the review item and the note form. Vendor finance records a support reference (the attempt stays unknown), files
 // a fee change by keyboard; the same person sees no Setujui; another platform owner approves (the page says that the
 // worker applies it); finance files and then cancels a waiver; the auditor reads with no forms. No CSP violation, no console error, nothing secret.
+// The forms are folded but one: what the state of the bills asks for (V-03). A folded form keeps what was typed; on a phone the facts stand above every form.
 // Runs on request: RUN_UI=1 VENDOR_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/vendor-tagihan.spec.ts out-dir
 // Seed: tests/ui/seeds/vendor-tagihan.seed.ts — run: pnpm ui:run tests/ui/vendor-tagihan.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
@@ -42,7 +43,7 @@ const watchCsp = `document.addEventListener("securitypolicyviolation", (e) => { 
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp): Locator;
   getByText(t: string | RegExp): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; focus(): Promise<void>;
-  innerText(): Promise<string>; count(): Promise<number>; selectOption(v: string | object): Promise<unknown>; getAttribute(n: string): Promise<string | null>;
+  innerText(): Promise<string>; inputValue(): Promise<string>; count(): Promise<number>; selectOption(v: string | object): Promise<unknown>; getAttribute(n: string): Promise<string | null>;
 };
 type Page = Locator & {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -134,6 +135,16 @@ try {
     d0.includes(first.number) && /Prorata/.test(d0) && /Hasil belum pasti/.test(d0) && /Hasil pembuatan pembayaran belum pasti/.test(d0) && !leak(await fin.p.content())]);
   flow.push(["the reminders sent are listed (Pengingat terkirim) and the paid invoice reads Lunas", /Pengingat terkirim: /.test(d0) && /Lunas/.test(d0)]);
   await layouts(fin.p, detail, "PT Klinik Tagihan Sintetis", "detail");
+  flow.push(["one form stands open, the review that can be closed; the others are folded", (await fin.p.locator("main:visible details[open] form").count()) === 1
+    && (await fin.p.locator('main:visible [data-review="open"] details[open]').getByRole("form", { name: /^Tutup Tinjauan: / }).count()) === 1]);
+  await fin.p.setViewportSize({ width: 390, height: 900 });
+  flow.push(["at 390 the summary with the open amount stands above every form", await fin.p.evaluate(() => {
+    const top = (e: Element) => e.getBoundingClientRect().top;
+    const facts = [...document.querySelectorAll("#ringkasan")].filter((e) => e.getClientRects().length > 0);
+    const forms = [...document.querySelectorAll("main form")].filter((e) => e.getClientRects().length > 0);
+    return facts.length === 1 && /Sisa tagihan/.test(facts[0].textContent ?? "") && forms.length > 0 && forms.every((f) => top(f) >= facts[0].getBoundingClientRect().bottom);
+  })]);
+  await fin.p.setViewportSize({ width: 1440, height: 900 });
   // Terbitkan Tagihan: everything due is already issued → the notice says so truthfully (no false "diterbitkan"); invoice count unchanged
   const before = await fin.p.locator("main:visible").innerText();
   const count = (t: string) => (t.match(/VND-\d{6}-\d{4,}/g) ?? []).length;
@@ -145,6 +156,8 @@ try {
   const afterIssue = await fin.p.locator("main:visible").innerText();
   flow.push(["Terbitkan Tagihan with nothing due says so (no false issued); the invoice count is unchanged", !/tagihan diterbitkan/.test(afterIssue)
     && count(afterIssue) === count(before)]);
+  const fold = (name: string | RegExp) => fin.p.locator("main:visible summary").filter({ hasText: name }).first();
+  await fold("Catat referensi dukungan").click();
   const note = fin.p.getByRole("form", { name: "Catat referensi dukungan" });
   await note.getByLabel("Nomor tiket dukungan AutoLaris").fill("CS-AL-2026-0042");
   await note.getByLabel("Ringkasan jawaban").fill("Dukungan AutoLaris sedang memeriksa transaksi ini");
@@ -155,6 +168,10 @@ try {
   // 0660: the review of an attempt that still holds its bill says what to do and has no form
   const holding = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Hasil pembuatan pembayaran belum pasti" });
   flow.push(["the review of the unknown attempt cannot be closed yet and says how", /minta klinik membayar lewat transfer bank/.test(await holding.innerText()) && (await holding.getByRole("form").count()) === 0]);
+  // 0661: the payment that is still open after its hourly reads says so in its own words, with the way on, in sight and without a form
+  const overdue = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Pembayaran belum pasti setelah kedaluwarsa" });
+  flow.push(["the review of a payment still open after its expiry is in sight and says the way on", (await overdue.count()) === 1
+    && /minta klinik membayar lewat transfer bank dan catat transfernya, atau ajukan pembebasan/.test(await overdue.innerText()) && (await overdue.getByRole("form").count()) === 0]);
   // Keuangan closes the other review with its result, it leaves Perlu ditinjau with its history, and opens again
   const reviewing = fin.p.locator('main:visible [data-review="open"]').filter({ hasText: "Tagihan tertahan: keputusan pajak belum lengkap" });
   const tut = reviewing.getByRole("form", { name: /^Tutup Tinjauan: / });
@@ -165,12 +182,20 @@ try {
   await rested(fin.p); await fin.p.locator("main:visible summary").filter({ hasText: /tinjauan ditutup$/ }).first().click();
   const shut = fin.p.locator('main:visible [data-review="closed"]').filter({ hasText: "Status PKP disetujui dan tagihannya sudah terbit" });
   flow.push(["a review is closed with its result, kept with who and when", gone && /Ditutup oleh /.test(await shut.innerText())]);
+  await rested(fin.p); await shut.locator("summary").click();
   await shut.getByLabel("Alasan dibuka lagi").fill("Nilai PPN tagihan ini perlu diperiksa lagi");
   await rested(fin.p); await shut.getByRole("button", { name: "Buka Lagi" }).click();
   await fin.p.getByText("Tinjauan dibuka lagi.").first().waitFor();
   flow.push(["the review stands under Perlu ditinjau again", (await reviewing.count()) === 1 && /Dibuka lagi oleh /.test(await reviewing.innerText())]);
   // keyboard: fee change (amount, month, reason, Enter)
   const fee = fin.p.getByRole("form", { name: "Ajukan perubahan biaya" });
+  await rested(fin.p); await fold("Ajukan perubahan biaya").click();
+  await fee.getByLabel("Alasan").fill("Belum selesai ditulis");
+  await rested(fin.p); await fold("Ajukan perubahan biaya").click();
+  await fee.waitFor({ state: "hidden" });
+  await rested(fin.p); await fold("Ajukan perubahan biaya").click();
+  flow.push(["a form that was folded again keeps what was typed", (await fee.getByLabel("Alasan").inputValue()) === "Belum selesai ditulis"]);
+  await fee.getByLabel("Alasan").fill("");
   await fee.getByLabel("Biaya baru (Rp, tanpa PPN)").focus();
   await fin.p.keyboard.type("1250000");
   await fin.p.keyboard.press("Tab");
@@ -184,6 +209,7 @@ try {
     && (await pend.getByRole("button", { name: "Setujui" }).count()) === 0]);
   // a waiver filed and cancelled by the requester
   const wv = fin.p.getByRole("form", { name: "Ajukan pembebasan atau kredit" });
+  await rested(fin.p); await fold("Ajukan pembebasan atau kredit").click();
   await wv.getByLabel("Tagihan").selectOption({ index: 1 });
   await wv.getByLabel("Nominal (Rp)").fill("50000");
   await wv.getByLabel("Alasan").fill("Kompensasi gangguan layanan uji");

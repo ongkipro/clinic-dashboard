@@ -208,7 +208,7 @@ describe("UX-20 sections and drill-down", () => {
     const d = summary();
     const o = html(h(OwnerSummary, { scope: { label: "Semua Cabang", filtered: false }, period, leagueHref: "/c", state: { kind: "ready", data: { ...d, k4: { ...d.k4, aging: { d0_30: v(4), d31_60: v(3), d61_90: v(2), d90: v(1) } } } } }));
     const umur = o.slice(o.indexOf('id="umur"'), o.indexOf("</section>", o.indexOf('id="umur"')));
-    expect([...umur.matchAll(/rounded-full bg-\(--c\)(?: (opacity-\d+))?"/g)].map((m) => m[1])).toEqual(["opacity-55", "opacity-70", "opacity-85", undefined]);
+    expect([...umur.matchAll(/<rect[^>]* class="fill-\(--c\)(?: (opacity-\d+))?"/g)].map((m) => m[1])).toEqual(["opacity-55", "opacity-70", "opacity-85", undefined]);
     expect(umur).toContain('aria-label="Umur piutang" class="f2 '); // the colour of Piutang, on its card and on its bars
   });
 

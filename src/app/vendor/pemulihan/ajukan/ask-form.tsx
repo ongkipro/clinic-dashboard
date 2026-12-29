@@ -1,10 +1,12 @@
 "use client";
 // The evidence of one identity check. No picture and no number of the identity card is asked for or stored.
 import Link from "next/link";
+import { FormFoot, FormRow, FormSection } from "../../../../components/templates/form-page";
+import { Button, buttonVariants } from "../../../../components/ui/button";
 import { NativeSelect } from "../../../../components/ui/native-select";
+import { Textarea } from "../../../../components/ui/textarea";
 import { MET, REACHED } from "../../../../modules/vendor/recovery/labels";
 import { usePost } from "../../_lib/use-post";
-import s from "../../_lib/console.module.css";
 
 export function AskForm({ request, clinic, team, people, picked }: { request: string | null; clinic: string | null; team: boolean; people: { id: string; name: string }[]; picked?: string }) {
   const { busy, run, alert } = usePost();
@@ -12,7 +14,6 @@ export function AskForm({ request, clinic, team, people, picked }: { request: st
   return (
     <form
       method="post"
-      className={s.form}
       aria-label="Pemeriksaan identitas"
       onSubmit={(e) => {
         e.preventDefault();
@@ -24,50 +25,51 @@ export function AskForm({ request, clinic, team, people, picked }: { request: st
         }, () => window.location.replace("/vendor/pemulihan"));
       }}
     >
-      {only ? (
-        <div className={s.field}>
-          <span className={s.label}>{clinic ? "Owner" : "Orang"}</span>
-          <p className={`${s.boxText} @min-[50rem]/console:pt-2!`}><strong>{only.name}</strong></p>
-          <input type="hidden" name="person" value={only.id} />
-        </div>
-      ) : (
-        <div className={s.field}>
-          <label className={s.label} htmlFor="person">{clinic ? "Owner" : "Orang"}</label>
-          <NativeSelect id="person" name="person" defaultValue={picked ?? ""} required>
-            <option value="" disabled>Pilih orangnya</option>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </NativeSelect>
-        </div>
-      )}
-      <div className={s.row2}>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="reached">Dihubungi lewat</label>
+      <FormSection
+        title="Pemeriksaan identitas"
+        foot={(
+          <FormFoot>
+            <Link prefetch={false} className={`${buttonVariants({ variant: "outline" })} no-underline`} href="/vendor/pemulihan">Batal</Link>
+            <Button type="submit" aria-disabled={busy} aria-busy={busy}>{busy ? "Mengirim…" : "Ajukan ke Pemilik Platform"}</Button>
+          </FormFoot>
+        )}
+      >
+        {only ? (
+          <FormRow label={clinic ? "Owner" : "Orang"}>
+            <strong className="text-sm [overflow-wrap:anywhere]">{only.name}</strong>
+            <input type="hidden" name="person" value={only.id} />
+          </FormRow>
+        ) : (
+          <FormRow label={clinic ? "Owner" : "Orang"} htmlFor="person">
+            <NativeSelect id="person" name="person" defaultValue={picked ?? ""} required>
+              <option value="" disabled>Pilih orangnya</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </NativeSelect>
+          </FormRow>
+        )}
+        <FormRow label="Dihubungi lewat" htmlFor="reached">
           <NativeSelect id="reached" name="reached" defaultValue="" required>
             <option value="" disabled>Pilih</option>
             {Object.entries(REACHED).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
           </NativeSelect>
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="met">Wajah dan KTP dilihat lewat</label>
+        </FormRow>
+        <FormRow label="Wajah dan KTP dilihat lewat" htmlFor="met">
           <NativeSelect id="met" name="met" defaultValue="" required>
             <option value="" disabled>Pilih</option>
             {Object.entries(MET).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
           </NativeSelect>
-        </div>
-      </div>
-      <label className={`${s.check} @min-[50rem]/console:pl-[calc(17rem+24px)]!`}>
-        <input type="checkbox" name="nameOk" value="ya" required /> Nama di KTP sama dengan nama di {team ? "data tim" : "kontrak"}
-      </label>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="note">Catatan pemeriksaan</label>
-        <textarea className={s.input} id="note" name="note" rows={3} minLength={10} maxLength={300} placeholder="Contoh: Ditelepon balik ke nomor di kontrak, lalu panggilan video" required />
-        <p className={s.help}>Jangan tulis nomor KTP, kata sandi, atau kode.</p>
-      </div>
-      {alert}
-      <div className={s.actions}>
-        <Link prefetch={false} className={s.plain} href="/vendor/pemulihan">Batal</Link>
-        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengirim…" : "Ajukan ke Pemilik Platform"}</button>
-      </div>
+        </FormRow>
+        <FormRow label="Kecocokan nama">
+          <label className="flex min-h-[var(--target)] cursor-pointer items-center gap-2 text-sm text-foreground">
+            <input type="checkbox" className="size-4 shrink-0 accent-primary" name="nameOk" value="ya" required />
+            <span className="min-w-0">Nama di KTP sama dengan nama di {team ? "data tim" : "kontrak"}</span>
+          </label>
+        </FormRow>
+        <FormRow label="Catatan pemeriksaan" htmlFor="note" help={<span id="note-h">Jangan tulis nomor KTP, kata sandi, atau kode.</span>}>
+          <Textarea id="note" name="note" rows={3} minLength={10} maxLength={300} placeholder="Contoh: Ditelepon balik ke nomor di kontrak, lalu panggilan video" required aria-describedby="note-h" />
+        </FormRow>
+        {alert && <div>{alert}</div>}
+      </FormSection>
     </form>
   );
 }

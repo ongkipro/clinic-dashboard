@@ -227,7 +227,7 @@
   }
   /* The shell's CSS module is unlayered and sizes its desktop sidebar and header controls at 32-36 px (36 px in the
      collapsed rail, by selectors up to four classes deep); none of them is meant to exceed 44 px, so the floor wins here. */
-  :is([data-slot="sidebar-container"], [data-slot="shell-header"]) :is(a[href], button) {
+  :is([data-slot="sidebar-container"], [data-slot="shell-header"]) :is(a[href], button, summary) {
     min-height: 44px !important;
     min-width: 44px !important;
   }

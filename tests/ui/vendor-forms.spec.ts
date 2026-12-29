@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { targets } from "./support/layout.ts";
+import { hydrated } from "./support/loaded.ts";
 
 function totp(secret: string): string {
   const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -77,6 +78,8 @@ async function run() {
       po.page.on("request", (req: { url(): string; method(): string }) => {
         if (req.url().includes("/vendor/api/console/audit-export") && req.method() === "POST") exportPosts += 1;
       });
+      await hydrated(po.page, "#audit-periode"); // typed before React is there, the period would be lost
+      await po.page.locator('form[aria-label="Saring catatan"] summary').click(); // the fields stand behind "Filter"
       await po.page.locator("#audit-periode").fill("2026-11-27 sampai 2026-11-26");
       await po.page.getByRole("button", { name: "Terapkan" }).click();
       await po.page.waitForURL(/dari=2026-11-27&sampai=2026-11-26/);
@@ -164,6 +167,10 @@ async function run() {
           await po.page.setViewportSize({ width, height: 900 });
           await po.page.goto(`${VENDOR}${path}`);
           await po.page.getByRole("heading", { name: heading }).waitFor();
+          if (path === "/vendor/templat" && width >= 820) {
+            const tall = await po.page.evaluate(() => ["#tpl-body", 'pre[aria-labelledby="tpl-preview"]'].map((x) => Math.round(document.querySelector(x)!.getBoundingClientRect().height)));
+            flow.push([`template ${width}: the text and its preview are equally tall (${tall.join(", ")})`, tall[0] > 0 && tall[0] === tall[1]]);
+          }
           if (path === "/vendor/profil?bagian=lokasi" && width === 1440) {
             flow.push(["profile: Lokasi Penyimpanan Data", (await po.page.getByRole("main").innerText()).includes("Lokasi penyimpanan data")]);
           }

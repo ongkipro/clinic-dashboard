@@ -4,13 +4,15 @@
 // second runs `onConfirm`. Focus moves to "Batal" (the clicked button is replaced; the safe choice is the default) and both buttons
 // are described by the question. No inline style (SEC-21 CSP). tone "plain": a row decision (DESIGN.md: plain until asked, then the
 // tinted confirm), so a list of approvals never adds a second prominent button to the page. `startAsking`: the first step was taken
-// elsewhere (a row's "..." menu), so the question stands at once and `onCancel` takes it away again. `dialog`: a button in a title line
-// asks in a native dialog, as reverify.tsx, so the line keeps its height; the browser gives the focus back to the button.
-import { useId, useRef, useState } from "react";
-import s from "./console.module.css";
+// elsewhere (a row's "..." menu), so the question stands at once and `onCancel` takes it away again. `dialog`: a button in a title line or a row
+// asks in a native dialog (ask-dialog.tsx), so the line keeps its height; `title` when its heading is not the button's words. Both together: the
+// caller draws it only while it is asked and takes it away in `onCancel`, which also comes with Escape.
+import { useId, useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { AskDialog } from "./ask-dialog";
 
 // `check` runs before asking (e.g. a required reason); returning false keeps the button and asks nothing.
-export function ConfirmButton({ label, question, onConfirm, busy = false, tone = "danger", check, startAsking = false, onCancel, dialog = false }: {
+export function ConfirmButton({ label, question, onConfirm, busy = false, tone = "danger", check, startAsking = false, onCancel, dialog = false, title = label }: {
   label: string;
   question: string;
   onConfirm: () => void;
@@ -20,29 +22,30 @@ export function ConfirmButton({ label, question, onConfirm, busy = false, tone =
   startAsking?: boolean;
   onCancel?: () => void;
   dialog?: boolean;
+  title?: string;
 }) {
   const [asking, setAsking] = useState(startAsking);
   const qid = useId();
-  const box = useRef<HTMLDialogElement>(null);
-  const stop = () => { box.current?.close(); setAsking(false); };
+  const stop = () => setAsking(false);
+  const cancel = () => { stop(); onCancel?.(); };
   const first = (
-    <button type="button" className={tone === "primary" ? s.primary : tone === "plain" ? s.plain : s.dangerQuiet} aria-disabled={busy} aria-busy={busy} aria-haspopup={dialog ? "dialog" : undefined}
-      onClick={() => { if (busy || (check && !check())) return; setAsking(true); box.current?.showModal(); }}>
+    <Button type="button" variant={tone === "primary" ? "default" : "outline"} className={tone === "danger" ? "text-destructive hover:bg-danger-soft" : undefined} aria-disabled={busy} aria-busy={busy} aria-haspopup={dialog ? "dialog" : undefined}
+      onClick={() => { if (busy || (check && !check())) return; setAsking(true); }}>
       {label}
-    </button>
+    </Button>
   );
   const asked = (
     <>
-      <p className={s.boxText} id={qid}>
+      <p className="m-0 text-sm [overflow-wrap:anywhere]" id={qid}>
         {question}
       </p>
-      <div className={`${s.actions} ${dialog ? "justify-end!" : ""}`}>
-        <button type="button" className={s.plain} onClick={() => { stop(); onCancel?.(); }} aria-describedby={qid} autoFocus={!dialog}>
+      <div className={`flex min-w-0 flex-wrap items-center gap-2 ${dialog ? "justify-end" : ""}`}>
+        <Button type="button" variant="outline" onClick={cancel} aria-describedby={qid} autoFocus={!dialog}>
           Batal
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={tone === "danger" ? s.danger : s.primary}
+          variant={tone === "danger" ? "destructive" : "default"}
           aria-disabled={busy}
           aria-busy={busy}
           aria-describedby={qid}
@@ -54,23 +57,17 @@ export function ConfirmButton({ label, question, onConfirm, busy = false, tone =
           }}
         >
           {label}
-        </button>
+        </Button>
       </div>
     </>
   );
   if (dialog) {
     return (
       <>
-        {first}
-        <dialog ref={box} aria-labelledby={`${qid}-judul`} aria-describedby={qid} onClose={() => setAsking(false)}
-          className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-foreground/30">
-          <div className="grid min-w-0 gap-4">
-            <h2 id={`${qid}-judul`} className={s.sectionTitle}>{label}</h2>
-            {asked}
-          </div>
-        </dialog>
+        {!startAsking && first}
+        {asking && <AskDialog title={title} about={qid} onClose={cancel}>{asked}</AskDialog>}
       </>
     );
   }
-  return asking ? <div className={s.confirm} role="group" aria-label={label}>{asked}</div> : first;
+  return asking ? <div className="grid min-w-0 gap-2 rounded-lg border border-border bg-muted/35 p-3" role="group" aria-label={label}>{asked}</div> : first;
 }

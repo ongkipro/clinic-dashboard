@@ -17,7 +17,7 @@ export function Initials({ name, staffId }: { name: string; staffId?: string | n
 }
 
 // href null: the page behind the row is not reachable, so it is plain text (no dead link). `person`: the title is a name and gets its initials.
-export type CardRow = { key: string; href: string | null; title: string; subtitle: string; badge?: React.ReactNode; person?: boolean; staffId?: string | null; more?: { label: string; of: string; href: string } }; // `more`: a second way, `of` whom it is for a screen reader
+export type CardRow = { key: string; href: string | null; title: string; subtitle: string; badge?: React.ReactNode; person?: boolean; staffId?: string | null; more?: { label: string; of: string; href: string }; prefetch?: false }; // `more`: a second way, `of` whom it is for a screen reader; `prefetch: false`: opening it is logged
 
 function Item({ r }: { r: CardRow }) {
   const body = (
@@ -29,7 +29,7 @@ function Item({ r }: { r: CardRow }) {
   return (
     <li className={cn("relative min-w-0 py-2.5 first:pt-0 last:pb-0", r.href && "group/row")}>
       {r.href ? (
-        <Link href={r.href} className="flex min-h-[36px] min-w-0 items-center gap-3 text-foreground no-underline after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring max-md:min-h-[44px]">
+        <Link href={r.href} prefetch={r.prefetch} className="flex min-h-[36px] min-w-0 items-center gap-3 text-foreground no-underline after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring max-md:min-h-[44px]">
           {r.person && <Initials name={r.title} staffId={r.staffId} />}{body}<ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </Link>
       ) : <div className="flex min-h-[36px] min-w-0 items-center gap-3">{r.person && <Initials name={r.title} staffId={r.staffId} />}{body}</div>}

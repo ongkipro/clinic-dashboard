@@ -9,22 +9,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AT, UntilTier } from "../../../components/templates/data-table";
+import { type DataColumn, Pager, UntilTier } from "../../../components/templates/data-table";
+import { type AppliedFilter, FILTER_FORM, FilterFields } from "../../../components/templates/list-toolbar";
+import { TableOrRows } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { buttonVariants } from "../../../components/ui/button";
 import { FormDateRangePicker } from "../../../components/ui/form-date-range";
+import { FIELD_HINT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { NativeSelect } from "../../../components/ui/native-select";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { aboutText } from "../../../modules/vendor/console/about";
 import { listVendorActions, type VendorActionRow } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam, VENDOR_ROLE_LABEL, VENDOR_ROLES } from "../_lib/shell";
-import s from "../_lib/console.module.css";
 import { AuditExportForm } from "./actions";
 import { actionLabel, reasonLabel, roleLabel } from "./labels";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
 
 export const metadata: Metadata = { title: "Catatan Aktivitas" };
 
 const HREF = "/vendor/audit";
+const LINK = `${buttonVariants({ variant: "outline" })} no-underline`;
+const FIELD = "grid min-w-0 content-start gap-1.5";
 const TITLE = "Catatan Aktivitas";
 const LEAD = "Apa yang dilakukan tim KlinikMu dan sistem di konsol ini. Alamat jaringan ditampilkan sebagian.";
 const LIMIT = 50;
@@ -99,14 +107,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     if (res.code === "ERR_NOT_FOUND") notFound();
     if (res.reason === "role_not_held") return shell(<PermissionState title={TITLE} href={HREF} />);
     return shell(
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         {head(false)}
-        <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Catatan aktivitas belum bisa dimuat.</p>
-          <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
-            Coba Lagi
-          </Link>
-        </div>
+        <Notice tone="danger" data-state="error" action={<Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Catatan aktivitas belum bisa dimuat.</Notice>
       </div>,
     );
   }
@@ -132,8 +135,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   // `tall`: in a line of small text the tap area reaches 44 px without making the row taller.
   const clinic = (r: VendorActionRow, tall = false) =>
     r.tenantId ? (
-      <Link prefetch={false} className={`${s.quietLink} ${tall ? "relative after:absolute after:inset-x-0 after:-inset-y-3.5" : ""}`} href={`${HREF}?tenant=${r.tenantId}`}>
-        {r.tenantName ?? "Belum ada nama badan usaha"}
+      <Link prefetch={false} className={`text-primary no-underline [overflow-wrap:anywhere] hover:underline ${tall ? "relative after:absolute after:inset-x-0 after:-inset-y-3.5" : "pointer-coarse:inline-flex pointer-coarse:min-h-[var(--target)] pointer-coarse:items-center"}`} href={`${HREF}?tenant=${r.tenantId}`}>
+        {r.tenantName ?? NO_NAME}
       </Link>
     ) : (
       "KlinikMu"
@@ -142,44 +145,74 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <StatusBadge tone={r.outcome === "success" ? "success" : "blocked"}>{r.outcome === "success" ? "Berhasil" : "Ditolak"}</StatusBadge>
   );
 
+  const applied: AppliedFilter[] = [];
+  if (from || to) applied.push({ label: `Periode: ${period}`, clearHref: keep({ dari: null, sampai: null }) });
+  if (role) applied.push({ label: `Peran: ${VENDOR_ROLE_LABEL[role]}`, clearHref: keep({ peran: null }) });
+  if (staffId) applied.push({ label: `Pelaku: ${res.data.people.find((p) => p.id === staffId)?.name ?? "orang lain"}`, clearHref: keep({ orang: null }) });
+  const columns = ([
+    // no <p> in the first cell: the table's own narrow list draws it inside one. Not "aksi": that id is the column of buttons.
+    { id: "tindakan", label: "Aksi", cell: (r) => (
+      <>
+        {actionLabel(r.action)}
+        {reasonLabel(r.reasonCode) && <span className={`${FIELD_HINT} block font-normal`}>{reasonLabel(r.reasonCode)}</span>}
+        {r.clientIp && <UntilTier at="t4">{`Jaringan ${r.clientIp}`}</UntilTier>}
+      </>
+    ) },
+    { id: "waktu", label: "Waktu", cell: (r) => <span className="whitespace-nowrap">{when(r.at)[0]}<span className="block text-xs text-muted-foreground">{when(r.at)[1]}</span></span> },
+    { id: "tentang", label: "Tentang", fill: true, cell: (r) => aboutText(r.about) ?? NOTHING },
+    { id: "pelaku", label: "Pelaku", cell: (r) => <>{actorOf(r) ?? NOTHING}{roleOf(r) && <p className={`${FIELD_HINT} whitespace-nowrap`}>{roleOf(r)}</p>}</> },
+    { id: "klinik", label: "Klinik", cell: (r) => clinic(r) },
+    { id: "hasil", label: "Hasil", cell: result },
+    network && { id: "jaringan", label: "Alamat jaringan", at: "t4", cell: (r) => <span className="whitespace-nowrap">{r.clientIp || NOTHING}</span> },
+  ] satisfies (DataColumn<VendorActionRow> | false)[]).filter((c) => c !== false) as [DataColumn<VendorActionRow>, ...DataColumn<VendorActionRow>[]];
+  // Phone and narrow tablet: compact rows in one list, not one card per action.
+  const compact = (r: VendorActionRow) => {
+    const why = reasonLabel(r.reasonCode);
+    return (
+      <li key={r.id} className="grid min-w-0 gap-1 px-[16px] py-3">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <p className="m-0 min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{actionLabel(r.action)}</p>
+          {result(r)}
+        </div>
+        {aboutText(r.about) && <p className="m-0 text-sm [overflow-wrap:anywhere]">{aboutText(r.about)}</p>}
+        <p className={FIELD_HINT}>{[when(r.at).join(", "), actorOf(r), roleOf(r)].filter(Boolean).join(" · ")}</p>
+        {(r.tenantId || r.clientIp || why) && (
+          <p className={FIELD_HINT}>
+            {why}
+            {why && (r.tenantId || r.clientIp) ? " · " : ""}
+            {r.tenantId && clinic(r, true)}
+            {r.clientIp ? `${r.tenantId ? " · " : ""}jaringan ${r.clientIp}` : ""}
+          </p>
+        )}
+      </li>
+    );
+  };
+
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {head(true)}
       {tenantId ? (
-        <div className={s.actions}>
-          <p className={s.boxMuted}>Hanya catatan {all.find((r) => r.tenantName)?.tenantName ?? "satu klinik"}</p>
-          <Link prefetch={false} href={keep({ tenant: null })} className={s.plain}>
-            Semua klinik
-          </Link>
-          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
-            Buka Detail Klinik
-          </Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="m-0 mr-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">Hanya catatan {all.find((r) => r.tenantName)?.tenantName ?? "satu klinik"}</p>
+          <Link prefetch={false} href={keep({ tenant: null })} className={LINK}>Semua klinik</Link>
+          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={LINK}>Buka Detail Klinik</Link>
         </div>
       ) : null}
-      <section className={s.section} aria-labelledby="daftar">
-        <div className={s.head}>
-          <h2 id="daftar" className={s.sectionTitle}>{outcome === "denied" ? "Yang ditolak" : everything ? "Semua catatan" : "Perubahan dan penolakan"}</h2>
-          <p className={s.help} data-count={rows.length}>
-            {/* A cut list never reads as a total. */}
-            {count.format(rows.length)} catatan · {period}
-            {before ? " · catatan lebih lama" : more ? " · hanya yang terbaru, selebihnya di Lebih lama" : ""}
-          </p>
-        </div>
+      <div data-slot="list-toolbar" className="flex min-w-0 flex-wrap items-center gap-2">
         <LinkTabs label="Yang ditampilkan" ariaCurrent="true" items={[{ label: "Perubahan dan penolakan", href: keep({ lihat: null, hasil: null }), active: !everything && outcome !== "denied" }, { label: "Ditolak saja", href: keep({ lihat: null, hasil: "ditolak" }), active: outcome === "denied" }, { label: "Semua, termasuk halaman dibuka", href: keep({ lihat: "semua", hasil: null }), active: everything && outcome !== "denied" }]} />
-        {/* A plain GET form without `action`: it submits to this page (no Server Action on the vendor host). Two fields across on a
-            phone (one at 200% text), one row where the page has 700 px. */}
-        <form method="get" className="grid min-w-0 gap-3" aria-label="Saring catatan">
+        {/* A plain GET form without `action`: it submits to this page (no Server Action on the vendor host). */}
+        <form method="get" className={FILTER_FORM} aria-label="Saring catatan">
           {tenantId && <input type="hidden" name="tenant" value={tenantId} />}
           {everything && <input type="hidden" name="lihat" value="semua" />}
           {outcome && <input type="hidden" name="hasil" value={one(q.hasil)} />}
-          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(9.5rem,34%)),1fr))] items-end gap-3 @min-[43.75rem]/console:grid-cols-[minmax(0,1.6fr)_repeat(2,minmax(0,1fr))_auto]">
-            <div className={`${s.field} col-span-full @min-[43.75rem]/console:col-span-1`}>
-              <label className={s.label} htmlFor="audit-periode">Periode (WIB)</label>
+          <FilterFields applied={applied} resetHref={tenantId ? `${HREF}?tenant=${tenantId}` : HREF}>
+            <div className={FIELD}>
+              <label className={FIELD_LABEL} htmlFor="audit-periode">Periode (WIB)</label>
               {/* openEnd: from a day until now, as an empty "sampai" always meant here */}
               <FormDateRangePicker typed presets openEnd id="audit-periode" defaultFrom={from ?? ""} defaultTo={to ?? ""} aria-describedby="audit-bantu" />
             </div>
-            <div className={s.field}>
-              <label className={s.label} htmlFor="audit-peran">Peran</label>
+            <div className={FIELD}>
+              <label className={FIELD_LABEL} htmlFor="audit-peran">Peran</label>
               <NativeSelect id="audit-peran" name="peran" defaultValue={role ?? ""}>
                 <option value="">Semua peran</option>
                 {VENDOR_ROLES.map((r) => (
@@ -187,118 +220,29 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 ))}
               </NativeSelect>
             </div>
-            <div className={s.field}>
-              <label className={s.label} htmlFor="audit-orang">Pelaku</label>
+            <div className={FIELD}>
+              <label className={FIELD_LABEL} htmlFor="audit-orang">Pelaku</label>
               <NativeSelect id="audit-orang" name="orang" defaultValue={staffId ?? ""}>
                 <option value="">Semua pelaku</option>
                 {res.data.people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.left ? " (sudah keluar)" : ""}</option>)}
               </NativeSelect>
             </div>
-            <div className={`${s.actions} col-span-full @min-[43.75rem]/console:col-span-1`}>
-              <button type="submit" className={s.plain}>Terapkan</button>
-              {filtered && (
-                <Link prefetch={false} className={s.plain} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF}>
-                  Hapus Filter
-                </Link>
-              )}
-            </div>
-          </div>
-          <p className={s.help} id="audit-bantu">
-            Kosongkan tanggal untuk semua waktu. Unduh CSV memakai saringan yang sama, selalu termasuk halaman dibuka, paling banyak 10.000 baris.
-          </p>
+          </FilterFields>
         </form>
+      </div>
+      <p className={FIELD_HINT} id="audit-bantu">
+        Kosongkan tanggal untuk semua waktu. Unduh CSV memakai saringan yang sama, selalu termasuk halaman dibuka, paling banyak 10.000 baris.
+      </p>
+      <TablePart id="daftar" className="[&_[data-state$=empty]]:border-0" title={outcome === "denied" ? "Yang ditolak" : everything ? "Semua catatan" : "Perubahan dan penolakan"}
+        // A cut list never reads as a total.
+        description={<span data-count={rows.length}>{count.format(rows.length)} catatan · {period}{before ? " · catatan lebih lama" : more ? " · hanya yang terbaru, selebihnya di Lebih lama" : ""}</span>}>
         {rows.length === 0 ? (
           <ListEmpty title={filtered ? "Tidak ada catatan untuk filter ini." : "Belum ada catatan."} filtered={filtered}>
             {reversed ? "Tanggal mulai lebih akhir dari tanggal selesai." : null}
           </ListEmpty>
-        ) : (
-          <>
-            <div className={s.tableWrap} role="region" aria-label="Catatan aktivitas" tabIndex={0}>
-              <table className={s.table}>
-                <caption className="sr-only">Catatan aktivitas</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Waktu</th>
-                    <th scope="col">Aksi</th>
-                    <th scope="col">Tentang</th>
-                    <th scope="col">Pelaku</th>
-                    <th scope="col">Klinik</th>
-                    <th scope="col">Hasil</th>
-                    {network && <th scope="col" className={`whitespace-nowrap ${AT.t4}`}>Alamat jaringan</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => {
-                    const [date, time] = when(r.at);
-                    const why = reasonLabel(r.reasonCode);
-                    return (
-                      <tr key={r.id}>
-                        <td className="whitespace-nowrap">
-                          {date}
-                          <p className={s.help}>{time}</p>
-                        </td>
-                        <th scope="row" className="min-w-40!">
-                          {actionLabel(r.action)}
-                          {why && <p className={s.help}>{why}</p>}
-                          {r.clientIp && <UntilTier at="t4">{`Jaringan ${r.clientIp}`}</UntilTier>}
-                        </th>
-                        <td className="min-w-32 [overflow-wrap:anywhere]">{aboutText(r.about) ?? NOTHING}</td>
-                        <td className="min-w-32">
-                          {actorOf(r) ?? NOTHING}
-                          {roleOf(r) && <p className={`${s.help} whitespace-nowrap`}>{roleOf(r)}</p>}
-                        </td>
-                        <td className="min-w-40">{clinic(r)}</td>
-                        <td>{result(r)}</td>
-                        {network && <td className={`whitespace-nowrap ${AT.t4}`}>{r.clientIp || NOTHING}</td>}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {/* Phone and narrow tablet: compact rows in one list, not one card per action. */}
-            <ul className="grid min-w-0 divide-y divide-border rounded-[10px] border border-border bg-card @min-[50rem]/console:hidden" aria-label="Catatan aktivitas">
-              {rows.map((r) => {
-                const why = reasonLabel(r.reasonCode);
-                return (
-                  <li key={r.id} className="grid min-w-0 gap-1 p-3">
-                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                      <p className={s.cardTitle}>{actionLabel(r.action)}</p>
-                      {result(r)}
-                    </div>
-                    {aboutText(r.about) && <p className="m-0 text-sm [overflow-wrap:anywhere]">{aboutText(r.about)}</p>}
-                    <p className={s.help}>
-                      {[when(r.at).join(", "), actorOf(r), roleOf(r)].filter(Boolean).join(" · ")}
-                    </p>
-                    {(r.tenantId || r.clientIp || why) && (
-                      <p className={s.help}>
-                        {why}
-                        {why && (r.tenantId || r.clientIp) ? " · " : ""}
-                        {r.tenantId && clinic(r, true)}
-                        {r.clientIp ? `${r.tenantId ? " · " : ""}jaringan ${r.clientIp}` : ""}
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-        {(more || before) && (
-          <div className={s.actions}>
-            {before && (
-              <Link prefetch={false} className={s.plain} href={keep({})}>
-                Terbaru
-              </Link>
-            )}
-            {more && last && (
-              <Link prefetch={false} className={s.plain} href={keep({ sebelum: last, lewati: String(nextSkip) })}>
-                Lebih lama
-              </Link>
-            )}
-          </div>
-        )}
-      </section>
+        ) : <TableOrRows label="Catatan aktivitas" columns={columns} rows={rows} rowKey={(r) => r.id} row={compact} />}
+        <Pager prefetch={false} newestHref={before ? keep({}) : undefined} olderHref={more && last ? keep({ sebelum: last, lewati: String(nextSkip) }) : undefined} />
+      </TablePart>
     </div>,
   );
 }

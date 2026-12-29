@@ -252,7 +252,7 @@ describe("role-filtered sidebar (NAV-1: absent, never disabled)", () => {
       expect(html).toContain('href="/vendor/keamanan"'); // in the account menu
       expect(links.filter((x) => !existsSync(pageFile(x)))).toEqual([]);
       for (const p of VENDOR_NAV) if (!MENU[role].includes(p.label) && p.menu !== false) expect(html, p.label).not.toContain(`>${p.label.replace("&", "&amp;")}<`);
-      expect(html).not.toMatch(/aria-disabled|disabled=/);
+      expect(html.replace(/ class="[^"]*"/g, "")).not.toMatch(/disabled/); // the attribute; the class names of the library speak of it too
     });
   }
 

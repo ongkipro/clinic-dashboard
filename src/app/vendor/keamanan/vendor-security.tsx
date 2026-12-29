@@ -7,9 +7,10 @@ async function endSession(id: string): Promise<boolean> {
   return Boolean(r?.ok);
 }
 
-export function VendorSecurity({ email, totpEnabled, sessions }: { email: string; totpEnabled: boolean; sessions: SessionView[] }) {
+export function VendorSecurity({ lead, email, totpEnabled, sessions }: { lead: React.ReactNode; email: string; totpEnabled: boolean; sessions: SessionView[] }) {
   return (
     <SecurityPanel
+      lead={lead}
       base="/vendor/api/auth"
       here="/vendor/keamanan"
       enrolPath="/vendor/aktifkan-2fa"

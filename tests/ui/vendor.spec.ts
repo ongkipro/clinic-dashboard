@@ -150,7 +150,7 @@ async function run() {
     const mine = ranges.getByRole("listitem").filter({ hasText: "203.0.113.0/24" });
     flow.push(["allowlist: the caller's range is marked Alamat Anda saat ini", (await mine.innerText()).includes("Alamat Anda saat ini")]);
     await mine.getByRole("button", { name: "Hapus Rentang" }).click();
-    const askDel = mine.getByRole("group", { name: "Hapus Rentang" });
+    const askDel = mine.getByRole("dialog", { name: "Hapus Rentang" });
     const qDel = await askDel.innerText();
     expecting409 = true;
     await askDel.getByRole("button", { name: "Hapus Rentang" }).click();
@@ -161,6 +161,7 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 900 });
     await measure(page, "profil-allowlist-refused-390", "profil-allowlist-refused-390");
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('main:visible summary:has-text("Tambah rentang alamat")').click(); // folded until somebody adds one
     const add = page.getByRole("form", { name: "Tambah rentang alamat" }) as L;
     await add.getByLabel("Rentang alamat (CIDR)").fill("203.0.113.0/25");
     await add.getByLabel("Nama rentang").fill("Kantor vendor lantai 2");
@@ -248,7 +249,7 @@ async function run() {
 
     // Sign out ends only the vendor session.
     await page.goto(`${VENDOR}/vendor/tenant`);
-    await page.getByLabel(/^Menu akun/).click(); // the account menu of the header holds Keluar
+    await page.getByRole("button", { name: /buka menu akun/ }).first().click(); // the account menu at the foot of the sidebar holds Keluar
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.waitForURL(`${VENDOR}/vendor/masuk`);
     flow.push(["Keluar returns to the vendor sign-in", true]);

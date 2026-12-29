@@ -171,8 +171,9 @@ describe("every surface keeps the meanings of the colours", () => {
     }
   });
 
-  it("a button of the vendor console or of sign-in gives way like every other button", () => {
-    for (const [f, names] of [["app/vendor/_lib/console.module.css", ["primary", "plain", "danger"]], ["app/(auth)/auth.module.css", ["primary", "secondaryButton", "destructive"]]] as const)
-      for (const n of names) expect(plain(read(f)), `${f} .${n}`).toMatch(new RegExp(`\\.${n} \\{\\s*composes: press from global;`));
+  it("a button of sign-in gives way like every other button", () => {
+    // The console has no button of its own any more: it draws the library's Button (DEC-384, tests/vendor/one-library.test.ts).
+    const f = "app/(auth)/auth.module.css";
+    for (const n of ["primary", "secondaryButton", "destructive"]) expect(plain(read(f)), `${f} .${n}`).toMatch(new RegExp(`\\.${n} \\{\\s*composes: press from global;`));
   });
 });

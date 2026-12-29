@@ -17,7 +17,8 @@ import { CONTENT_EDITORS, loadItem } from "../data";
 import { WithdrawPending } from "../forms";
 import { BranchPriceTab } from "../harga-cabang/summary";
 import { KIND_LABEL, rupiah, SCOPE_LABEL, TAX_LABEL } from "../labels";
-import { Facts, KIND_ICON, RefusedPage, VersionList } from "../page-parts";
+import { Facts } from "../../../../components/templates/facts";
+import { KIND_ICON, RefusedPage, VersionList } from "../page-parts";
 
 export const metadata: Metadata = { title: "Item Katalog" };
 const STOCK_ADDERS = new Set(["pharmacist", "purchasing", "admin_pusat"]); // stock_context can_edit_items

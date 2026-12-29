@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Button } from "../../../../components/ui/button";
 import type { BranchSummary, PriceBranch } from "../../../../modules/catalog/prices/prices";
 import { rupiah } from "../labels";
-import { Facts } from "../page-parts";
+import { Facts } from "../../../../components/templates/facts";
 
 export type BranchPrices = { branches: PriceBranch[]; summary: BranchSummary[] };
 

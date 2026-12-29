@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { VerifyForm } from "../../(auth)/verifikasi/verify-form";
 import { onStepUp, SESSION_HEADER } from "./step-up";
-import s from "./console.module.css";
+import { Button } from "../../../components/ui/button";
+import { SECTION_H2 } from "../../../components/ui/form-styles";
 
 const BASE = "/vendor/api/auth";
 const RENEW = "/vendor/masuk/autentikator-baru";
@@ -47,11 +48,11 @@ export function ReverifyDialog({ name, session = null }: { name: string; session
       {open && (
         <div className="grid min-w-0 gap-4">
           <div className="grid gap-1">
-            <h2 id="kode-lagi" className={s.sectionTitle}>Masukkan kode autentikator</h2>
-            <p className={s.boxMuted}>{`Untuk ${name}. Sudah lebih dari 10 menit sejak kode terakhir. Isian Anda tetap ada.`}</p>
+            <h2 id="kode-lagi" className={SECTION_H2}>Masukkan kode autentikator</h2>
+            <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Untuk ${name}. Sudah lebih dari 10 menit sejak kode terakhir. Isian Anda tetap ada.`}</p>
           </div>
           <VerifyForm again renew={RENEW} base={BASE} headers={session ? { [SESSION_HEADER]: session } : undefined} prefix="lagi-" onDone={() => close(true)} onOver={again} />
-          <button type="button" className={s.plain} onClick={() => close(false)}>Batal</button>
+          <Button type="button" variant="outline" className="justify-self-start" onClick={() => close(false)}>Batal</Button>
         </div>
       )}
     </dialog>

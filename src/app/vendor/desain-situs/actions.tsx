@@ -1,10 +1,13 @@
 "use client";
 // Konsol Vendor > Desain Situs Klinik: choose a design for the preview, switch it on, take the default back (vendor_console_site_design_step, drizzle/0429).
 import { useState } from "react";
+import { FormFoot } from "../../../components/templates/form-page";
+import { Button } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
+import { FormInput } from "../../../components/ui/form-input";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { usePost } from "../_lib/use-post";
-import s from "../_lib/console.module.css";
 
 type Choice = { key: string; label: string };
 
@@ -13,17 +16,14 @@ export function PreviewForm({ tenant, clinic, designs, now }: { tenant: string; 
   const [design, setDesign] = useState(designs[0]?.key ?? "");
   const id = `desain-${tenant}`;
   return (
-    <form method="post" className={s.form} aria-label={`Pilih desain untuk ${clinic}`} onSubmit={(e) => { e.preventDefault(); void run("site-design-step", { tenant, step: "preview", design }); }}>
-      <div className={s.field}>
-        <label className={s.label} htmlFor={id}>{now ? "Ganti pratinjau dengan" : "Desain"}</label>
-        <NativeSelect id={id} value={design} onChange={(e) => setDesign(e.target.value)}>
+    <form method="post" className="grid min-w-0 gap-4 pt-2" aria-label={`Pilih desain untuk ${clinic}`} onSubmit={(e) => { e.preventDefault(); void run("site-design-step", { tenant, step: "preview", design }); }}>
+      <Field id={id} label={now ? "Ganti pratinjau dengan" : "Desain"}>
+        {(c) => <NativeSelect {...c} value={design} onChange={(e) => setDesign(e.target.value)}>
           {designs.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
-        </NativeSelect>
-      </div>
+        </NativeSelect>}
+      </Field>
       {alert}
-      <div className={s.actions}>
-        <button type="submit" className={s.plain} aria-disabled={busy} aria-busy={busy}>Siapkan Pratinjau</button>
-      </div>
+      <FormFoot><Button type="submit" variant="outline" aria-disabled={busy} aria-busy={busy}>Siapkan Pratinjau</Button></FormFoot>
     </form>
   );
 }
@@ -49,19 +49,18 @@ export function ActivateForm({ tenant, clinic, design, label }: { tenant: string
     return false;
   };
   return (
-    <form method="post" className={s.form} aria-label={`Pakai ${label} untuk ${clinic}`} onSubmit={(e) => e.preventDefault()}>
-      <div className={s.field}>
-        <label className={s.label} htmlFor={`keputusan-${tenant}`}>Nomor keputusan</label>
-        <input id={`keputusan-${tenant}`} className={s.input} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="DEC-240" maxLength={9} autoComplete="off" />
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor={`alasan-${tenant}`}>Alasan</label>
-        <input id={`alasan-${tenant}`} className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan keputusan" maxLength={300} autoComplete="off" />
-        <p className={s.help}>Misalnya: klinik sudah menyetujui pratinjaunya. Tersimpan di riwayat desain klinik ini.</p>
-      </div>
+    <form method="post" className="grid min-w-0 gap-4 pt-2" aria-label={`Pakai ${label} untuk ${clinic}`} onSubmit={(e) => e.preventDefault()}>
+      <Field id={`keputusan-${tenant}`} label="Nomor keputusan">
+        {(c) => <FormInput {...c} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="DEC-240" maxLength={9} autoComplete="off" />}
+      </Field>
+      <Field id={`alasan-${tenant}`} label="Alasan" help="Misalnya: klinik sudah menyetujui pratinjaunya. Tersimpan di riwayat desain klinik ini.">
+        {(c) => <FormInput {...c} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan keputusan" maxLength={300} autoComplete="off" />}
+      </Field>
       {alert}
-      <ConfirmButton tone="primary" label="Pakai Desain Ini" question={`Pakai ${label} di situs ${clinic}? Pasien langsung melihatnya.`} busy={busy} check={check}
-        onConfirm={() => void run("site-design-step", { tenant, step: "activate", design, decision, reason })} />
+      <FormFoot>
+        <ConfirmButton tone="primary" label="Pakai Desain Ini" question={`Pakai ${label} di situs ${clinic}? Pasien langsung melihatnya.`} busy={busy} check={check}
+          onConfirm={() => void run("site-design-step", { tenant, step: "activate", design, decision, reason })} />
+      </FormFoot>
     </form>
   );
 }
@@ -76,14 +75,15 @@ export function BackToDefault({ tenant, clinic }: { tenant: string; clinic: stri
     return false;
   };
   return (
-    <form method="post" className={s.form} aria-label={`Kembali ke tampilan standar untuk ${clinic}`} onSubmit={(e) => e.preventDefault()}>
-      <div className={s.field}>
-        <label className={s.label} htmlFor={`kembali-${tenant}`}>Alasan kembali ke tampilan standar</label>
-        <input id={`kembali-${tenant}`} className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan kembali" maxLength={300} autoComplete="off" />
-      </div>
+    <form method="post" className="grid min-w-0 gap-4 pt-2" aria-label={`Kembali ke tampilan standar untuk ${clinic}`} onSubmit={(e) => e.preventDefault()}>
+      <Field id={`kembali-${tenant}`} label="Alasan kembali ke tampilan standar">
+        {(c) => <FormInput {...c} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan kembali" maxLength={300} autoComplete="off" />}
+      </Field>
       {alert}
-      <ConfirmButton label="Kembali ke Tampilan Standar" question={`Kembalikan situs ${clinic} ke tampilan standar? Pasien langsung melihatnya.`} busy={busy} check={check}
-        onConfirm={() => void run("site-design-step", { tenant, step: "end", reason })} />
+      <FormFoot>
+        <ConfirmButton label="Kembali ke Tampilan Standar" question={`Kembalikan situs ${clinic} ke tampilan standar? Pasien langsung melihatnya.`} busy={busy} check={check}
+          onConfirm={() => void run("site-design-step", { tenant, step: "end", reason })} />
+      </FormFoot>
     </form>
   );
 }

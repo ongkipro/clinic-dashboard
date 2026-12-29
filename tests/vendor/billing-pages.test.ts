@@ -136,6 +136,24 @@ describe("the clinic page", () => {
       expect(text(html)).toContain(says);
     }
   });
+  it("the forms are folded but one: the review that can be closed, else the payment that AutoLaris must explain (V-03)", async () => {
+    h.roles = ["vendor_finance"];
+    const opened = (html: string) => [...html.matchAll(/<details open=""[^>]*>[\s\S]*?<\/details>/g)].flatMap((m) => /<form[^>]*aria-label="([^"]+)"/.exec(m[0])?.[1] ?? []);
+    const about = { kind: "tax_status_unknown", subject_id: null, period: "2026-12" };
+    expect(opened(await detail({ invoices: [invoice], reviews: [review({ stands: "review_holds_bill" }), review({ id: T, ...about })] }))).toEqual(["Tutup Tinjauan: Desember 2026"]);
+    expect(opened(await detail({ invoices: [invoice], reviews: [review({ kind: "attempt_overdue", stands: "review_holds_bill" })] }))).toEqual(["Catat referensi dukungan"]);
+    expect(opened(await detail({ invoices: [{ ...invoice, attempts: [] }] }))).toEqual([]);
+  });
+  it("nothing that waits is folded: a review that holds its bill, an approval, a transfer, and what is unpaid stand outside every fold; the facts come before the forms", async () => {
+    const waiting = { ...invoice, transfers: [{ id: T, received_on: "2026-12-20", amount: 1, sender: "PT", reference: "TRF-1", state: "recorded", mine: false, decision_reason: null, recorded_by: "Rina", decided_by: null }] };
+    for (const role of ["platform_owner", "vendor_finance", "vendor_auditor"]) {
+      h.roles = [role];
+      const html = await detail({ invoices: [waiting], reviews: [review({ kind: "attempt_overdue", stands: "review_holds_bill" })], requests: [request({})] });
+      const seen = text(html.replace(/<details(?! open)[^>]*>[\s\S]*?<\/details>/g, ""));
+      for (const x of ["Pembayaran belum pasti setelah kedaluwarsa", "minta klinik membayar lewat transfer bank", "Menunggu persetujuan", "Menunggu konfirmasi", "Sisa tagihan Rp751.935", "Jatuh tempo 21 Des 2026"]) expect(seen, role).toContain(x);
+      if (role !== "vendor_auditor") expect(html.indexOf('id="ringkasan"'), role).toBeLessThan(html.search(/<form|Tulis alasan keputusan/));
+    }
+  });
   it("an answer of AutoLaris names its amount as it was written (0661)", async () => {
     expect(text(await detail({ invoices: [invoice] }))).toContain("status PAID · nominal 500000.00");
   });

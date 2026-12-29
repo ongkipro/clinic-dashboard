@@ -10,7 +10,7 @@ import { DetailPage } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { formatPhone } from "../../../../../lib/phone";
-import { Facts } from "../../../katalog/page-parts";
+import { Facts } from "../../../../../components/templates/facts";
 import { loadSupplier } from "../../data";
 import { Corrected, Counted, factLink, link, Main, muted, NotOkState, Saved } from "../../frame";
 import { SupplierAccounts } from "../../utang/pay-forms";

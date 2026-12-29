@@ -4,6 +4,7 @@
 import { SALES_BASIS, targetShare, targetWords } from "../../modules/commission/targets/branch-words";
 import type { BranchTargets } from "../../modules/commission/targets/targets";
 import { cn } from "cn";
+import { Meter } from "./meter";
 import { SectionCard } from "./section-card";
 
 const nf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -26,7 +27,7 @@ export function BranchTargetCard({ data, one = false }: { data: BranchTargets | 
               </div>
               {share !== null && (
                 <span role="img" aria-label={`${share}% dari target`} className="block h-2 overflow-hidden rounded-full bg-muted">
-                  {share > 0 && <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(2, share)}%` }} />}
+                  {share > 0 && <Meter percent={share} className="fill-primary" />}
                 </span>
               )}
               <span className="tabular text-xs text-muted-foreground [overflow-wrap:anywhere]">{targetWords(t, data.over)}{share !== null && share < 100 ? `. Baru ${share}%.` : "."}</span>

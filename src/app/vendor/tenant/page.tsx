@@ -4,10 +4,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { buttonVariants } from "../../../components/ui/button";
 import { call, consoleGate } from "../_lib/server";
 import { ConsoleShell, mayOpen, PageHead, RefusedScreen } from "../_lib/shell";
 import { parseSearch, parseStatus, type TenantRow, TenantList } from "./tenant-list";
-import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Klinik" };
 
@@ -22,11 +22,11 @@ export default async function TenantPage({ searchParams }: { searchParams: Promi
   const canAdd = gate.user.roles.some((x) => x === "onboarding" || x === "platform_owner");
   return (
     <ConsoleShell user={gate.user} current="/vendor/tenant">
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead
           href="/vendor/tenant"
           lead="Semua klinik: kondisinya hari ini, apa yang ditunggu, dan siapa yang melanjutkan."
-          actions={canAdd && <Link prefetch={false} className={s.primary} href="/vendor/tenant/baru">Tambah Klinik</Link>}
+          actions={canAdd && <Link prefetch={false} className={`${buttonVariants()} no-underline`} href="/vendor/tenant/baru">Tambah Klinik</Link>}
         />
         <TenantList rows={r.data.rows} status={parseStatus(q.status)} search={parseSearch(q.cari)} healthLink={mayOpen(gate.user.roles, "/vendor/kesehatan")} canAdd={canAdd} />
       </div>

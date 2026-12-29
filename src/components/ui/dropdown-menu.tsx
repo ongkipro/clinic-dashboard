@@ -5,10 +5,7 @@ import { cn } from "cn"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 import "./layer-press"
-
-// A row: 32 px, 44 by touch; it answers in its fill only, and the row of a key user has a ring. One that is closed off stays, muted.
-const ROW =
-  "flex min-h-8 cursor-pointer items-center gap-2 rounded-sm py-1.5 text-sm outline-hidden select-none max-md:min-h-[44px] pointer-coarse:min-h-[44px] focus:bg-accent focus:text-accent-foreground active:bg-pressed focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-inset:pl-8 data-disabled:pointer-events-none data-disabled:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+import { MENU_BOX, MENU_ROW as ROW } from "./menu-styles"
 
 function DropdownMenu({
   ...props
@@ -47,7 +44,7 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}
-        className={cn("overlay-menu z-50 max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-32 max-w-[calc(100vw-1rem)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md", className)}
+        className={cn("overlay-menu z-50 max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-32 max-w-[calc(100vw-1rem)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto", MENU_BOX, className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

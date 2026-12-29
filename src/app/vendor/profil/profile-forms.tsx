@@ -6,14 +6,18 @@
 // No inline style (SEC-21 CSP).
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { FileInput } from "../../../components/ui/file-input";
+import { FormInput } from "../../../components/ui/form-input";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
 import { NativeSelect } from "../../../components/ui/native-select";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { post } from "../_lib/post";
-import s from "../_lib/console.module.css";
 
 export type ProfileValues = Record<
   "legal_name" | "nib" | "pse_number" | "npwp" | "meta_business_id" | "website" | "privacy_url" | "support_email" | "support_phone",
@@ -27,7 +31,7 @@ export type EvidenceView = {
   expired: boolean;
 };
 
-const FIELDS: { key: keyof ProfileValues; label: string; placeholder: string; type?: string }[] = [
+const FIELDS: { key: keyof ProfileValues; label: string; placeholder: string; type?: "url" | "email" | "tel" }[] = [
   { key: "legal_name", label: "Nama badan usaha", placeholder: "Contoh: PT Klinik Digital Nusantara" },
   { key: "nib", label: "NIB", placeholder: "13 angka" },
   { key: "pse_number", label: "Nomor PSE", placeholder: "Contoh: 012345.01/DJAI.PSE/11/2026" },
@@ -72,24 +76,24 @@ function useRun() {
     u.searchParams.delete("ubah"); // back to the facts of the tab
     window.location.replace(u.toString());
   }
-  const feedback = error && <p className={s.alert} role="alert">{error}</p>;
+  const feedback = error ? <Notice tone="danger">{error}</Notice> : null;
   return { busy, run, setError, feedback };
 }
 
+const ACTIONS = "flex min-w-0 flex-wrap items-center gap-2";
+
 const reasonField = (id: string, example: string) => (
-  <div className={s.field}>
-    <label className={s.label} htmlFor={id}>Alasan perubahan</label>
-    <input className={s.input} id={id} name="reason" minLength={3} maxLength={500} placeholder={example} required />
-    <p className={s.help}>Tercatat di riwayat perubahan profil.</p>
-  </div>
+  <FormRow label="Alasan perubahan" htmlFor={id} help="Tercatat di riwayat perubahan profil.">
+    <FormInput id={id} name="reason" minLength={3} maxLength={500} placeholder={example} required />
+  </FormRow>
 );
 
 // The end of a form opened with ?ubah=: the save button and the way back to the facts.
-const formActions = (label: string, busy: boolean, cancel: string) => (
-  <div className={s.actions}>
-    <Link prefetch={false} href={cancel} className={s.plain}>Batal</Link>
-    <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Menyimpan…" : label}</button>
-  </div>
+const formFoot = (label: string, busy: boolean, cancel: string) => (
+  <FormFoot>
+    <Link prefetch={false} href={cancel} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Batal</Link>
+    <Button type="submit" aria-disabled={busy} aria-busy={busy}>{busy ? "Menyimpan…" : label}</Button>
+  </FormFoot>
 );
 
 // Simpan Profil: sends only fields that changed or are still placeholders.
@@ -98,8 +102,7 @@ export function ProfileForm({ values, placeholders, cancel }: { values: ProfileV
   return (
     <form
       method="post"
-      className={s.form}
-      aria-labelledby="ubah-profil"
+      aria-label="Ubah identitas"
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -110,13 +113,10 @@ export function ProfileForm({ values, placeholders, cancel }: { values: ProfileV
         run("profile-save", { fields, storage: null, reason: v("reason") }, "profil");
       }}
     >
-      <h2 id="ubah-profil" className={s.sectionTitle}>Ubah identitas</h2>
-      <div className={s.row2}>
+      <FormSection title="Ubah identitas" foot={formFoot("Simpan Profil", busy, cancel)}>
         {FIELDS.map((x) => (
-          <div className={s.field} key={x.key}>
-            <label className={s.label} htmlFor={`p-${x.key}`}>{x.label}</label>
-            <input
-              className={s.input}
+          <FormRow key={x.key} label={x.label} htmlFor={`p-${x.key}`} help={placeholders.includes(x.key) && `Masih contoh: ${values[x.key]}`}>
+            <FormInput
               id={`p-${x.key}`}
               name={x.key}
               type={x.type ?? "text"}
@@ -125,13 +125,11 @@ export function ProfileForm({ values, placeholders, cancel }: { values: ProfileV
               maxLength={200}
               required
             />
-            {placeholders.includes(x.key) && <p className={s.help}>Masih contoh: {values[x.key]}</p>}
-          </div>
+          </FormRow>
         ))}
-      </div>
-      {reasonField("profile-reason", "Contoh: Data NIB dari akta terbaru")}
-      {feedback}
-      {formActions("Simpan Profil", busy, cancel)}
+        {reasonField("profile-reason", "Contoh: Data NIB dari akta terbaru")}
+        {feedback && <div>{feedback}</div>}
+      </FormSection>
     </form>
   );
 }
@@ -143,15 +141,14 @@ const STORAGE_FIELDS = [
   { name: "region", label: "Region", placeholder: "Contoh: Jakarta", max: 60 },
   { name: "country", label: "Negara", placeholder: "ID", max: 2 },
 ] as const;
-const STORAGE_COLS = "grid-cols-[minmax(0,1fr)_5rem] @min-[30rem]/console:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)_4.5rem]";
+const STORAGE_COLS = "grid-cols-[minmax(0,1fr)_5rem] @min-[30rem]:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)_4.5rem]";
 export function StorageForm({ storage, cancel }: { storage: Storage[]; cancel: string }) {
   const { busy, run, setError, feedback } = useRun();
   const byKind = new Map(storage.map((l) => [l.kind, l]));
   return (
     <form
       method="post"
-      className={s.form}
-      aria-labelledby="ubah-lokasi"
+      aria-label="Ubah lokasi penyimpanan data"
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -163,40 +160,40 @@ export function StorageForm({ storage, cancel }: { storage: Storage[]; cancel: s
         run("profile-save", { fields: {}, storage: next, reason: v("reason") }, "profil");
       }}
     >
-      <div className={s.head}>
-        <h2 id="ubah-lokasi" className={s.sectionTitle}>Ubah lokasi penyimpanan data</h2>
-        <p className={s.help}>Satu lokasi untuk tiap jenis. Negara ditulis dua huruf, misalnya ID. Bukti pendapat hukum perlu diajukan ulang setelah lokasi berubah.</p>
-      </div>
-      <div className="grid min-w-0 gap-4 @min-[30rem]/console:gap-2">
-        <div className={`hidden gap-3 text-xs font-semibold text-muted-foreground @min-[30rem]/console:grid ${STORAGE_COLS}`} aria-hidden="true">
-          <span>Jenis</span>
-          {STORAGE_FIELDS.map((x) => <span key={x.name}>{x.label}</span>)}
-        </div>
-        {KINDS.map(({ kind, label }) => (
-          <div key={kind} role="group" aria-label={label} className={`grid min-w-0 items-center gap-x-3 gap-y-2 ${STORAGE_COLS}`}>
-            <p className="col-span-2 m-0 text-sm font-semibold @min-[30rem]/console:col-span-1 @min-[30rem]/console:font-medium">{label}</p>
-            {STORAGE_FIELDS.map((x) => (
-              <div className={`${s.field} ${x.name === "provider" ? "col-span-2 @min-[30rem]/console:col-span-1" : ""}`} key={x.name}>
-                <label className="text-sm @min-[30rem]/console:sr-only" htmlFor={`${kind}.${x.name}`}>
-                  <span className="sr-only">{label}: </span>
-                  {x.label}
-                </label>
-                <input
-                  className={s.input}
-                  id={`${kind}.${x.name}`}
-                  name={`${kind}.${x.name}`}
-                  defaultValue={byKind.get(kind)?.[x.name] ?? ""}
-                  placeholder={x.placeholder}
-                  maxLength={x.max}
-                />
-              </div>
-            ))}
+      <FormSection
+        title="Ubah lokasi penyimpanan data"
+        description="Satu lokasi untuk tiap jenis. Negara ditulis dua huruf, misalnya ID. Bukti pendapat hukum perlu diajukan ulang setelah lokasi berubah."
+        foot={formFoot("Simpan Lokasi", busy, cancel)}
+      >
+        <div className="grid min-w-0 gap-4 @min-[30rem]:gap-2">
+          <div className={`hidden gap-3 text-xs font-semibold text-muted-foreground @min-[30rem]:grid ${STORAGE_COLS}`} aria-hidden="true">
+            <span>Jenis</span>
+            {STORAGE_FIELDS.map((x) => <span key={x.name}>{x.label}</span>)}
           </div>
-        ))}
-      </div>
-      {reasonField("storage-reason", "Contoh: Cadangan pindah ke Jakarta")}
-      {feedback}
-      {formActions("Simpan Lokasi", busy, cancel)}
+          {KINDS.map(({ kind, label }) => (
+            <div key={kind} role="group" aria-label={label} className={`grid min-w-0 items-center gap-x-3 gap-y-2 ${STORAGE_COLS}`}>
+              <p className="col-span-2 m-0 text-sm font-semibold @min-[30rem]:col-span-1 @min-[30rem]:font-medium">{label}</p>
+              {STORAGE_FIELDS.map((x) => (
+                <div className={`grid min-w-0 content-start gap-1.5 ${x.name === "provider" ? "col-span-2 @min-[30rem]:col-span-1" : ""}`} key={x.name}>
+                  <label className="text-sm @min-[30rem]:sr-only" htmlFor={`${kind}.${x.name}`}>
+                    <span className="sr-only">{label}: </span>
+                    {x.label}
+                  </label>
+                  <FormInput
+                    id={`${kind}.${x.name}`}
+                    name={`${kind}.${x.name}`}
+                    defaultValue={byKind.get(kind)?.[x.name] ?? ""}
+                    placeholder={x.placeholder}
+                    maxLength={x.max}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        {reasonField("storage-reason", "Contoh: Cadangan pindah ke Jakarta")}
+        {feedback && <div>{feedback}</div>}
+      </FormSection>
     </form>
   );
 }
@@ -206,33 +203,34 @@ export function StorageForm({ storage, cancel }: { storage: Storage[]; cancel: s
 export function IpEnforcementForm({ on, count }: { on: boolean; count: number }) {
   const { busy, run, feedback } = useRun();
   return (
-    <form
-      method="post"
-      className={s.form}
-      aria-labelledby="akses-jaringan"
-      onSubmit={(e) => {
-        e.preventDefault();
-        run("ip-enforcement-set", { on: !on, reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() }, "jaringan");
-      }}
+    <FormSection
+      id="akses-jaringan"
+      title="Akses jaringan konsol"
+      description={on
+        ? `Konsol hanya bisa dibuka dari ${count} rentang alamat terdaftar.`
+        : `Konsol bisa dibuka dari alamat mana pun, tetap dengan verifikasi dua langkah. ${count} rentang alamat terdaftar.`}
+      action={<StatusBadge tone={on ? "success" : "neutral"}>{on ? "Dibatasi" : "Tidak dibatasi"}</StatusBadge>}
     >
-      <div className={s.titleRow}>
-        <h2 id="akses-jaringan" className={s.sectionTitle}>Akses jaringan konsol</h2>
-        <StatusBadge tone={on ? "success" : "neutral"}>{on ? "Dibatasi" : "Tidak dibatasi"}</StatusBadge>
-      </div>
-      {feedback}
-      <p className={s.help}>
-        {on
-          ? `Konsol hanya bisa dibuka dari ${count} rentang alamat terdaftar.`
-          : `Konsol bisa dibuka dari alamat mana pun, tetap dengan verifikasi dua langkah. ${count} rentang alamat terdaftar.`}
-      </p>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="ip-reason">Alasan</label>
-        <input className={s.input} id="ip-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Kantor memakai alamat tetap mulai bulan ini" required />
-      </div>
-      <div className={s.actions}>
-        <button type="submit" className={on ? s.dangerQuiet : s.primary} aria-disabled={busy}>{on ? "Matikan Pembatasan" : "Aktifkan Pembatasan"}</button>
-      </div>
-    </form>
+      <Disclosure summary={on ? "Matikan pembatasan jaringan" : "Aktifkan pembatasan jaringan"} tone={on ? "danger" : "link"}>
+        <form
+          method="post"
+          className="mt-2 grid min-w-0 gap-4"
+          aria-label="Akses jaringan konsol"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run("ip-enforcement-set", { on: !on, reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() }, "jaringan");
+          }}
+        >
+          <FormRow label="Alasan" htmlFor="ip-reason">
+            <FormInput id="ip-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Kantor memakai alamat tetap mulai bulan ini" required />
+          </FormRow>
+          {feedback}
+          <FormFoot>
+            <Button type="submit" variant={on ? "destructive" : "default"} aria-disabled={busy} aria-busy={busy}>{on ? "Matikan Pembatasan" : "Aktifkan Pembatasan"}</Button>
+          </FormFoot>
+        </form>
+      </Disclosure>
+    </FormSection>
   );
 }
 
@@ -244,22 +242,20 @@ const CIDR = "[0-9A-Fa-f:.]{2,45}/[0-9]{1,3}";
 export function IpAllowlistEditor({ ranges, on }: { ranges: AllowlistRange[]; on: boolean }) {
   const { busy, run, feedback } = useRun();
   return (
-    <div className={s.form}>
-      <h3 className={s.sectionTitle}>Rentang alamat terdaftar</h3>
-      {feedback}
+    <FormSection id="rentang" title="Rentang alamat terdaftar">
       {ranges.length === 0 ? (
-        <p className={s.boxMuted}>{on ? "Belum ada rentang. Konsol menolak semua alamat." : "Belum ada rentang alamat terdaftar."}</p>
+        <p className="m-0 text-sm text-muted-foreground">{on ? "Belum ada rentang. Konsol menolak semua alamat." : "Belum ada rentang alamat terdaftar."}</p>
       ) : (
-        <ul className={s.cardsAlways} aria-label="Rentang alamat terdaftar">
+        <ul className="m-0 grid min-w-0 list-none gap-4 p-0" aria-label="Rentang alamat terdaftar">
           {ranges.map((r) => (
-            <li key={r.cidr} className={s.card}>
-              <div className={s.header}>
-                <p className={s.cardTitle}>{r.cidr}</p>
-                {r.mine && <StatusBadge tone="success">Alamat Anda saat ini</StatusBadge>}
+            <li key={r.cidr} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="grid min-w-0 flex-[1_1_14rem] gap-0.5">
+                <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium"><span className="tabular min-w-0 [overflow-wrap:anywhere]">{r.cidr}</span>{r.mine && <StatusBadge tone="success">Alamat Anda saat ini</StatusBadge>}</p>
+                <p className={FIELD_HINT}>{r.label}</p>
               </div>
-              <p className={s.help}>{r.label}</p>
               <ConfirmButton
                 label="Hapus Rentang"
+                dialog
                 question={`Hapus rentang ${r.cidr} (${r.label})?${on ? " Alamat di rentang ini tidak bisa membuka konsol lagi." : ""}`}
                 busy={busy}
                 onConfirm={() => run("ip-allowlist-set", { cidr: r.cidr, label: r.label, add: false }, "rentang_hapus")}
@@ -268,32 +264,28 @@ export function IpAllowlistEditor({ ranges, on }: { ranges: AllowlistRange[]; on
           ))}
         </ul>
       )}
-      <form
-        method="post"
-        className={s.fieldset}
-        aria-label="Tambah rentang alamat"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget);
-          run("ip-allowlist-set", { cidr: String(f.get("cidr") ?? "").trim(), label: String(f.get("label") ?? "").trim(), add: true }, "rentang");
-        }}
-      >
-        <div className={s.row2}>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="ip-cidr">Rentang alamat (CIDR)</label>
-            <input className={s.input} id="ip-cidr" name="cidr" required maxLength={49} pattern={CIDR} title="Contoh: 203.0.113.0/24" placeholder="Contoh: 203.0.113.0/24" autoComplete="off" />
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="ip-label">Nama rentang</label>
-            <input className={s.input} id="ip-label" name="label" required minLength={2} maxLength={80} placeholder="Contoh: Kantor Jakarta" autoComplete="off" />
-          </div>
-        </div>
-        <p className={s.help}>Paling luas /16 untuk IPv4 atau /32 untuk IPv6.</p>
-        <div className={s.actions}>
-          <button type="submit" className={s.plain} aria-disabled={busy}>Tambah Rentang</button>
-        </div>
-      </form>
-    </div>
+      {feedback && <div>{feedback}</div>}
+      <Disclosure summary="Tambah rentang alamat">
+        <form
+          method="post"
+          className="mt-2 grid min-w-0 gap-4"
+          aria-label="Tambah rentang alamat"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            run("ip-allowlist-set", { cidr: String(f.get("cidr") ?? "").trim(), label: String(f.get("label") ?? "").trim(), add: true }, "rentang");
+          }}
+        >
+          <FormRow label="Rentang alamat (CIDR)" htmlFor="ip-cidr" help="Paling luas /16 untuk IPv4 atau /32 untuk IPv6.">
+            <FormInput id="ip-cidr" name="cidr" required maxLength={49} pattern={CIDR} title="Contoh: 203.0.113.0/24" placeholder="Contoh: 203.0.113.0/24" autoComplete="off" />
+          </FormRow>
+          <FormRow label="Nama rentang" htmlFor="ip-label">
+            <FormInput id="ip-label" name="label" required minLength={2} maxLength={80} placeholder="Contoh: Kantor Jakarta" autoComplete="off" />
+          </FormRow>
+          <FormFoot><Button type="submit" variant="outline" aria-disabled={busy} aria-busy={busy}>Tambah Rentang</Button></FormFoot>
+        </form>
+      </Disclosure>
+    </FormSection>
   );
 }
 
@@ -303,8 +295,7 @@ export function ResidencyForm({ cancel }: { cancel: string }) {
   return (
     <form
       method="post"
-      className={s.form}
-      aria-labelledby="catat-pendapat"
+      aria-label="Catat pendapat hukum lokasi data"
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -315,33 +306,26 @@ export function ResidencyForm({ cancel }: { cancel: string }) {
         }, "pendapat");
       }}
     >
-      <h2 id="catat-pendapat" className={s.sectionTitle}>Catat pendapat hukum lokasi data</h2>
-      <div className={s.row2}>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="ro-ref">Nomor referensi</label>
-          <input className={s.input} id="ro-ref" name="ref" minLength={3} maxLength={80} placeholder="Contoh: LO/2026/011" required />
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="ro-date">Tanggal pendapat</label>
+      <FormSection title="Catat pendapat hukum lokasi data" foot={formFoot("Catat Pendapat Hukum", busy, cancel)}>
+        <FormRow label="Nomor referensi" htmlFor="ro-ref">
+          <FormInput id="ro-ref" name="ref" minLength={3} maxLength={80} placeholder="Contoh: LO/2026/011" required />
+        </FormRow>
+        <FormRow label="Tanggal pendapat" htmlFor="ro-date">
           <FormDatePicker id="ro-date" name="date" required />
-        </div>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="ro-outcome">Kesimpulan</label>
-        <NativeSelect id="ro-outcome" name="outcome" defaultValue="positive">
-          <option value="positive">Positif</option>
-          <option value="negative">Negatif</option>
-          <option value="inconclusive">Tidak tegas</option>
-        </NativeSelect>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="ro-file">Berkas pendapat hukum</label>
-        <FileInput id="ro-file" name="file" accept="application/pdf" required aria-describedby="ro-file-help" />
-        <p className={s.help} id="ro-file-help">Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</p>
-      </div>
-      {reasonField("ro-reason", "Contoh: Pendapat hukum terbaru diterima")}
-      {feedback}
-      {formActions("Catat Pendapat Hukum", busy, cancel)}
+        </FormRow>
+        <FormRow label="Kesimpulan" htmlFor="ro-outcome">
+          <NativeSelect id="ro-outcome" name="outcome" defaultValue="positive">
+            <option value="positive">Positif</option>
+            <option value="negative">Negatif</option>
+            <option value="inconclusive">Tidak tegas</option>
+          </NativeSelect>
+        </FormRow>
+        <FormRow label="Berkas pendapat hukum" htmlFor="ro-file" help={<span id="ro-file-help">Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</span>}>
+          <FileInput id="ro-file" name="file" accept="application/pdf" required aria-describedby="ro-file-help" />
+        </FormRow>
+        {reasonField("ro-reason", "Contoh: Pendapat hukum terbaru diterima")}
+        {feedback && <div>{feedback}</div>}
+      </FormSection>
     </form>
   );
 }
@@ -361,7 +345,7 @@ type Open = { obligation: string; panel: "submit" | "decide" };
 export function EvidenceList({ items }: { items: EvidenceView[] }) {
   const [open, setOpen] = useState<Open | null>(null);
   return (
-    <ul className={s.facts} aria-label="Bukti kepatuhan">
+    <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0" aria-label="Bukti kepatuhan">
       {items.map((e) => (
         <EvidenceRow key={e.obligation} e={e} panel={open?.obligation === e.obligation ? open.panel : null}
           onPanel={(panel) => setOpen(panel && { obligation: e.obligation, panel })} />
@@ -402,28 +386,29 @@ function EvidenceRow({ e, panel, onPanel }: { e: EvidenceView; panel: Open["pane
     : STATE.approved;
   const waiting = e.state === "submitted";
   return (
-    <li className="grid min-w-0 gap-3 border-b border-border py-3 last:border-b-0" data-obligation={e.obligation}>
+    <li className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0" data-obligation={e.obligation}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="grid min-w-0 flex-1 basis-40 gap-1">
-          <p className={s.cardTitle}>{e.label}</p>
+        <div className="grid min-w-0 flex-1 basis-40 justify-items-start gap-1">
+          <p className="m-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{e.label}</p>
           <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
           {e.state !== "missing" && (
-            <p className={s.help}>
+            <p className={FIELD_HINT}>
               {e.until ? `Berlaku sampai ${e.until}` : "Berlaku tanpa batas waktu"}
               {e.decidedBy && !waiting ? ` · diputuskan oleh ${e.decidedBy}` : ""}
             </p>
           )}
-          {waiting && e.mine && <p className={s.help}>Menunggu persetujuan Pemilik Platform lain.</p>}
+          {waiting && e.mine && <p className={FIELD_HINT}>Menunggu persetujuan Pemilik Platform lain.</p>}
         </div>
         {!panel && (
-          <div className={s.actions}>
+          <div className={ACTIONS}>
             {waiting && !e.mine && (
-              <button type="button" className={s.plain} autoFocus={back === "decide"} onClick={() => show("decide")}>Periksa Bukti</button>
+              <Button type="button" variant="outline" autoFocus={back === "decide"} onClick={() => show("decide")}>Periksa Bukti</Button>
             )}
-            <button type="button" className={s.plain} autoFocus={back === "submit"} onClick={() => show("submit")}>{e.state === "missing" ? "Ajukan Bukti" : "Ajukan Ulang"}</button>
+            <Button type="button" variant="outline" autoFocus={back === "submit"} onClick={() => show("submit")}>{e.state === "missing" ? "Ajukan Bukti" : "Ajukan Ulang"}</Button>
             {e.state === "approved" && (
               <ConfirmButton
                 label="Cabut Bukti"
+                dialog
                 question={`Cabut bukti ${e.label}? Fitur yang memerlukannya langsung terkunci.`}
                 busy={busy}
                 onConfirm={() => run("evidence-decide", { obligation: e.obligation, sha256: e.sha256, decision: "revoked", reason: "Dicabut Pemilik Platform" }, "dicabut")}
@@ -437,21 +422,18 @@ function EvidenceRow({ e, panel, onPanel }: { e: EvidenceView; panel: Open["pane
         <form
           method="post"
           ref={decideForm}
-          className={s.fieldset}
+          className="grid min-w-0 gap-4"
           aria-label={`Periksa bukti ${e.label}`}
           // Round 2 (REVIEW-W12 m1): Enter in the reason field never decides; both decisions are two-step buttons below.
           onSubmit={(x) => x.preventDefault()}
         >
-          <div className={s.field}>
-            <label className={s.label} htmlFor={`check-${e.obligation}`}>Berkas yang Anda periksa</label>
+          <FormRow label="Berkas yang Anda periksa" htmlFor={`check-${e.obligation}`} help={<span id={`check-help-${e.obligation}`}>Pilih dokumen yang sama dengan yang diajukan. Berkas yang berbeda ditolak.</span>}>
             <FileInput id={`check-${e.obligation}`} name="file" accept="application/pdf,image/png,image/jpeg" required autoFocus aria-describedby={`check-help-${e.obligation}`} />
-            <p className={s.help} id={`check-help-${e.obligation}`}>Pilih dokumen yang sama dengan yang diajukan. Berkas yang berbeda ditolak.</p>
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor={`why-${e.obligation}`}>Alasan (wajib untuk Tolak)</label>
-            <input className={s.input} id={`why-${e.obligation}`} name="reason" maxLength={500} placeholder="Tulis alasan keputusan" />
-          </div>
-          <div className={s.actions}>
+          </FormRow>
+          <FormRow label="Alasan (wajib untuk Tolak)" htmlFor={`why-${e.obligation}`}>
+            <FormInput id={`why-${e.obligation}`} name="reason" maxLength={500} placeholder="Tulis alasan keputusan" />
+          </FormRow>
+          <div className={ACTIONS}>
             <ConfirmButton
               label="Setujui"
               tone="primary"
@@ -468,14 +450,14 @@ function EvidenceRow({ e, panel, onPanel }: { e: EvidenceView; panel: Open["pane
               check={() => checked("rejected")}
               onConfirm={() => void decide("rejected")}
             />
-            <button type="button" className={s.plain} onClick={() => show(null)}>Tutup</button>
+            <Button type="button" variant="outline" onClick={() => show(null)}>Tutup</Button>
           </div>
         </form>
       )}
       {panel === "submit" && (
         <form
           method="post"
-          className={s.fieldset}
+          className="grid min-w-0 gap-4"
           aria-label={`Ajukan bukti ${e.label}`}
           onSubmit={async (x) => {
             x.preventDefault();
@@ -485,27 +467,26 @@ function EvidenceRow({ e, panel, onPanel }: { e: EvidenceView; panel: Open["pane
             run("evidence-submit", { obligation: e.obligation, sha256: await sha256Of(file), validUntil: f.get("validUntil") || null }, "diajukan");
           }}
         >
-          <div className={s.row2}>
-            <div className={s.field}>
-              <label className={s.label} htmlFor={`file-${e.obligation}`}>Berkas bukti</label>
-              <FileInput id={`file-${e.obligation}`} name="file" accept={`application/pdf,image/png,image/jpeg${e.obligation === "vendor_processor_agreement_template" ? ",text/plain" : ""}`} required autoFocus aria-describedby={`file-help-${e.obligation}`} />
-              <p className={s.help} id={`file-help-${e.obligation}`}>{e.obligation === "vendor_processor_agreement_template" ? "Pilih berkas dari Unduh Naskah di Dokumen Klinik, supaya klinik mendapat naskah yang sama." : "PDF, PNG, atau JPG."} Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</p>
-            </div>
-            <div className={s.field}>
-              <label className={s.label} htmlFor={`until-${e.obligation}`}>Berlaku sampai (opsional)</label>
-              <FormDatePicker id={`until-${e.obligation}`} name="validUntil" />
-            </div>
-          </div>
-          <div className={s.actions}>
-            <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengajukan…" : "Ajukan Bukti"}</button>
-            <button type="button" className={s.plain} onClick={() => show(null)}>Batal</button>
-          </div>
+          <FormRow
+            label="Berkas bukti"
+            htmlFor={`file-${e.obligation}`}
+            help={<span id={`file-help-${e.obligation}`}>{e.obligation === "vendor_processor_agreement_template" ? "Pilih berkas dari Unduh Naskah di Dokumen Klinik, supaya klinik mendapat naskah yang sama." : "PDF, PNG, atau JPG."} Berkas tidak diunggah; hanya sidik digitalnya yang dicatat.</span>}
+          >
+            <FileInput id={`file-${e.obligation}`} name="file" accept={`application/pdf,image/png,image/jpeg${e.obligation === "vendor_processor_agreement_template" ? ",text/plain" : ""}`} required autoFocus aria-describedby={`file-help-${e.obligation}`} />
+          </FormRow>
+          <FormRow label="Berlaku sampai (opsional)" htmlFor={`until-${e.obligation}`}>
+            <FormDatePicker id={`until-${e.obligation}`} name="validUntil" />
+          </FormRow>
+          <FormFoot>
+            <Button type="button" variant="outline" onClick={() => show(null)}>Batal</Button>
+            <Button type="submit" aria-disabled={busy} aria-busy={busy}>{busy ? "Mengajukan…" : "Ajukan Bukti"}</Button>
+          </FormFoot>
         </form>
       )}
       {!panel && e.sha256 && (
         <Disclosure summary="Detail teknis">
-          <p className={s.help}>Sidik digital berkas (SHA-256)</p>
-          <p className={s.link}>{e.sha256}</p>
+          <p className={FIELD_HINT}>Sidik digital berkas (SHA-256)</p>
+          <p className="m-0 mt-1 rounded-md border border-border bg-muted/40 px-3 py-2.5 font-mono text-[0.8125rem] break-all select-all">{e.sha256}</p>
         </Disclosure>
       )}
     </li>

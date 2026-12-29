@@ -10,7 +10,6 @@ import { APP_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { search, type Found } from "../../src/app/vendor/_lib/search";
 import { mayOpen, navFor, VENDOR_ROLES } from "../../src/app/vendor/_lib/shell";
-import { initialsOf } from "../../src/app/vendor/_lib/initials";
 import { type Home, readAround, readHome } from "../../src/modules/vendor/home/home";
 import { bellLines, inOrder, MATTER, matterView, pageCount } from "../../src/modules/vendor/home/labels";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
@@ -420,7 +419,7 @@ describe("who may read it", () => {
   });
 });
 
-describe("search and initials", () => {
+describe("search", () => {
   const items: Found[] = [
     { key: "a", href: "/vendor/tagihan", label: "Tagihan Server", words: "invoice pajak", kind: "page", icon: null },
     ...Array.from({ length: 10 }, (_, i) => ({ key: `k${i}`, href: `/vendor/tenant/${i}`, label: `PT Ayu ${i}`, words: "PST", kind: "clinic" as const, icon: null })),
@@ -431,8 +430,5 @@ describe("search and initials", () => {
     expect(search(items, "áyu 7").map((x) => x.key)).toEqual(["k7"]);
     expect(search(items, "pst")).toHaveLength(8);
     expect(search(items, "tagihan ayu")).toEqual([]);
-  });
-  it("takes no letter from brackets or a title", () => {
-    expect([initialsOf("Budi Platform (contoh)"), initialsOf("dr. Sari"), initialsOf("Ayu"), initialsOf("(x)")]).toEqual(["BP", "SA", "AY", "KM"]);
   });
 });

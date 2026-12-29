@@ -12,23 +12,30 @@ const isCounted = (id: string): id is CountedPage => Object.hasOwn(COUNTED, id);
 function Value({ counts, ids }: { counts: Promise<MenuCounts>; ids: CountedPage[] }) {
   const all = use(counts);
   const n = ids.reduce((sum, id) => sum + (all[id] ?? 0), 0);
-  if (!n) return null;
+  return n ? <Pill n={n} of={ids.join(" ")} words="menunggu" /> : null;
+}
+
+function Pill({ n, of, words }: { n: number; of: string; words: string }) {
   return (
     <span
-      data-menu-count={ids.join(" ")}
+      data-menu-count={of}
       className="tabular inline-flex h-[min(1.25rem,26px)] min-w-[min(1.25rem,26px)] items-center justify-center rounded-full border border-border bg-background px-1.5 text-[min(0.75rem,16px)] font-medium text-foreground"
     >
       <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
-      <span className="sr-only">{`, ${n} menunggu`}</span>
+      <span className="sr-only">{`, ${n} ${words}`}</span>
     </span>
   );
 }
+
+const SLOT = "ml-auto inline-flex min-w-[min(2.25rem,44px)] shrink-0 justify-end";
+/** The same number where it is known with the page (the console). `of`: the page it counts. */
+export const KnownCount = ({ n, of, words }: { n: number; of: string; words: string }) => (n > 0 ? <span data-count-slot className={SLOT}><Pill n={n} of={of} words={words} /></span> : null);
 
 export function MenuCount({ counts, ids }: { counts?: Promise<MenuCounts>; ids: readonly string[] }) {
   const counted = ids.filter(isCounted);
   if (!counts || counted.length === 0) return null;
   return (
-    <span data-count-slot className="ml-auto inline-flex min-w-[min(2.25rem,44px)] shrink-0 justify-end">
+    <span data-count-slot className={SLOT}>
       <Suspense fallback={null}>
         <Value counts={counts} ids={counted} />
       </Suspense>

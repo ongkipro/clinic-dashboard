@@ -1,4 +1,4 @@
-// Page parts of Katalog, Master Layanan and Harga Cabang (server): facts, a record's icon and version history, the refused page and the missing item.
+// Page parts of Katalog, Master Layanan and Harga Cabang (server): a record's icon and version history, the refused page and the missing item.
 import type { ReactNode } from "react";
 import { FlaskConical, Layers, Package, Sparkles } from "lucide-react";
 import { PintuKhususScene, TersesatScene } from "../../../components/art/scenes";
@@ -6,23 +6,6 @@ import { ListPage } from "../../../components/templates/templates";
 import { PermissionState, type Refusal } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { rupiah, STATE_LABEL } from "./labels";
-
-/** Label and value. In a narrow box (a side card, a phone) the label is left and a short value right on one line, as in Volum; a value that
- *  does not fit beside its label stands under it. From 24rem two columns. */
-export function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <div className="@container min-w-0">
-      <dl className="m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 @[24rem]:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex min-w-0 flex-wrap justify-between gap-x-4 @[24rem]:contents">
-            <dt className="text-[var(--label-2)]">{k}</dt>
-            <dd className="m-0 min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
 
 /** The icon in the head of an item's page. */
 export const KIND_ICON: Record<string, ReactNode> = { service: <Sparkles />, product: <Package />, package: <Layers />, material: <FlaskConical /> };

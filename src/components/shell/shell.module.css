@@ -496,6 +496,40 @@ button.branch:is(:active, [data-state="open"], [aria-busy="true"]) {
   font-weight: 500;
   color: var(--label-2);
 }
+/* A label that folds its rows (frame.tsx FoldingSection; the console). */
+button.sectionLabel {
+  gap: var(--space-1);
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-press);
+}
+button.sectionLabel > .chevron {
+  margin-left: auto;
+}
+@media (hover: hover) {
+  button.sectionLabel:hover {
+    background: var(--tint-soft);
+  }
+}
+button.sectionLabel:active {
+  background: var(--pressed);
+  transition-duration: 0s;
+}
+.section[data-folded] > .loose {
+  display: none;
+}
+.waits {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--tint);
+}
 .group {
   min-width: 0;
 }
@@ -662,6 +696,24 @@ button.row [data-menu-count] {
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   box-shadow: var(--shadow-overlay);
 }
+/* Opened by the browser itself (popover, ui/pop-layer.tsx), so it needs no script and no style attribute: the console. */
+.sheet[popover] {
+  height: auto;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+}
+.sheet[popover]:not(:popover-open) {
+  display: none;
+}
+.sheet[popover]::backdrop,
+dialog.palette::backdrop {
+  background: var(--scrim);
+}
+.sheet button.sectionLabel {
+  min-height: 44px;
+}
 .sheetHead {
   display: flex;
   align-items: center;
@@ -803,12 +855,27 @@ button.row [data-menu-count] {
   box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
+/* The same as a native <dialog>: the console. */
+dialog.palette {
+  bottom: auto;
+  margin-block: 0;
+  padding: 0;
+  color: var(--label);
+}
+dialog.palette:not([open]) {
+  display: none;
+}
 .iconButton.paletteClose {
   position: absolute;
   top: 2px;
   right: 2px;
   min-width: 44px;
   min-height: 44px;
+}
+
+/* An app without the bottom bar keeps no room for it. */
+.shell[data-tabs="none"] .content {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1003,6 +1070,13 @@ button.row [data-menu-count] {
     margin-inline: auto;
     padding: 0;
   }
+  /* No label to unfold it with, so a folded part shows its icons. */
+  button.sectionLabel {
+    display: none;
+  }
+  .section[data-folded] > .loose {
+    display: grid;
+  }
   /* Counts sit on the icon, as dots. */
   .row [data-count-slot] {
     position: absolute;
@@ -1033,6 +1107,12 @@ button.row [data-menu-count] {
 @media (max-height: 480px) {
   .topbar {
     position: static;
+  }
+}
+/* Before the scripts the header cannot tell that the page has moved under it, so without them it is never clear. */
+@media (scripting: none) {
+  .main[data-light] .topbar {
+    background: var(--bg);
   }
 }
 /* Fills disappear in forced colours: the panel and the marks get an edge, as the chip and the tiles do in layer.css. */

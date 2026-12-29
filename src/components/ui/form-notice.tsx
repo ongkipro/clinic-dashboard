@@ -10,12 +10,12 @@ import { CheckCircle2, OctagonAlert } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { cn } from "cn";
 import { clearOfFoot } from "./foot-clear";
-import { NOTICE_PANEL, NOTICE_REFUSED as REFUSED } from "./form-styles";
+import { NOTICE_DONE, NOTICE_REFUSED as REFUSED } from "./form-styles";
 import { useAnswerCount } from "./refusal-alert";
 
 export type FormAnswer = { error?: string; ok?: string; fields?: Record<string, string> };
 
-const DONE = `${NOTICE_PANEL} arrive border-success/25 bg-success-soft text-success`;
+const DONE = `${NOTICE_DONE} arrive`;
 const ICON = "mt-0.5 size-4 shrink-0";
 const TEXT = "min-w-0 [overflow-wrap:anywhere]";
 

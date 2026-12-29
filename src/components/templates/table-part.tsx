@@ -16,7 +16,7 @@ export function TablePart({ id, title, description, action, heading: H = "h2", c
     <section aria-labelledby={head} data-slot="table-part" className={cn("grid min-w-0 scroll-mt-20 grid-cols-[minmax(0,1fr)] content-start overflow-clip rounded-[var(--radius-group)] border border-border bg-card", className)}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-[16px] py-4">
         <div className="grid min-w-0 flex-[1_1_12em] gap-0.5">
-          <H id={head} className="m-0 text-base font-semibold leading-6 text-foreground [overflow-wrap:anywhere]">{title}</H>
+          <H id={head} className="m-0 scroll-mt-24 text-base font-semibold leading-6 text-foreground [overflow-wrap:anywhere]">{title}</H>
           {description && <p className="m-0 max-w-[80ch] text-sm text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
         </div>
         {action}

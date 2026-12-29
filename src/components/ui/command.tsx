@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./dialog"
+import { COMMAND_FIELD, COMMAND_INPUT, COMMAND_ROW } from "./menu-styles"
 import { SearchIcon, CheckIcon } from "lucide-react"
 
 function Command({
@@ -67,13 +68,13 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div data-slot="command-input-wrapper" className="border-b border-border px-3">
+    <div data-slot="command-input-wrapper" className={COMMAND_FIELD}>
       <div className="flex items-center gap-2">
         <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "h-[max(2.25rem,var(--target))] w-full border-0 bg-transparent text-[length:var(--control-text)] text-foreground outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:text-muted-foreground",
+            COMMAND_INPUT,
             className
           )}
           {...props}
@@ -150,7 +151,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:text-muted-foreground active:bg-tint-select-hover data-[selected=true]:bg-pressed data-[selected=true]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+        COMMAND_ROW,
         className
       )}
       {...props}

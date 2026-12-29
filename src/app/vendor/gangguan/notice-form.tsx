@@ -3,19 +3,28 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FormColumns, FormFoot, FormSection } from "../../../components/templates/form-page";
+import { Button, buttonVariants } from "../../../components/ui/button";
+import { Field } from "../../../components/ui/field";
+import { FormInput } from "../../../components/ui/form-input";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
+import { Textarea } from "../../../components/ui/textarea";
 import { FormDateTimePicker } from "../../../components/ui/form-time";
 import { NoticeLine } from "../../../components/shell/notice-line";
 import { KIND_HELP, KIND_LABEL, NOTICE_KINDS, type NoticeKind, OPEN_STATES, PART_LABEL, PARTS } from "../../../modules/vendor/notices/labels";
-import type { Notice } from "../../../modules/vendor/notices/notices";
+import type { Notice as NoticeRow } from "../../../modules/vendor/notices/notices";
 import { post } from "../_lib/post";
-import s from "../_lib/console.module.css";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
 
 const HREF = "/vendor/gangguan";
 export const wib = (v: string) => (v ? `${v.slice(0, 16)}:00+07:00` : null);
-const NO_NAME = "Belum ada nama badan usaha";
+/** A native checkbox or radio with its words; the parts of Radix write a style attribute (SEC-21). */
+export const CHECK = "flex min-h-[var(--target)] min-w-0 items-center gap-2 text-sm [overflow-wrap:anywhere] [&>input]:m-0 [&>input]:size-4 [&>input]:flex-none [&>input]:accent-primary";
+export const GROUP = "m-0 grid min-w-0 gap-1 border-0 p-0";
 
 export function NoticeForm({ clinics, now, owner, chosen, draft, startsAt, endsAt }: {
-  clinics: { id: string; name: string | null }[]; now: string; owner: boolean; chosen?: string; draft?: Notice; startsAt?: string; endsAt?: string;
+  clinics: { id: string; name: string | null }[]; now: string; owner: boolean; chosen?: string; draft?: NoticeRow; startsAt?: string; endsAt?: string;
 }) {
   const router = useRouter();
   const [key] = useState(() => crypto.randomUUID());
@@ -32,6 +41,7 @@ export function NoticeForm({ clinics, now, owner, chosen, draft, startsAt, endsA
   const flip = (list: string[], x: string, on: boolean) => (on ? [...list, x] : list.filter((y) => y !== x));
   // platform_notices_entry (0416): these titles are read before anybody signs in.
   const onSignIn = audience === "all" && kind !== "announcement" && (parts.length === 0 || parts.includes("app") || parts.includes("sign_in"));
+  const partsTitle = kind === "announcement" ? "Bagian terkait (boleh kosong)" : "Bagian yang terkena (boleh kosong)";
   const back = draft ? `${HREF}/${draft.id}` : HREF;
 
   async function submit(e: React.FormEvent) {
@@ -50,68 +60,69 @@ export function NoticeForm({ clinics, now, owner, chosen, draft, startsAt, endsA
   }
 
   return (
-    <div className={s.columns}>
-      <form method="post" className={s.form} aria-label="Isi kabar" onSubmit={submit}>
-        <fieldset className={s.fieldset}>
-          <legend className={s.label}>Jenis</legend>
-          {NOTICE_KINDS.map((k) => (
-            <div key={k} className={s.field}>
-              <label className={s.check}><input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} aria-describedby={`jenis-${k}`} />{KIND_LABEL[k]}</label>
-              <p className={s.help} id={`jenis-${k}`}>{KIND_HELP[k]}</p>
-            </div>
-          ))}
-        </fieldset>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="judul">Judul</label>
-          <input id="judul" className={s.input} value={title} onChange={(e) => setTitle(e.target.value)} minLength={3} maxLength={120} required placeholder="Contoh: Pesan WhatsApp terlambat terkirim" aria-describedby={onSignIn ? "judul-bantu" : undefined} />
-          {onSignIn && <p className={s.help} id="judul-bantu">Judul dan waktunya juga tampil di halaman Masuk, sebelum orang masuk.</p>}
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="keterangan">Keterangan untuk klinik</label>
-          <textarea id="keterangan" className={s.input} rows={5} value={body} onChange={(e) => setBody(e.target.value)} minLength={10} maxLength={1000} required aria-describedby="keterangan-bantu"
-            placeholder="Apa yang terjadi, apa yang masih bisa dipakai, dan apa yang sebaiknya dilakukan klinik." />
-          <p className={s.help} id="keterangan-bantu">Dibaca semua staf klinik yang dipilih. Jangan menulis data pasien.</p>
-        </div>
-        <div className={s.row2}>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="mulai">Mulai (WIB)</label>
-            <FormDateTimePicker id="mulai" name="mulai" value={start} onValueChange={setStart} required />
+    <form method="post" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" aria-label="Isi kabar" onSubmit={submit}>
+      <FormColumns
+        side={
+          <FormSection id="pratinjau" title="Yang dibaca klinik" description="Tampil di atas setiap halaman aplikasi klinik yang dipilih, untuk semua peran." stacked>
+            <NoticeLine open notice={{ id: "pratinjau", kind, title: title.trim() || "Judul", body: body.trim() || "Keterangan untuk klinik.", parts, state: OPEN_STATES[kind][0], starts_at: wib(start), ends_at: wib(end), news: null, news_at: null }} />
+          </FormSection>
+        }
+      >
+        <FormSection title="Jenis" stacked>
+          <fieldset className={GROUP}>
+            <legend className="sr-only">Jenis</legend>
+            {NOTICE_KINDS.map((k) => (
+              <div key={k} className="grid min-w-0">
+                <label className={CHECK}><input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} aria-describedby={`jenis-${k}`} />{KIND_LABEL[k]}</label>
+                <p className={`${FIELD_HINT} pl-6`} id={`jenis-${k}`}>{KIND_HELP[k]}</p>
+              </div>
+            ))}
+          </fieldset>
+        </FormSection>
+        <FormSection title="Isi" stacked>
+          <div className="min-w-0">
+            <Field id="judul" label="Judul" help={onSignIn && "Judul dan waktunya juga tampil di halaman Masuk, sebelum orang masuk."}>
+              {(c) => <FormInput {...c} value={title} onChange={(e) => setTitle(e.target.value)} minLength={3} maxLength={120} required placeholder="Contoh: Pesan WhatsApp terlambat terkirim" />}
+            </Field>
           </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="selesai">{kind === "incident" ? "Perkiraan selesai (WIB, boleh kosong)" : "Selesai (WIB)"}</label>
-            <FormDateTimePicker id="selesai" name="selesai" value={end} onValueChange={setEnd} />
-          </div>
-        </div>
-        <fieldset className={s.fieldset}>
-          <legend className={s.label}>{kind === "announcement" ? "Bagian terkait (boleh kosong)" : "Bagian yang terkena (boleh kosong)"}</legend>
-          <div className={s.checkGrid}>
-            {PARTS.map((p) => <label key={p} className={s.check}><input type="checkbox" checked={parts.includes(p)} onChange={(e) => setParts(flip(parts, p, e.target.checked))} />{PART_LABEL[p]}</label>)}
-          </div>
-        </fieldset>
-        <fieldset className={s.fieldset}>
-          <legend className={s.label}>Untuk klinik</legend>
-          <label className={s.check}><input type="radio" name="audience" checked={audience === "chosen"} onChange={() => setAudience("chosen")} />Klinik tertentu</label>
-          {audience === "chosen" && (clinics.length === 0 ? <p className={s.help}>Belum ada klinik.</p> : (
-            <div className="grid min-w-0 gap-x-6 gap-y-1 pl-7 sm:grid-cols-2">
-              {clinics.map((c) => <label key={c.id} className={s.check}><input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked(flip(picked, c.id, e.target.checked))} />{c.name ?? NO_NAME}</label>)}
-            </div>
-          ))}
-          <label className={s.check}><input type="radio" name="audience" checked={audience === "all"} onChange={() => setAudience("all")} />Semua klinik</label>
-          {audience === "all" && !owner && <p className={s.help}>Anda bisa menyimpan drafnya. Pemilik Platform yang menerbitkan untuk semua klinik.</p>}
-        </fieldset>
-        {error && <p className={s.alert} role="alert">{error}</p>}
-        <div className={s.actions}>
-          <Link prefetch={false} href={back} className={s.plain}>Batal</Link>
-          <button type="submit" className={s.primary} aria-disabled={busy} aria-busy={busy}>{busy ? "Menyimpan…" : "Simpan Draf"}</button>
-        </div>
-      </form>
-      <div className={s.side}>
-        <section className={s.section} aria-labelledby="pratinjau">
-          <h2 id="pratinjau" className={s.sectionTitle}>Yang dibaca klinik</h2>
-          <NoticeLine open notice={{ id: "pratinjau", kind, title: title.trim() || "Judul", body: body.trim() || "Keterangan untuk klinik.", parts, state: OPEN_STATES[kind][0], starts_at: wib(start), ends_at: wib(end), news: null, news_at: null }} />
-          <p className={s.help}>Tampil di atas setiap halaman aplikasi klinik yang dipilih, untuk semua peran.</p>
-        </section>
-      </div>
-    </div>
+          <Field id="keterangan" label="Keterangan untuk klinik" help="Dibaca semua staf klinik yang dipilih. Jangan menulis data pasien.">
+            {(c) => (
+              <Textarea {...c} rows={5} value={body} onChange={(e) => setBody(e.target.value)} minLength={10} maxLength={1000} required
+                placeholder="Apa yang terjadi, apa yang masih bisa dipakai, dan apa yang sebaiknya dilakukan klinik." />
+            )}
+          </Field>
+          <Field id="mulai" label="Mulai (WIB)">
+            {(c) => <FormDateTimePicker {...c} name="mulai" value={start} onValueChange={setStart} required />}
+          </Field>
+          <Field id="selesai" label={kind === "incident" ? "Perkiraan selesai (WIB, boleh kosong)" : "Selesai (WIB)"}>
+            {(c) => <FormDateTimePicker {...c} name="selesai" value={end} onValueChange={setEnd} />}
+          </Field>
+        </FormSection>
+        <FormSection title={partsTitle} stacked>
+          <fieldset className={`${GROUP} grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4`}>
+            <legend className="sr-only">{partsTitle}</legend>
+            {PARTS.map((p) => <label key={p} className={CHECK}><input type="checkbox" checked={parts.includes(p)} onChange={(e) => setParts(flip(parts, p, e.target.checked))} />{PART_LABEL[p]}</label>)}
+          </fieldset>
+        </FormSection>
+        <FormSection title="Untuk klinik" stacked>
+          <fieldset className={GROUP}>
+            <legend className="sr-only">Untuk klinik</legend>
+            <label className={CHECK}><input type="radio" name="audience" checked={audience === "chosen"} onChange={() => setAudience("chosen")} />Klinik tertentu</label>
+            {audience === "chosen" && (clinics.length === 0 ? <p className={FIELD_HINT}>Belum ada klinik.</p> : (
+              <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-x-6 gap-y-1 pl-6">
+                {clinics.map((c) => <label key={c.id} className={CHECK}><input type="checkbox" checked={picked.includes(c.id)} onChange={(e) => setPicked(flip(picked, c.id, e.target.checked))} />{c.name ?? NO_NAME}</label>)}
+              </div>
+            ))}
+            <label className={CHECK}><input type="radio" name="audience" checked={audience === "all"} onChange={() => setAudience("all")} />Semua klinik</label>
+            {audience === "all" && !owner && <p className={FIELD_HINT}>Anda bisa menyimpan drafnya. Pemilik Platform yang menerbitkan untuk semua klinik.</p>}
+          </fieldset>
+        </FormSection>
+      </FormColumns>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <FormFoot>
+        <Link prefetch={false} href={back} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Batal</Link>
+        <Button type="submit" aria-disabled={busy} aria-busy={busy}>{busy ? "Menyimpan…" : "Simpan Draf"}</Button>
+      </FormFoot>
+    </form>
   );
 }

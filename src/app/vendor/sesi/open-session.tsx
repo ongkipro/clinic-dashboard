@@ -1,10 +1,17 @@
 "use client";
 // Ajukan Sesi, a file of its own: the banner of every console page loads session-actions.tsx, and only this form needs the names of all kinds of data.
+import { cn } from "cn";
+import { Check } from "lucide-react";
 import { useState } from "react";
+import { FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
+import { Button } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
+import { Field } from "../../../components/ui/field";
+import { FormInput } from "../../../components/ui/form-input";
+import { FIELD_HINT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { NativeSelect } from "../../../components/ui/native-select";
+import { Notice } from "../../../components/ui/notice";
 import { supportKindLabel } from "../../../modules/vendor/support/labels";
-import s from "../_lib/console.module.css";
 import { PROBLEMS } from "./model";
 import { useRun } from "./session-actions";
 
@@ -31,8 +38,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
   return (
     <form
       method="post"
-      className={s.form}
-      aria-labelledby="ajukan-sesi"
+      aria-label="Ajukan sesi"
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -41,75 +47,84 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
         run("support-open", { tenantId: f.get("tenantId"), purpose: String(f.get("purpose") ?? "").trim(), scope, minutes: Number(f.get("minutes")) });
       }}
     >
-      <h2 id="ajukan-sesi" className={s.sectionTitle}>Ajukan sesi</h2>
-      <p className={s.help}>Sesi yang membaca data pribadi menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka.</p>
-      <div className={s.row2}>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="s-tenant">Klinik</label>
+      <FormSection
+        id="ajukan-sesi"
+        title="Ajukan sesi"
+        description="Sesi yang membaca data pribadi menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka."
+        foot={
+          <div className="grid min-w-0 gap-3">
+            {needsOwner && <Notice tone="warning">{chosen.size} jenis data dipilih. Owner klinik perlu menyetujui dulu.</Notice>}
+            {alert}
+            <FormFoot note={chosen.size > 0 && !needsOwner ? `${chosen.size} jenis data dipilih. Sesi langsung aktif tanpa persetujuan Owner.` : undefined}>
+              <Button type="submit" aria-disabled={busy} aria-busy={busy}>Ajukan Sesi</Button>
+            </FormFoot>
+          </div>
+        }
+      >
+        <FormRow label="Klinik" htmlFor="s-tenant">
           <NativeSelect id="s-tenant" name="tenantId" defaultValue={tenantId ?? ""} required>
             <option value="" disabled>Pilih klinik</option>
             {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </NativeSelect>
-        </div>
-        <div className={s.field}>
-          <label className={s.label} htmlFor="s-minutes">Durasi</label>
+        </FormRow>
+        <FormRow label="Durasi" htmlFor="s-minutes">
           <NativeSelect id="s-minutes" name="minutes" defaultValue="30">
             <option value="15">15 menit</option>
             <option value="30">30 menit</option>
             <option value="60">1 jam</option>
             <option value="120">2 jam</option>
           </NativeSelect>
+        </FormRow>
+        {/* no FormRow: a sentence is typed here, so the field has the whole width of the card */}
+        <Field id="s-purpose" label="Tujuan" help="Minimal 10 huruf. Owner klinik membaca tujuan ini. Jangan menulis data pasien.">
+          {(c) => <FormInput {...c} name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Menelusuri laporan jadwal yang tidak tampil" required />}
+        </Field>
+        <div className="grid min-w-0 gap-3" role="group" aria-labelledby="s-scope">
+          <div className="grid min-w-0 gap-1">
+            <p className={cn("m-0", FIELD_LABEL)} id="s-scope">Data yang perlu dibuka</p>
+            <p className={FIELD_HINT}>Mulai dari masalahnya, lalu sesuaikan. Pilih hanya yang diperlukan.</p>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Pilih menurut masalah">
+            {problems.map((p) => {
+              const on = p.tables.length === chosen.size && p.tables.every((t) => chosen.has(t));
+              return (
+                <Button key={p.label} type="button" variant="outline" size="sm" aria-pressed={on} className={on ? "border-transparent bg-tint-select text-tint-ink hover:bg-tint-select-hover" : undefined} onClick={() => setChosen(new Set(on ? [] : p.tables))}>
+                  {on && <Check aria-hidden="true" />}
+                  {p.label}
+                </Button>
+              );
+            })}
+          </div>
+          <div className="grid min-w-0 gap-1">
+            {groups.map((g) => {
+              const items = kinds.filter((k) => k.class === g).sort((a, b) => supportKindLabel(a.table).localeCompare(supportKindLabel(b.table), "id"));
+              const n = items.filter((k) => chosen.has(k.table)).length;
+              return (
+                <Disclosure key={g} count={items.length} summary={`${CLASS[g] ?? g}${n > 0 ? ` · ${n} dipilih` : ""}`}>
+                  <fieldset className="m-0 grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-x-4 border-0 p-0 pb-2 pl-5">
+                    <legend className="sr-only">{CLASS[g] ?? g}</legend>
+                    {items.map((k) => (
+                      <label className="flex min-h-[var(--target)] min-w-0 items-center gap-2 text-sm [overflow-wrap:anywhere]" key={k.table}>
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-primary"
+                          checked={chosen.has(k.table)}
+                          onChange={(e) => {
+                            const next = new Set(chosen);
+                            if (e.target.checked) next.add(k.table);
+                            else next.delete(k.table);
+                            setChosen(next);
+                          }}
+                        /> {supportKindLabel(k.table)}
+                      </label>
+                    ))}
+                  </fieldset>
+                </Disclosure>
+              );
+            })}
+          </div>
         </div>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="s-purpose">Tujuan</label>
-        <input className={s.input} id="s-purpose" name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Menelusuri laporan jadwal yang tidak tampil" required />
-        <p className={s.help}>Minimal 10 huruf. Owner klinik membaca tujuan ini. Jangan menulis data pasien.</p>
-      </div>
-      <div className={s.field} role="group" aria-labelledby="s-scope">
-        <p className={s.boxText} id="s-scope"><span className={s.label}>Data yang perlu dibuka</span></p>
-        <p className={s.help}>Mulai dari masalahnya, lalu sesuaikan. Pilih hanya yang diperlukan.</p>
-        <div className={s.actions} role="group" aria-label="Pilih menurut masalah">
-          {problems.map((p) => {
-            const on = p.tables.length === chosen.size && p.tables.every((t) => chosen.has(t));
-            return <button key={p.label} type="button" className={on ? s.chipOn : s.plain} aria-pressed={on} onClick={() => setChosen(new Set(on ? [] : p.tables))}>{p.label}</button>;
-          })}
-        </div>
-        <div className="grid min-w-0 gap-1">
-        {groups.map((g) => {
-          const items = kinds.filter((k) => k.class === g).sort((a, b) => supportKindLabel(a.table).localeCompare(supportKindLabel(b.table), "id"));
-          const n = items.filter((k) => chosen.has(k.table)).length;
-          return (
-            <Disclosure key={g} count={items.length} summary={`${CLASS[g] ?? g}${n > 0 ? ` · ${n} dipilih` : ""}`}>
-              <fieldset className={s.fieldset}>
-                <legend className="sr-only">{CLASS[g] ?? g}</legend>
-                <div className={s.checkGrid}>
-                  {items.map((k) => (
-                    <label className={s.check} key={k.table}>
-                      <input
-                        type="checkbox"
-                        checked={chosen.has(k.table)}
-                        onChange={(e) => {
-                          const next = new Set(chosen);
-                          if (e.target.checked) next.add(k.table);
-                          else next.delete(k.table);
-                          setChosen(next);
-                        }}
-                      /> {supportKindLabel(k.table)}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            </Disclosure>
-          );
-        })}
-        </div>
-      </div>
-      {chosen.size > 0 && <p className={needsOwner ? s.warnNotice : s.help}>{chosen.size} jenis data dipilih. {needsOwner ? "Owner klinik perlu menyetujui dulu." : "Sesi langsung aktif tanpa persetujuan Owner."}</p>}
-      {alert}
-      <div className={s.actions}>
-        <button type="submit" className={s.primary} aria-disabled={busy}>{busy ? "Mengajukan…" : "Ajukan Sesi"}</button>
-      </div>
+      </FormSection>
     </form>
   );
 }

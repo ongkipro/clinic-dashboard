@@ -1,10 +1,12 @@
 "use client";
 // Konsol Vendor > Fitur Khusus Klinik: one feature of one clinic on or off (vendor_console_flag_set, drizzle/0429). Both logs keep who, decision and reason.
 import { useState } from "react";
+import { FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
+import { FormInput } from "../../../components/ui/form-input";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { ConfirmButton } from "../_lib/confirm-button";
 import { usePost } from "../_lib/use-post";
-import s from "../_lib/console.module.css";
 
 type On = { tenant: string; key: string };
 export function FlagForm({ clinics, features, on }: { clinics: { id: string; name: string }[]; features: { key: string; label: string }[]; on: On[] }) {
@@ -23,35 +25,40 @@ export function FlagForm({ clinics, features, on }: { clinics: { id: string; nam
     return true;
   };
   return (
-    <form method="post" className={s.form} aria-label="Ubah fitur khusus" onSubmit={(e) => e.preventDefault()}>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="flag-klinik">Klinik</label>
-        <NativeSelect id="flag-klinik" value={tenant} onChange={(e) => setTenant(e.target.value)}>
-          <option value="">Pilih klinik</option>
-          {clinics.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </NativeSelect>
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="flag-fitur">Fitur</label>
-        <NativeSelect id="flag-fitur" value={key} onChange={(e) => setKey(e.target.value)}>
-          {features.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-        </NativeSelect>
-        {tenant && <p className={s.help}>{isOn ? "Sekarang aktif untuk klinik ini." : "Sekarang tidak aktif untuk klinik ini."}</p>}
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="flag-keputusan">Nomor keputusan</label>
-        <input id="flag-keputusan" className={s.input} value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="DEC-240" maxLength={9} autoComplete="off" />
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="flag-alasan">Alasan</label>
-        <input id="flag-alasan" className={s.input} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan keputusan" maxLength={300} autoComplete="off" />
-      </div>
-      {alert}
-      <div className={s.actions}>
-        <ConfirmButton tone={isOn ? "danger" : "primary"} label={isOn ? "Nonaktifkan" : "Aktifkan"} busy={busy} check={check}
-          question={isOn ? `Nonaktifkan ${feature} untuk ${clinic}? Berhenti saat ini juga.` : `Aktifkan ${feature} untuk ${clinic}?`}
-          onConfirm={() => void run("flag-set", { tenant, key, on: !isOn, decision, reason })} />
-      </div>
+    <form method="post" aria-label="Ubah fitur khusus" onSubmit={(e) => e.preventDefault()}>
+      <FormSection
+        id="ubah"
+        title="Ubah fitur khusus satu klinik"
+        foot={
+          <div className="grid min-w-0 gap-3">
+            {alert}
+            <FormFoot>
+              <ConfirmButton tone={isOn ? "danger" : "primary"} label={isOn ? "Nonaktifkan" : "Aktifkan"} busy={busy} check={check}
+                question={isOn ? `Nonaktifkan ${feature} untuk ${clinic}? Berhenti saat ini juga.` : `Aktifkan ${feature} untuk ${clinic}?`}
+                onConfirm={() => void run("flag-set", { tenant, key, on: !isOn, decision, reason })} />
+            </FormFoot>
+          </div>
+        }
+      >
+        <FormRow label="Klinik" htmlFor="flag-klinik">
+          <NativeSelect id="flag-klinik" value={tenant} onChange={(e) => setTenant(e.target.value)}>
+            <option value="">Pilih klinik</option>
+            {clinics.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </NativeSelect>
+        </FormRow>
+        <FormRow label="Fitur" htmlFor="flag-fitur">
+          <NativeSelect id="flag-fitur" value={key} onChange={(e) => setKey(e.target.value)}>
+            {features.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+          </NativeSelect>
+          {tenant && <p className={`${FIELD_HINT} mt-2`}>{isOn ? "Sekarang aktif untuk klinik ini." : "Sekarang tidak aktif untuk klinik ini."}</p>}
+        </FormRow>
+        <FormRow label="Nomor keputusan" htmlFor="flag-keputusan">
+          <FormInput id="flag-keputusan" value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="DEC-240" maxLength={9} autoComplete="off" />
+        </FormRow>
+        <FormRow label="Alasan" htmlFor="flag-alasan">
+          <FormInput id="flag-alasan" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tulis alasan keputusan" maxLength={300} autoComplete="off" />
+        </FormRow>
+      </FormSection>
     </form>
   );
 }

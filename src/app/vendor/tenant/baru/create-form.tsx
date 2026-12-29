@@ -5,10 +5,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FormFoot, FormSection } from "../../../../components/templates/form-page";
+import { Button, buttonVariants } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
+import { FormInput } from "../../../../components/ui/form-input";
 import { NativeSelect } from "../../../../components/ui/native-select";
+import { Notice } from "../../../../components/ui/notice";
 import { legalNameFault, legalNameOk } from "../../../../modules/vendor/tenants/legal-name";
 import { post } from "../../_lib/post";
-import s from "../../_lib/console.module.css";
 
 type Errors = Partial<Record<"legalName" | "branchCode" | "branchName" | "ownerName" | "ownerEmail", string>>;
 
@@ -42,7 +46,10 @@ export function CreateTenantForm({ demo = null }: { demo?: FromDemo | null }) {
     setError(undefined);
     if (Object.keys(e).length) {
       const first = Object.keys(e)[0];
-      document.getElementById(first)?.focus();
+      const field = document.getElementById(first);
+      field?.focus({ preventScroll: true });
+      // The whole field, so its label is not left behind the header.
+      field?.closest("[data-slot=field]")?.scrollIntoView({ block: "nearest" });
       return;
     }
     setBusy(true);
@@ -56,77 +63,55 @@ export function CreateTenantForm({ demo = null }: { demo?: FromDemo | null }) {
     router.push(`/vendor/tenant/${String(r.data.tenant_id)}`);
   }
 
-  const field = (id: keyof Errors, label: string, input: React.ReactNode, help?: string) => (
-    <div className={s.field}>
-      <label className={s.label} htmlFor={id}>
-        {label}
-      </label>
-      {input}
-      {errors[id] ? (
-        <p className={s.fieldError} id={`${id}-error`}>
-          {errors[id]}
-        </p>
-      ) : (
-        help && <p className={s.help} id={`${id}-help`}>{help}</p>
-      )}
-    </div>
-  );
-  const attrs = (id: keyof Errors, help = false) => ({ id, name: id, className: s.input, "aria-invalid": errors[id] ? true : undefined, "aria-describedby": errors[id] ? `${id}-error` : help ? `${id}-help` : undefined });
-
   return (
-    <form method="post" className={s.form} onSubmit={submit} noValidate>
-      {error && (
-        <p className={s.alert} role="alert">
-          {error}
-        </p>
-      )}
-      <fieldset className={s.fieldset}>
-        <legend className={s.legend}>Badan usaha</legend>
-        {field("legalName", "Nama badan usaha", <input {...attrs("legalName", true)} autoComplete="organization" placeholder="Contoh: PT Klinik Cantik Sejahtera" maxLength={160} required />, "Sesuai akta pendirian.")}
-        <div className={s.field}>
-          <label className={s.label} htmlFor="sak">
-            Standar akuntansi
-          </label>
-          <NativeSelect id="sak" name="sak" defaultValue="emkm" wrapperClassName="max-w-xs" aria-describedby="sak-help">
-            <option value="emkm">SAK EMKM</option>
-            <option value="ep">SAK EP</option>
-          </NativeSelect>
-          <p className={s.help} id="sak-help">
-            SAK EMKM untuk usaha mikro, kecil dan menengah; SAK EP untuk entitas privat yang lebih besar.
-          </p>
-        </div>
-      </fieldset>
-      <fieldset className={s.fieldset}>
-        <legend className={s.legend}>Cabang pertama</legend>
-        {field("branchName", "Nama cabang", <input {...attrs("branchName")} defaultValue={demo?.branchName} placeholder="Contoh: Cabang Jakarta Selatan" maxLength={120} required />)}
-        <div className={s.row2}>
-          {field("branchCode", "Kode cabang", <input {...attrs("branchCode", true)} autoCapitalize="characters" onBlur={(ev) => { ev.currentTarget.value = ev.currentTarget.value.toUpperCase(); }} placeholder="Contoh: PST" maxLength={8} required />, "2 sampai 8 huruf atau angka.")}
-          <div className={s.field}>
-            <label className={s.label} htmlFor="timezone">
-              Zona waktu
-            </label>
-            <NativeSelect id="timezone" name="timezone" defaultValue="Asia/Jakarta">
+    <form method="post" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" onSubmit={submit} noValidate>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <FormSection title="Badan usaha" stacked>
+        <Field id="legalName" label="Nama badan usaha" error={errors.legalName} help="Sesuai akta pendirian.">
+          {(c) => <FormInput {...c} name="legalName" autoComplete="organization" placeholder="PT Klinik Cantik" maxLength={160} required />}
+        </Field>
+        <Field id="sak" label="Standar akuntansi" help="SAK EMKM untuk usaha mikro, kecil dan menengah; SAK EP untuk entitas privat yang lebih besar.">
+          {(c) => (
+            <NativeSelect {...c} name="sak" defaultValue="emkm">
+              <option value="emkm">SAK EMKM</option>
+              <option value="ep">SAK EP</option>
+            </NativeSelect>
+          )}
+        </Field>
+      </FormSection>
+      <FormSection title="Cabang pertama" stacked>
+        <Field id="branchName" label="Nama cabang" error={errors.branchName}>
+          {(c) => <FormInput {...c} name="branchName" defaultValue={demo?.branchName} placeholder="Cabang Kemang" maxLength={120} required />}
+        </Field>
+        <Field id="branchCode" label="Kode cabang" error={errors.branchCode} help="2 sampai 8 huruf atau angka.">
+          {(c) => <FormInput {...c} name="branchCode" autoCapitalize="characters" onBlur={(ev) => { ev.currentTarget.value = ev.currentTarget.value.toUpperCase(); }} placeholder="Contoh: PST" maxLength={8} required />}
+        </Field>
+        <Field id="timezone" label="Zona waktu">
+          {(c) => (
+            <NativeSelect {...c} name="timezone" defaultValue="Asia/Jakarta">
               <option value="Asia/Jakarta">WIB (Jakarta)</option>
               <option value="Asia/Makassar">WITA (Makassar)</option>
               <option value="Asia/Jayapura">WIT (Jayapura)</option>
             </NativeSelect>
-          </div>
-        </div>
-      </fieldset>
-      <fieldset className={s.fieldset}>
-        <legend className={s.legend}>Owner pertama</legend>
-        <p className={s.help}>Orang yang menandatangani kontrak. Ia menerima tautan undangan, membuat kata sandi, lalu memasang autentikator.</p>
-        {field("ownerName", "Nama lengkap", <input {...attrs("ownerName")} defaultValue={demo?.ownerName} autoComplete="off" placeholder="Masukkan nama lengkap Owner" maxLength={120} required />)}
-        {field("ownerEmail", "Email", <input {...attrs("ownerEmail", true)} defaultValue={demo?.ownerEmail} type="email" autoComplete="off" placeholder="Contoh: owner@klinik.id" maxLength={254} required />, "Undangan hanya bisa diterima dengan email ini.")}
-      </fieldset>
-      <div className={s.actions}>
-        <Link prefetch={false} className={s.plain} href="/vendor/tenant">
+          )}
+        </Field>
+      </FormSection>
+      <FormSection title="Owner pertama" description="Orang yang menandatangani kontrak. Ia menerima tautan undangan, membuat kata sandi, lalu memasang autentikator." stacked>
+        <Field id="ownerName" label="Nama lengkap" error={errors.ownerName}>
+          {(c) => <FormInput {...c} name="ownerName" defaultValue={demo?.ownerName} autoComplete="off" placeholder="Nama Owner" maxLength={120} required />}
+        </Field>
+        <Field id="ownerEmail" label="Email" error={errors.ownerEmail} help="Undangan hanya bisa diterima dengan email ini.">
+          {(c) => <FormInput {...c} name="ownerEmail" defaultValue={demo?.ownerEmail} type="email" autoComplete="off" placeholder="nama@klinik.id" maxLength={254} required />}
+        </Field>
+      </FormSection>
+      <FormFoot>
+        <Link prefetch={false} className={`${buttonVariants({ variant: "outline" })} no-underline`} href="/vendor/tenant">
           Batal
         </Link>
-        <button type="submit" className={s.primary} aria-disabled={busy}>
+        <Button type="submit" aria-disabled={busy} aria-busy={busy}>
           {busy ? "Menambahkan…" : "Tambah Klinik"}
-        </button>
-      </div>
+        </Button>
+      </FormFoot>
     </form>
   );
 }

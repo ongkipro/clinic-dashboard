@@ -3,7 +3,8 @@
 // closes it on Escape and on a press outside. It is placed through the CSSOM (allowed by the strict CSP; no style attribute in the markup).
 import { MoreHorizontal } from "lucide-react";
 import { useId, useRef } from "react";
-import s from "./console.module.css";
+import { buttonVariants } from "../../../components/ui/button";
+import { MENU_BOX } from "../../../components/ui/menu-styles";
 
 export function RowMenu({ label, autoFocus, children }: { label: string; autoFocus?: boolean; children: React.ReactNode }) {
   const id = useId();
@@ -12,14 +13,14 @@ export function RowMenu({ label, autoFocus, children }: { label: string; autoFoc
   const close = () => menu.current?.hidePopover();
   return (
     <>
-      <button ref={button} type="button" className={s.iconBtn} aria-label={label} popoverTarget={id} autoFocus={autoFocus}>
+      <button ref={button} type="button" className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label={label} popoverTarget={id} autoFocus={autoFocus}>
         <MoreHorizontal aria-hidden="true" />
       </button>
       <div
         ref={menu}
         id={id}
         popover="auto"
-        className={s.rowPopup}
+        className={`overlay-menu ${MENU_BOX} fixed inset-auto min-w-44 max-w-[calc(100vw-1.5rem)]`}
         onBeforeToggle={(e) => {
           if (e.newState !== "open" || !button.current || !menu.current) return;
           const at = button.current.getBoundingClientRect();

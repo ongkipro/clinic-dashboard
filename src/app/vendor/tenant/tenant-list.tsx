@@ -3,13 +3,19 @@
 // out (tests render it with a hostile clinic name to prove names are escaped, SEC-21). Tabs and search live in the address.
 import { ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
-import { AT, UntilTier } from "../../../components/templates/data-table";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import { type DataColumn, UntilTier } from "../../../components/templates/data-table";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { buttonVariants } from "../../../components/ui/button";
+import { FormInput } from "../../../components/ui/form-input";
 import { LinkTabs } from "../../../components/ui/link-tabs";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { type ClinicStage, HEALTH, type HealthReason, reasonWords, stageView, STILL_DAYS } from "../../../modules/vendor/tenants/health";
 import { rupiah } from "../tagihan/labels";
 import { ListEmpty } from "../_lib/shell";
-import s from "../_lib/console.module.css";
+import { LINK, MUTED, TEXT } from "./parts";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
 
 export { HEALTH };
 export type Payment = "none" | "paid" | "closed" | "due" | "overdue" | "slip";
@@ -58,7 +64,6 @@ export const PAYMENT: Record<Payment, { label: string; badgeTone: StatusTone }> 
   overdue: { label: "Lewat jatuh tempo", badgeTone: "danger" },
 };
 
-export const NO_NAME = "Belum ada nama badan usaha";
 const count = new Intl.NumberFormat("id-ID");
 const HREF = "/vendor/tenant";
 const DAY = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
@@ -83,25 +88,25 @@ function Condition({ t, linked }: { t: TenantRow; linked: boolean }) {
     return (
       <div className="grid gap-1">
         <span><StatusBadge tone={v.tone}>{v.word}</StatusBadge></span>
-        <p className={s.boxMuted}>
+        <p className={MUTED}>
           {v.total !== null ? `${v.done} dari ${v.total} selesai. ` : ""}Menunggu {v.turn}: {v.next}
         </p>
-        {t.stage.still_days > STILL_DAYS && <p className={s.boxText}>Tidak ada perubahan {count.format(t.stage.still_days)} hari</p>}
-        {t.health !== "ok" && t.health_reasons.filter((r) => r.tone !== "info").slice(0, 2).map((r) => <p key={r.code} className={s.boxText}>{reasonWords(r)}</p>)}
+        {t.stage.still_days > STILL_DAYS && <p className={TEXT}>Tidak ada perubahan {count.format(t.stage.still_days)} hari</p>}
+        {t.health !== "ok" && t.health_reasons.filter((r) => r.tone !== "info").slice(0, 2).map((r) => <p key={r.code} className={TEXT}>{reasonWords(r)}</p>)}
       </div>
     );
   }
-  if (t.state === "closed") return <span className={s.boxMuted}>Akses sudah ditutup</span>;
+  if (t.state === "closed") return <span className={MUTED}>Akses sudah ditutup</span>;
   const more = t.health_reasons.length - 2;
   return (
     <div className="grid gap-1">
       <span><StatusBadge tone={HEALTH[t.health].tone}>{HEALTH[t.health].word}</StatusBadge></span>
       {t.health_reasons.slice(0, 2).map((r) => (
-        <p key={r.code} className={r.tone === "info" ? s.boxMuted : s.boxText}>{reasonWords(r)}</p>
+        <p key={r.code} className={r.tone === "info" ? MUTED : TEXT}>{reasonWords(r)}</p>
       ))}
-      {more > 0 && <p className={s.boxMuted}>dan {more} hal lain</p>}
+      {more > 0 && <p className={MUTED}>dan {more} hal lain</p>}
       {linked && t.health !== "ok" && (
-        <Link prefetch={false} className={s.rowLink} href="/vendor/kesehatan">
+        <Link prefetch={false} className={LINK} href="/vendor/kesehatan">
           Buka Kesehatan Sistem
           <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
         </Link>
@@ -146,98 +151,64 @@ export function TenantList({ rows, status = null, search = "", healthLink = fals
 
   if (rows.length === 0) {
     return (
-      <ListEmpty title="Belum ada klinik." action={canAdd && <Link prefetch={false} className={s.primary} href={`${HREF}/baru`}>Tambah Klinik</Link>}>
+      <ListEmpty title="Belum ada klinik." action={canAdd && <Link prefetch={false} className={`${buttonVariants({ size: "sm" })} mt-1 no-underline`} href={`${HREF}/baru`}>Tambah Klinik</Link>}>
         Klinik tampil di sini setelah ditambahkan.
       </ListEmpty>
     );
   }
   const branches = shown.reduce((n, r) => n + r.branches, 0);
+  const about = (t: TenantRow) => <><span className="block">{lineOf(t)}</span>{twin(t) && <span className="block">{twin(t)}</span>}</>;
+  const columns: [DataColumn<TenantRow>, ...DataColumn<TenantRow>[]] = [
+    { id: "klinik", label: "Klinik", cell: (t) => <ItemCell name={t.name ?? NO_NAME} href={`${HREF}/${t.id}`} code={<>{about(t)}<UntilTier at="t4">{usage(t)}</UntilTier></>} /> },
+    { id: "status", label: "Status", cell: (t) => <StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge> },
+    { id: "kondisi", label: "Kondisi", fill: true, cell: (t) => <Condition t={t} linked={healthLink} /> },
+    { id: "pemakaian", label: "Pemakaian", at: "t4", off: (t) => !t.go_live, cell: usage },
+    ...(money ? [{
+      id: "biaya", label: "Biaya Bulanan", numeric: true, cell: (t: TenantRow) => (
+        <>
+          {t.fee !== null && <span className="block whitespace-nowrap">{rupiah(t.fee)}</span>}
+          {t.fee_source === "default" && <span className="block text-xs text-muted-foreground">standar</span>}
+          {t.payment && <span className="mt-1 flex justify-end"><StatusBadge tone={PAYMENT[t.payment].badgeTone}>{PAYMENT[t.payment].label}</StatusBadge></span>}
+        </>
+      ),
+    }] : []),
+  ];
   return (
-    <section className={s.section} aria-labelledby="daftar">
-      <div className={s.header}>
-        <div className={s.head}>
-          <h2 id="daftar" className={s.sectionTitle}>Daftar klinik</h2>
-          <p className={s.help}>
-            {status || search ? `${count.format(shown.length)} dari ${count.format(rows.length)} klinik` : `${count.format(rows.length)} klinik, ${count.format(branches)} cabang`}
-          </p>
-        </div>
-        <form method="get" action={HREF} role="search" className="flex min-w-0 flex-wrap items-center gap-2">
+    <SectionCard id="daftar" title="Daftar klinik" description={status || search ? `${count.format(shown.length)} dari ${count.format(rows.length)} klinik` : `${count.format(rows.length)} klinik, ${count.format(branches)} cabang`}>
+      <div data-slot="list-toolbar" className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
+        {/* As the search of every list: Enter, or the search key of a phone, sends it. */}
+        <form method="get" action={HREF} role="search" className="relative flex min-w-0 max-[699px]:w-full min-[700px]:max-w-80 min-[700px]:flex-[1_1_11rem]">
           {status && <input type="hidden" name="status" value={status} />}
-          <input className={`${s.input} w-60! max-w-full`} type="search" name="cari" defaultValue={search} maxLength={80} placeholder="Cari nama atau kode" aria-label="Cari klinik" />
-          <button type="submit" className={s.plain}><Search aria-hidden="true" className="size-4" />Cari</button>
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <FormInput type="search" name="cari" defaultValue={search} maxLength={80} placeholder="Nama atau kode" aria-label="Cari klinik" className="pl-9 text-ellipsis" />
         </form>
-      </div>
-      <div className={s.sectionHead}>
         <LinkTabs
           label="Saring status"
+          variant="pills"
           ariaCurrent="true"
           items={[
             { label: "Semua", href: at(null), active: status === null, count: found.length },
             ...(Object.keys(STATUS_FILTER) as StatusFilter[]).map((f) => ({ label: STATUS_FILTER[f].label, href: at(f), active: status === f, count: found.filter(STATUS_FILTER[f].of).length })),
           ]}
         />
-        {(status || search) && <Link prefetch={false} className={s.plain} href={HREF}>Hapus Filter</Link>}
+        {(status || search) && <Link prefetch={false} className={`${buttonVariants({ variant: "ghost", size: "sm" })} no-underline`} href={HREF}>Hapus Filter</Link>}
       </div>
       {shown.length === 0 ? (
         <ListEmpty filtered title={search ? `Tidak ada klinik yang cocok dengan "${search}".` : "Tidak ada klinik untuk filter ini."} />
       ) : (
-        <>
-          <div className={s.tableWrap} role="region" aria-label="Daftar klinik" tabIndex={0}>
-            <table className={s.table}>
-              <caption className="sr-only">Daftar klinik</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Klinik</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Kondisi</th>
-                  <th scope="col" className={AT.t4}>Pemakaian</th>
-                  {money && <th scope="col">Biaya Bulanan</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((t) => (
-                  <tr key={t.id} className="align-top">
-                    <th scope="row" className="min-w-48">
-                      <Link prefetch={false} className={s.rowLink} href={`${HREF}/${t.id}`}>{t.name ?? NO_NAME}</Link>
-                      <p className={s.help}>{lineOf(t)}</p>
-                      {twin(t) && <p className={s.help}>{twin(t)}</p>}
-                      <UntilTier at="t4">{usage(t)}</UntilTier>
-                    </th>
-                    <td><StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge></td>
-                    <td className="min-w-56"><Condition t={t} linked={healthLink} /></td>
-                    <td className={AT.t4}>{t.go_live ? usage(t) : <span className={s.boxMuted}>{usage(t)}</span>}</td>
-                    {money && (
-                      <td className="whitespace-nowrap">
-                        {t.fee === null ? "" : rupiah(t.fee)}
-                        {t.fee_source === "default" && <p className={s.help}>standar</p>}
-                        {t.payment && <div className="mt-1"><StatusBadge tone={PAYMENT[t.payment].badgeTone}>{PAYMENT[t.payment].label}</StatusBadge></div>}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ul className={s.cards} aria-label="Daftar klinik">
-            {shown.map((t) => (
-              <li key={t.id} className={s.card}>
-                <div className={`${s.rowHead} items-center!`}>
-                  <Link prefetch={false} className={s.rowLink} href={`${HREF}/${t.id}`}>{t.name ?? NO_NAME}</Link>
-                  <div className="shrink-0"><StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge></div>
-                </div>
-                <p className={s.boxMuted}>{lineOf(t)}</p>
-                {twin(t) && <p className={s.boxMuted}>{twin(t)}</p>}
-                <Condition t={t} linked={healthLink} />
-                <dl className={s.pairs}>
-                  <div><dt>Pemakaian</dt><dd>{usage(t)}</dd></div>
-                  {t.fee !== null && <div><dt>Biaya bulanan</dt><dd className={s.num}>{rupiah(t.fee)}{t.fee_source === "default" ? " (standar)" : ""}</dd></div>}
-                  {t.payment && <div><dt>Status bayar</dt><dd><StatusBadge tone={PAYMENT[t.payment].badgeTone}>{PAYMENT[t.payment].label}</StatusBadge></dd></div>}
-                </dl>
-              </li>
-            ))}
-          </ul>
-        </>
+        <TableOrRows label="Daftar klinik" columns={columns} rows={shown} rowKey={(t) => t.id} from="48em" row={(t) => (
+          <WorkRow key={t.id} name={t.name ?? NO_NAME} href={`${HREF}/${t.id}`} badge={<StatusBadge tone={STATE[t.state].badgeTone}>{STATE[t.state].label}</StatusBadge>}
+            detail={<>{about(t)}<span className="block">{usage(t)}</span></>}>
+            <Condition t={t} linked={healthLink} />
+            {(t.fee !== null || t.payment) && (
+              <p className={`${MUTED} flex flex-wrap items-center gap-x-2 gap-y-1`}>
+                {t.fee !== null && <span>{`Biaya bulanan ${rupiah(t.fee)}${t.fee_source === "default" ? " (standar)" : ""}`}</span>}
+                {t.payment && <StatusBadge tone={PAYMENT[t.payment].badgeTone}>{PAYMENT[t.payment].label}</StatusBadge>}
+              </p>
+            )}
+          </WorkRow>
+        )} />
       )}
-    </section>
+    </SectionCard>
   );
 }

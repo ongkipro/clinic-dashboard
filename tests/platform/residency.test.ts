@@ -553,11 +553,12 @@ describe("T-120 PostgreSQL real_patient_gate, residency_attest, dual env marker 
       await blocker.query(`select * from vendor_profile where id = 1 for update`);
       await blocker.query(`update vendor_profile set residency_opinion_outcome = 'inconclusive' where id = 1`);
 
-      const regPromise = tryRegister(A, "4003", e);
+      // Listened to from the start: the refusal may come before the commit below has answered.
+      const refused = expect(tryRegister(A, "4003", e)).rejects.toMatchObject({ code: "ERR_FORBIDDEN", reason: "real_patient_gate:vendor:residency_opinion_inconclusive" });
       await new Promise((r) => setTimeout(r, 80));
       await blocker.query("commit");
 
-      await expect(regPromise).rejects.toMatchObject({ code: "ERR_FORBIDDEN", reason: "real_patient_gate:vendor:residency_opinion_inconclusive" });
+      await refused;
       // Zero partial patient rows written
       expect((await h.admin.query<{ n: number }>(`select count(*)::int as n from patients where full_name = 'Pasien 4003'`)).rows[0].n).toBe(0);
     } finally {

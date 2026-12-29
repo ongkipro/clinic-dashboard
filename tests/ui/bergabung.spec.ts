@@ -238,7 +238,7 @@ async function run() {
     await v.goto(`${VENDOR}/vendor/tim`);
     const open = v.getByRole("list", { name: "Undangan terbuka" }).getByRole("listitem").filter({ hasText: team });
     await open.getByRole("button", { name: "Kirim Ulang" }).click();
-    await open.getByRole("group", { name: "Kirim Ulang" }).getByRole("button", { name: "Kirim Ulang" }).click();
+    await open.getByRole("dialog", { name: "Kirim Ulang" }).getByRole("button", { name: "Kirim Ulang" }).click();
     const fresh = (await v.getByLabel("Tautan undangan tim").innerText()).trim();
     check("console: Kirim Ulang gives another link", fresh !== old && /\/vendor\/undangan#[A-Za-z0-9_-]{43}$/.test(fresh));
     await measure(v, "tim-tautan", "main");
@@ -288,9 +288,13 @@ async function run() {
       check("the asker cannot approve", (await v.getByRole("button", { name: "Setujui dan Buat Tautan" }).count()) === 0);
       await measure(v, "pemulihan-menunggu", "main");
       await s.goto(`${VENDOR}/vendor/pemulihan`);
+      const other = () => s.getByRole("link", { name: "Ajukan Pemulihan" }).evaluate((e: Element) => getComputedStyle(e).backgroundColor);
+      const filled = await other();
       await s.getByRole("button", { name: "Setujui dan Buat Tautan" }).click();
       await s.getByRole("group", { name: "Setujui dan Buat Tautan" }).getByRole("button", { name: "Setujui dan Buat Tautan" }).click();
       const back = (await s.getByLabel("Tautan pemulihan").innerText()).trim();
+      await s.waitForTimeout(400); // its colour changes in a transition
+      check("while the link stands open, Ajukan Pemulihan is a plain button", (await other()) !== filled);
       check("the other Pemilik Platform gets the link of the clinic's host", back.startsWith(`${BASE}/masuk/pulihkan#`));
       await measure(s, "pemulihan-tautan", "main");
       const r = await person();
@@ -311,7 +315,7 @@ async function run() {
       await s.goto(`${VENDOR}/vendor/pemulihan`);
       const rows = s.getByRole("list", { name: "Riwayat pemulihan akses" }), table = s.getByRole("table", { name: "Riwayat pemulihan akses" });
       await table.waitFor();
-      check("the used recovery is in the history as a table row", (await table.locator("tr[data-recovery]").count()) === 1 && !(await rows.isVisible()));
+      check("the used recovery is in the history as a table row", (await table.locator("tr:is([data-recovery], :has([data-recovery]))").count()) === 1 && !(await rows.isVisible()));
       await s.setViewportSize({ width: 390, height: 844 });
       await rows.waitFor();
       check("and on a phone as a row of a list", (await rows.getByRole("listitem").count()) === 1 && !(await table.isVisible()));

@@ -7,7 +7,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../../_lib/scene";
+import { SectionCard } from "../../../../components/dashboard/section-card";
+import { FormSection } from "../../../../components/templates/form-page";
+import { buttonVariants } from "../../../../components/ui/button";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { Notice } from "../../../../components/ui/notice";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { checklist, onboardingFacts } from "../../../../modules/vendor/checklist/checklist";
 import { blockerLabel, checklistPlace, counts, ITEM_LABEL } from "../../../../modules/vendor/checklist/labels";
@@ -18,7 +22,8 @@ import { STATE, type State } from "../../tenant/tenant-list";
 import { Progress } from "../../tenant/[id]/next-step";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { ChecklistEditor, ChecklistTable, GoLive } from "./checklist-actions";
-import s from "../../_lib/console.module.css";
+import { MUTED, RECORD, TEXT } from "../../tenant/parts";
+import { NO_NAME } from "../../../../modules/vendor/home/labels";
 
 export const metadata: Metadata = { title: "Penyiapan Klinik" };
 
@@ -62,10 +67,10 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   const teach = (known.length > 0 ? known : Object.keys(ROLE_LABEL)).map((x) => ROLE_LABEL[x as keyof typeof ROLE_LABEL]);
   const tenantItems = items.filter((i) => !i.branch_id);
   const branches = [...new Map(t.items.filter((i) => i.branch_id).map((i) => [i.branch_id!, i])).values()];
-  const name = t.name ?? "Belum ada nama badan usaha";
+  const name = t.name ?? NO_NAME;
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={name}>
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead
           href={HREF}
           title={name}
@@ -77,7 +82,7 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
           <ListEmpty
             title="Daftar penyiapan belum ada."
             action={
-              <Link prefetch={false} className={s.plain} href={`/vendor/tenant/${t.id}`}>
+              <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={`/vendor/tenant/${t.id}`}>
                 Buka Ringkasan
               </Link>
             }
@@ -85,78 +90,66 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
             Daftar dibuat setelah Mulai Penyiapan dipilih di Ringkasan klinik ini.
           </ListEmpty>
         ) : (
-          <div className={`${s.columns} ${s.sideFirst}`}>
-            <div className={s.side}>
-            <section className={s.section} aria-labelledby="golive">
-              <h2 id="golive" className={s.sectionTitle}>
-                Mulai beroperasi
-              </h2>
+          <div className={RECORD.first}>
+            <div className={RECORD.side}>
+            <FormSection id="golive" title="Mulai beroperasi" stacked>
               {t.go_live_at ? (
-                <div className={s.box} role="status">
-                  <p className={s.boxText}>
+                <div className="grid min-w-0 gap-2" role="status">
+                  <p className={TEXT}>
                     <strong>Aktif sejak {whenWib(t.go_live_at)}.</strong> Tanggal ini menjadi awal tagihan biaya server.
                   </p>
-                  <p className={s.boxMuted}>Daftar penyiapan terkunci setelah klinik aktif.</p>
+                  <p className={MUTED}>Daftar penyiapan terkunci setelah klinik aktif.</p>
                 </div>
               ) : t.blockers.length > 0 ? (
-                <div className={s.box}>
+                <div className="grid min-w-0 gap-3">
                   {total !== null && <Progress done={closed} total={total} label="Kemajuan penyiapan" />}
-                  <p className={s.boxText}>
+                  <p id="golive-belum" className={TEXT}>
                     <strong>Belum bisa mulai beroperasi.</strong> {cards > 0 && `${cards} bagian di daftar ini belum selesai.`}
                   </p>
                   {[{ who: "Dikerjakan klinik", list: papers.filter((b) => !isOurs(b)) }, { who: "Dikerjakan KlinikMu", list: papers.filter(isOurs) }].filter((x) => x.list.length > 0).map((x) => (
                     <div key={x.who} className="grid gap-1">
-                      <p className={s.boxMuted}>{x.who}</p>
-                      <ul className="m-0 p-0" aria-label={`Yang masih menghalangi, ${x.who.toLowerCase()}`}>
-                        {x.list.map((b) => <li key={b} className={s.blockerRow}>{blockerLabel(b)}</li>)}
+                      <p className={MUTED}>{x.who}</p>
+                      <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0" aria-label={`Yang masih menghalangi, ${x.who.toLowerCase()}`}>
+                        {x.list.map((b) => <li key={b} className="py-2 text-sm [overflow-wrap:anywhere]">{blockerLabel(b)}</li>)}
                       </ul>
                     </div>
                   ))}
                   {roles.includes("platform_owner") && t.state === "onboarding" && <GoLive tenantId={t.id} ready={false} />}
                 </div>
               ) : (
-                <div className={s.box}>
-                  <p className={s.boxText}>
+                <div className="grid min-w-0 gap-3">
+                  <p className={TEXT}>
                     <strong>Semua syarat terpenuhi.</strong> Pemilik Platform dapat menandai klinik mulai beroperasi; tanggalnya menjadi awal tagihan.
                   </p>
                   {roles.includes("platform_owner") && t.state === "onboarding" ? (
                     <>
-                      {left.length > 0 && <p className={s.warnNotice}>Belum selesai, tetapi tidak menghalangi: {left.join(", ")}.</p>}
+                      {left.length > 0 && <Notice tone="warning">Belum selesai, tetapi tidak menghalangi: {left.join(", ")}.</Notice>}
                       <GoLive tenantId={t.id} ready left={left} />
                     </>
                   ) : (
-                    <p className={s.boxMuted}>Hanya Pemilik Platform yang dapat menandai klinik mulai beroperasi.</p>
+                    <p className={MUTED}>Hanya Pemilik Platform yang dapat menandai klinik mulai beroperasi.</p>
                   )}
                 </div>
               )}
-            </section>
+            </FormSection>
             </div>
-            <div className={s.stack}>
-            {f && !facts && <p className={s.warnNotice}>Izin KlinikMu untuk membantu penyiapan klinik ini sudah berakhir, jadi isian klinik tidak ditampilkan. Periksa bersama Owner.</p>}
+            <div className={RECORD.main}>
+            {f && !facts && <Notice tone="warning">Izin KlinikMu untuk membantu penyiapan klinik ini sudah berakhir, jadi isian klinik tidak ditampilkan. Periksa bersama Owner.</Notice>}
             {editable ? (
               <>
                 {branches.map((b) => (
-                  <section key={b.branch_id} className={s.section} aria-labelledby={`cabang-${b.branch_code}`}>
-                    <h2 id={`cabang-${b.branch_code}`} className={s.sectionTitle}>
-                      Cabang · {b.branch_name ?? b.branch_code}
-                    </h2>
+                  <FormSection key={b.branch_id} id={`cabang-${b.branch_code}`} title={`Cabang · ${b.branch_name ?? b.branch_code}`} stacked>
                     <ChecklistEditor tenantId={t.id} items={t.items.filter((i) => i.branch_id === b.branch_id)} staff={t.staff} facts={facts} label={`Penyiapan cabang ${b.branch_name ?? b.branch_code}`} />
-                  </section>
+                  </FormSection>
                 ))}
-                <section className={s.section} aria-labelledby="klinik">
-                  <h2 id="klinik" className={s.sectionTitle}>
-                    Seluruh klinik
-                  </h2>
+                <FormSection id="klinik" title="Seluruh klinik" stacked>
                   <ChecklistEditor tenantId={t.id} items={tenantItems} staff={t.staff} facts={facts} roles={teach} label="Penyiapan seluruh klinik" />
-                </section>
+                </FormSection>
               </>
             ) : (
-              <section className={s.section} aria-labelledby="ceklis">
-                <h2 id="ceklis" className={s.sectionTitle}>
-                  Daftar penyiapan
-                </h2>
+              <SectionCard id="ceklis" title="Daftar penyiapan">
                 <ChecklistTable items={items} />
-              </section>
+              </SectionCard>
             )}
             </div>
           </div>

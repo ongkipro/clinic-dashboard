@@ -22,11 +22,15 @@ vi.mock("react", async (orig) => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: ReactNode }) => children }));
 vi.mock("../../src/components/ui/form-date", () => ({ FormDatePicker: () => null }));
+// The shared button reads the status of its form, which only a renderer has: here it is the plain element it draws.
+vi.mock("../../src/components/ui/button-element", () => ({ ButtonElement: "button", Working: "span" }));
 
 import { NewPassword } from "../../src/app/(auth)/new-password";
 import { RecoveryCard } from "../../src/app/vendor/pemulihan/row-actions";
 import { FollowForm } from "../../src/app/vendor/pengajuan-demo/[id]/follow-form";
 import { StateForm } from "../../src/app/vendor/pengajuan-demo/[id]/state-form";
+import { MoneyDecision } from "../../src/app/vendor/tagihan/billing-actions";
+import { DecisionActions } from "../../src/app/vendor/tagihan/pengaturan/settings-forms";
 
 type El = ReactElement<Record<string, unknown>>;
 /** The plain elements a component draws, its own components followed. */
@@ -105,4 +109,20 @@ it("a password that was refused is marked and not called long enough; a better o
   expect(field("passwordklinik123")).not.toContain("Panjangnya cukup");
   expect(field("melati hujan sore 7")).not.toContain("aria-invalid");
   expect(field("melati hujan sore 7")).toContain("Panjangnya cukup");
+});
+
+// Outside review, 29 December 2026: "Isi alasan penolakan." of an earlier press hid what the server said about the next one.
+it.each([
+  ["a recorded transfer", () => page(MoneyDecision, { action: "billing-transfer-decide" as const, id: "t", yes: "Konfirmasi", no: "Tolak", question: "Konfirmasi?", done: ["a", "b"] as [string, string] }), "Konfirmasi"],
+  ["a billing setting", () => page(DecisionActions, { id: "d", summary: "tarif", canDecide: true, canCancel: false }), "Setujui"],
+])("%s: a refused approval is said, also after a refusal without a reason", async (_, view, yes) => {
+  answer = { ok: false };
+  const press = (label: string) => (view().filter((e) => e.type === "button" && e.props.children === label).at(-1)!.props.onClick as () => void)();
+  press("Tolak");
+  expect(words(view())).toContain("Isi alasan penolakan.");
+  expect(sent).toHaveLength(0);
+  press(yes); press(yes);
+  await settle();
+  expect(sent[0]).toMatchObject({ approve: true });
+  expect(words(view())).toContain("Permintaan tidak dapat diproses.");
 });

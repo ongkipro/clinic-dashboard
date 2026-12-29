@@ -61,11 +61,11 @@ describe("the line of a lost connection", () => {
     const line = src("components/shell/connection.tsx");
     expect(line).toContain('className="h-[var(--notice,0px)] print:hidden"');
     expect(line).toMatch(/pointer-events-none fixed inset-x-0 top-0/);
-    for (const [f, n] of [["components/shell/shell.module.css", 3], ["app/vendor/_lib/console.module.css", 3]] as const) {
-      expect(src(f).match(/(?:top|inset): var\(--notice, 0px\)/g)?.length, f).toBe(n);
-      expect(src(f), f).not.toMatch(/position: sticky;\s*top: 0;/);
-    }
-    for (const f of ["components/ui/drawer.tsx", "components/ui/dialog.tsx", "components/ui/alert-dialog.tsx", "components/templates/data-table.tsx", "components/templates/tiers.ts"]) expect(src(f), f).toContain("var(--notice,0px)");
+    // the vendor console has the same frame and no sheet of its own (DEC-384)
+    const frame = src("components/shell/shell.module.css");
+    expect(frame.match(/(?:top|inset): var\(--notice, 0px\)/g)).toHaveLength(3);
+    expect(frame).not.toMatch(/position: sticky;\s*top: 0;/);
+    for (const f of ["components/ui/drawer.tsx", "components/ui/dialog.tsx", "components/ui/alert-dialog.tsx", "components/templates/data-table.tsx", "components/templates/tiers.ts", "app/vendor/_lib/shell.tsx"]) expect(src(f), f).toContain("var(--notice,0px)");
   });
 });
 

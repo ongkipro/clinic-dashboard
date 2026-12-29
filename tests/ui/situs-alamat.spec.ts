@@ -168,24 +168,26 @@ async function run() {
     await p.goto(`${VENDOR}/vendor/domain`, { waitUntil: "networkidle" });
     await p.getByRole("heading", { name: "Situs Klinik" }).first().waitFor();
     await shoot(p, "konsol");
-    const row = p.locator("tr[data-domain='booking.klinikdahlia.id']");
+    const row = p.locator("tr:is([data-domain='booking.klinikdahlia.id'], :has([data-domain='booking.klinikdahlia.id']))");
     await row.getByRole("button", { name: "Catat Sudah Dipasang" }).click();
     await p.waitForTimeout(600); // a second press at the same place within 450 ms is no press (components/ui/layer-press.ts)
-    await row.getByRole("group", { name: "Catat Sudah Dipasang" }).getByRole("button", { name: "Catat Sudah Dipasang" }).click();
+    await row.getByRole("dialog", { name: "Catat Sudah Dipasang" }).getByRole("button", { name: "Catat Sudah Dipasang" }).click();
     await row.getByText("Menunggu orang lain di tim memastikannya.").waitFor();
     flow.push(["who recorded cannot confirm", (await row.getByRole("button", { name: "Pastikan" }).count()) === 0]);
     await shoot(p, "konsol-dicatat", false);
     p = await signIn(seed.op2, true);
     await p.goto(`${VENDOR}/vendor/domain`, { waitUntil: "networkidle" });
-    const theirs = p.locator("tr[data-domain='booking.klinikdahlia.id']");
+    const theirs = p.locator("tr:is([data-domain='booking.klinikdahlia.id'], :has([data-domain='booking.klinikdahlia.id']))");
     await theirs.getByRole("button", { name: "Pastikan" }).click();
     await shoot(p, "konsol-pastikan", false);
     await p.waitForTimeout(600); // a second press at the same place within 450 ms is no press (components/ui/layer-press.ts)
-    await theirs.getByRole("group", { name: "Pastikan" }).getByRole("button", { name: "Pastikan" }).click();
+    await theirs.getByRole("dialog", { name: "Pastikan" }).getByRole("button", { name: "Pastikan" }).click();
     await theirs.waitFor({ state: "detached" });
     await p.goto(`${VENDOR}/vendor/domain?bagian=berjalan`, { waitUntil: "networkidle" });
     flow.push(["a colleague confirms, both names stay on record", (await theirs.innerText()).includes("dipastikan Sari Dukungan")]);
-    await theirs.getByRole("button", { name: "Hentikan" }).click();
+    await theirs.getByRole("button", { name: "Aksi lain untuk booking.klinikdahlia.id" }).click();
+    await theirs.getByRole("button", { name: "Hentikan", exact: true }).click();
+    await p.getByRole("dialog", { name: "Hentikan booking.klinikdahlia.id" }).waitFor();
     await p.getByLabel("Alasan menghentikan booking.klinikdahlia.id").waitFor();
     await shoot(p, "konsol-henti", false);
     await p.getByLabel("Alasan menghentikan booking.klinikdahlia.id").fill("Klinik meminta lewat telepon");

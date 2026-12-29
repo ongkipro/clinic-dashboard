@@ -3,8 +3,9 @@
 // Posts exact application/json to /vendor/api/console/audit-export and shows UI-5 step-up / quota / limit states.
 import { Download } from "lucide-react";
 import { useState } from "react";
+import { Button } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import { OTHER_SESSION, pageSession, sendJson, STEP_UP_NEEDED, stepUp } from "../_lib/step-up";
-import s from "../_lib/console.module.css";
 
 const COPY: Record<string, string> = {
   totp_not_verified: STEP_UP_NEEDED,
@@ -79,12 +80,12 @@ export function AuditExportForm({ tenantId, from = null, to = null, role = null,
   return (
     // `contents`: the button and the message are items of the page's title row; a message takes its own line, so the button never moves.
     <form method="post" className="contents" onSubmit={onSubmit} aria-label="Unduh CSV catatan aktivitas">
-      <button type="submit" className={s.plain} aria-disabled={busy} aria-busy={busy}>
-        <Download aria-hidden="true" className="size-4 shrink-0" />
-        {busy ? "Menyiapkan CSV…" : "Unduh CSV"}
-      </button>
-      {error ? <p className={`${s.alert} basis-full`} role="alert">{error}</p> : null}
-      {notice ? <p className={`${s.notice} basis-full`} role="status">{notice}</p> : null}
+      <Button type="submit" variant="outline" aria-disabled={busy} aria-busy={busy}>
+        <Download aria-hidden="true" />
+        Unduh CSV
+      </Button>
+      {error && <Notice tone="danger" className="basis-full">{error}</Notice>}
+      {notice && <Notice tone="success" className="basis-full">{notice}</Notice>}
     </form>
   );
 }

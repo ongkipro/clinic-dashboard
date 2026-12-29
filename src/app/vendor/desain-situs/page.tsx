@@ -3,6 +3,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Fragment } from "react";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { Facts } from "../../../components/templates/facts";
+import { FormSection } from "../../../components/templates/form-page";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { buttonVariants } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { previewUrl, PREVIEW_MINUTES } from "../../../modules/public-site/design-preview";
 import { type DesignClinic, type DesignRow, listSiteDesigns } from "../../../modules/vendor/site-designs/site-designs";
@@ -10,7 +20,6 @@ import { CONTRACT } from "../../../site-designs/_contract";
 import { CUSTOM_DESIGNS } from "../../../site-designs/_registry";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, pageName, PageHead, PermissionState, RefusedScreen, SiteTabs, WhenCell, whenWib } from "../_lib/shell";
-import s from "../_lib/console.module.css";
 import { ActivateForm, BackToDefault, CancelPreview, PreviewForm } from "./actions";
 
 const HREF = "/vendor/desain-situs";
@@ -21,80 +30,76 @@ const usable = CUSTOM_DESIGNS.filter((d) => d.contract === CONTRACT);
 
 const STATE = { preview: ["Pratinjau", "draft"], active: ["Dipakai", "success"], ended: ["Selesai", "neutral"] } as const;
 
+const TEXT = "m-0 text-sm text-foreground [overflow-wrap:anywhere]";
+const NOTE = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
+const LINK = "font-medium text-primary underline-offset-2 hover:underline";
+
+const badge = (r: DesignRow) => <StatusBadge tone={STATE[r.state][1]}>{STATE[r.state][0]}</StatusBadge>;
+const usedBy = (r: DesignRow) => `${r.activated_by}, ${r.decision}`;
+const endedBy = (r: DesignRow) => [r.ended_by_clinic ? "Owner klinik" : r.ended_by, r.end_reason].filter(Boolean).join(": ");
+const COLUMNS: [DataColumn<DesignRow>, ...DataColumn<DesignRow>[]] = [
+  { id: "desain", label: "Desain", cell: (r) => labelOf(r.design) },
+  { id: "status", label: "Status", cell: badge },
+  { id: "disiapkan", label: "Disiapkan", cell: (r) => <><WhenCell at={r.created_at} /><p className={FIELD_HINT}>{r.created_by}</p></> },
+  { id: "dipakai", label: "Dipakai", cell: (r) => r.activated_at ? <><WhenCell at={r.activated_at} /><p className={FIELD_HINT}>{usedBy(r)}</p></> : "Belum pernah" },
+  { id: "berakhir", label: "Berakhir", cell: (r) => r.ended_at ? <><WhenCell at={r.ended_at} /><p className={FIELD_HINT}>{endedBy(r)}</p></> : "Masih berjalan" },
+];
+
 function Clinic({ c, rows }: { c: DesignClinic; rows: DesignRow[] }) {
   const active = rows.find((r) => r.state === "active");
   const preview = rows.find((r) => r.state === "preview");
   const open = preview && c.flag && c.published ? previewUrl({ slug: c.slug, key: preview.design, contract: preview.contract }) : null;
   const inUse = active && c.flag ? labelOf(active.design) : "Tampilan standar";
   const others = usable.filter((d) => (!d.clinic || d.clinic === c.slug) && d.key !== preview?.design && d.key !== active?.design).map((d) => ({ key: d.key, label: d.label }));
-  const title = `klinik-${c.id}`;
+  const choose = c.flag && others.length > 0 && <PreviewForm tenant={c.id} clinic={c.name} designs={others} now={preview?.design} />;
   return (
-    <section className={s.section} aria-labelledby={title}>
-      <h2 id={title} className={s.sectionTitle}>{c.name}</h2>
-      <dl className={s.facts}>
-        <div><dt>Dilihat pasien</dt><dd>{c.published ? inUse : "Situs belum terbit"}</dd></div>
-        <div><dt>Izin desain khusus</dt><dd>{c.flag ? "Aktif" : <>Tidak aktif. <Link prefetch={false} className={s.inlineLink} href="/vendor/flag">Buka Izin</Link></>}</dd></div>
-      </dl>
-      {active && (
-        <div className={s.box}>
-          <p className={s.boxText}>{`${labelOf(active.design)} dipakai sejak ${whenWib(active.activated_at!)}, ${active.decision}: ${active.reason}`}</p>
-          {!c.flag && <p className={s.boxMuted}>Izinnya sedang tidak aktif, jadi pasien melihat tampilan standar.</p>}
-          <BackToDefault tenant={c.id} clinic={c.name} />
-        </div>
-      )}
-      {preview && (
-        <div className={s.box}>
-          <p className={s.boxText}>{`Pratinjau ${labelOf(preview.design)} disiapkan ${preview.created_by}, ${whenWib(preview.created_at)}. Belum tampil untuk pasien.`}</p>
-          {open ? (
-            <p className={s.boxMuted}>
-              <a className={s.inlineLink} href={open} target="_blank" rel="noopener noreferrer">Buka Pratinjau</a>
-              {` Tautan berlaku ${PREVIEW_MINUTES} menit dan boleh dikirim ke klinik.`}
-            </p>
-          ) : (
-            <p className={s.boxMuted}>{c.published ? "Pratinjau belum bisa dibuka. Periksa izin desain khusus." : "Pratinjau bisa dibuka setelah situs klinik terbit."}</p>
-          )}
-          {c.flag && (preview.opened_at
-            ? <ActivateForm tenant={c.id} clinic={c.name} design={preview.design} label={labelOf(preview.design)} />
-            : <p className={s.boxMuted}>Desain baru bisa dipakai setelah pratinjaunya dibuka dan tampil tanpa gangguan. Sesudah membukanya, muat ulang halaman ini.</p>)}
-          <CancelPreview tenant={c.id} />
-        </div>
-      )}
-      {c.flag && others.length > 0 && <PreviewForm tenant={c.id} clinic={c.name} designs={others} now={preview?.design} />}
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <FormSection id={`klinik-${c.id}`} title={c.name} stacked>
+        <Facts rows={[
+          ["Dilihat pasien", (
+            <Fragment key="dilihat">
+              {c.published ? inUse : "Situs belum terbit"}
+              {active && <span className={`${FIELD_HINT} block`}>{`${labelOf(active.design)} dipakai sejak ${whenWib(active.activated_at!)}, ${active.decision}: ${active.reason}`}</span>}
+              {active && !c.flag && <span className="block text-muted-foreground">Izinnya sedang tidak aktif, jadi pasien melihat tampilan standar.</span>}
+            </Fragment>
+          )],
+          ["Izin desain khusus", c.flag ? "Aktif" : <>Tidak aktif. <Link prefetch={false} className={LINK} href="/vendor/flag">Buka Izin</Link></>],
+        ]} />
+        {preview && (
+          <div className="grid min-w-0 gap-3">
+            <p className={TEXT}>{`Pratinjau ${labelOf(preview.design)} disiapkan ${preview.created_by}, ${whenWib(preview.created_at)}. Belum tampil untuk pasien.`}</p>
+            {open ? (
+              <p className={NOTE}>
+                <a className={`${LINK} pointer-coarse:inline-flex pointer-coarse:min-h-[var(--target)] pointer-coarse:items-center`} href={open} target="_blank" rel="noopener noreferrer">Buka Pratinjau</a>
+                {` Tautan berlaku ${PREVIEW_MINUTES} menit dan boleh dikirim ke klinik.`}
+              </p>
+            ) : (
+              <p className={NOTE}>{c.published ? "Pratinjau belum bisa dibuka. Periksa izin desain khusus." : "Pratinjau bisa dibuka setelah situs klinik terbit."}</p>
+            )}
+            {c.flag && (preview.opened_at
+              ? <ActivateForm tenant={c.id} clinic={c.name} design={preview.design} label={labelOf(preview.design)} />
+              : <p className={NOTE}>Desain baru bisa dipakai setelah pratinjaunya dibuka dan tampil tanpa gangguan. Sesudah membukanya, muat ulang halaman ini.</p>)}
+            <div className="grid min-w-0 justify-items-start gap-2"><CancelPreview tenant={c.id} /></div>
+          </div>
+        )}
+        {/* The first design is why the page is opened; another one beside a preview or a design in use is folded. */}
+        {choose && (active || preview ? <Disclosure summary={preview ? "Ganti pratinjau dengan desain lain" : "Siapkan pratinjau desain lain"}>{choose}</Disclosure> : <div>{choose}</div>)}
+        {active && <Disclosure tone="danger" summary="Kembali ke tampilan standar"><BackToDefault tenant={c.id} clinic={c.name} /></Disclosure>}
+      </FormSection>
       {rows.length > 0 && (
-        <><div className={s.tableWrap} role="region" aria-label={`Riwayat desain ${c.name}`} tabIndex={0}>
-          <table className={s.table}>
-            <caption className="sr-only">{`Riwayat desain ${c.name}`}</caption>
-            <thead><tr><th scope="col">Desain</th><th scope="col">Status</th><th scope="col">Disiapkan</th><th scope="col">Dipakai</th><th scope="col">Berakhir</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <th scope="row">{labelOf(r.design)}</th>
-                  <td><StatusBadge tone={STATE[r.state][1]}>{STATE[r.state][0]}</StatusBadge></td>
-                  <td><WhenCell at={r.created_at} /><p className={s.help}>{r.created_by}</p></td>
-                  <td>{r.activated_at ? <><WhenCell at={r.activated_at} /><p className={s.help}>{`${r.activated_by}, ${r.decision}`}</p></> : "Belum pernah"}</td>
-                  <td>{r.ended_at ? <><WhenCell at={r.ended_at} /><p className={s.help}>{[r.ended_by_clinic ? "Owner klinik" : r.ended_by, r.end_reason].filter(Boolean).join(": ")}</p></> : "Masih berjalan"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <ul className={s.cards} aria-label={`Riwayat desain ${c.name}`}>
-          {rows.map((r) => (
-            <li key={r.id} className={s.card}>
-              <div className={s.rowHead}>
-                <p className={s.cardTitle}>{labelOf(r.design)}</p>
-                <StatusBadge tone={STATE[r.state][1]}>{STATE[r.state][0]}</StatusBadge>
+        <TablePart title={`Riwayat desain ${c.name}`}>
+          <TableOrRows label={`Riwayat desain ${c.name}`} columns={COLUMNS} rows={rows} rowKey={(r) => r.id} row={(r) => (
+            <WorkRow key={r.id} name={labelOf(r.design)} badge={badge(r)}>
+              <div className="grid min-w-0 gap-1">
+                <p className={FIELD_HINT}>Disiapkan {whenWib(r.created_at)}, {r.created_by}</p>
+                <p className={FIELD_HINT}>Dipakai: {r.activated_at ? `${whenWib(r.activated_at)}, ${usedBy(r)}` : "Belum pernah"}</p>
+                <p className={FIELD_HINT}>Berakhir: {r.ended_at ? `${whenWib(r.ended_at)}, ${endedBy(r)}` : "Masih berjalan"}</p>
               </div>
-              <dl className={s.pairs}>
-                <div><dt>Disiapkan</dt><dd>{whenWib(r.created_at)}<p className={s.help}>{r.created_by}</p></dd></div>
-                <div><dt>Dipakai</dt><dd>{r.activated_at ? <>{whenWib(r.activated_at)}<p className={s.help}>{`${r.activated_by}, ${r.decision}`}</p></> : "Belum pernah"}</dd></div>
-                <div><dt>Berakhir</dt><dd>{r.ended_at ? <>{whenWib(r.ended_at)}<p className={s.help}>{[r.ended_by_clinic ? "Owner klinik" : r.ended_by, r.end_reason].filter(Boolean).join(": ")}</p></> : "Masih berjalan"}</dd></div>
-              </dl>
-            </li>
-          ))}
-        </ul></>
+            </WorkRow>
+          )} />
+        </TablePart>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -116,21 +121,18 @@ export default async function SiteDesignPage() {
   if (!res.ok) {
     if (res.reason === "role_not_held") return shell(<PermissionState title={pageName(HREF)} href={HREF} />);
     return shell(
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         {head}
-        <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Desain situs belum bisa dimuat.</p>
-          <Link prefetch={false} href={HREF} className={s.plain}>Coba Lagi</Link>
-        </div>
+        <Notice tone="danger" data-state="error" action={<Link prefetch={false} href={HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Desain situs belum bisa dimuat.</Notice>
       </div>,
     );
   }
   const { clinics, rows } = res.data;
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {head}
       {clinics.length === 0 ? (
-        <ListEmpty title="Belum ada klinik dengan desain khusus." action={<Link prefetch={false} className={s.plain} href="/vendor/flag">Buka Izin</Link>}>
+        <ListEmpty title="Belum ada klinik dengan desain khusus." action={<Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href="/vendor/flag">Buka Izin</Link>}>
           Aktifkan dulu izin desain khusus untuk kliniknya di tab Izin.
         </ListEmpty>
       ) : (

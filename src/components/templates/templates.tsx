@@ -76,8 +76,12 @@ type Action = { label: string; href: string; icon?: React.ReactNode }; // icon: 
 
 export type PageTitleProps = {
   title: string;
-  // The one short muted description of the page; on a record, what the record is.
-  subtitle?: string;
+  // The one short muted description of the page; on a record, what the record is. A low screen leaves it out, unless it `stays`.
+  subtitle?: React.ReactNode;
+  stays?: boolean;
+  // More than one word of status beside the title, and buttons that are no links (the console: forms and dialogs of a record).
+  badge?: React.ReactNode;
+  buttons?: React.ReactNode;
   // Detail and form pages: the parent page's menu name ("‹ Keluhan"), the first control of the page.
   back?: { label: string; href: string };
   status?: { tone: StatusTone; label: string };
@@ -109,7 +113,7 @@ const GIVES_WAY =
 
 // The page header (DESIGN.md Layout): back link, title + status, one muted line, meta; actions at the right of the title and under it on a
 // phone; then the tabs of the sibling pages, which the app layout provides (title-tabs.tsx).
-export function PageTitle({ title, subtitle, back, status, meta, action, actionSlot, secondary = [], avatar, staffId, picture, role, facts = [], tabs, givesWay }: PageTitleProps) {
+export function PageTitle({ title, subtitle, stays, badge, buttons: own, back, status, meta, action, actionSlot, secondary = [], avatar, staffId, picture, role, facts = [], tabs, givesWay }: PageTitleProps) {
   const primary = action ? (
     <Link href={action.href} data-variant="default" className={cn(buttonVariants(), "no-underline")}>
       {action.icon}
@@ -122,11 +126,13 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
         <PersonName name={title} role={role} />
       </PageHeading>
       {status && <StatusBadge tone={status.tone}>{status.label}</StatusBadge>}
+      {badge}
       <OwnTabsMenu tabs={tabs} />
     </>
   );
-  const buttons = (primary || secondary.length > 0) && (
+  const buttons = (own || primary || secondary.length > 0) && (
     <>
+      {own}
       {secondary.slice(0, VISIBLE_SECONDARY).map((l) => (
         <HeaderAnchor
           key={l.href}
@@ -156,7 +162,7 @@ export function PageTitle({ title, subtitle, back, status, meta, action, actionS
       <TitleMark />
       <div className={HEAD_BODY}>
         <div className={HEAD_TITLE}>{name}</div>
-        {subtitle && <p data-slot="page-subtitle" className={cn("low:hidden", HEAD_SUB)}>{whole(subtitle)}</p>}
+        {subtitle && <p data-slot="page-subtitle" className={cn(stays ? "low:order-3" : "low:hidden", HEAD_SUB)}>{whole(subtitle)}</p>}
         {meta && <div className={cn("order-1 max-w-none basis-full low:order-3", about)}>{meta}</div>}
         {buttons && <div className={HEAD_ACTIONS}>{buttons}</div>}
       </div>
