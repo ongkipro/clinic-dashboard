@@ -7,7 +7,7 @@ import { subjectOf } from "../shell/nav";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Tile } from "../ui/tile";
-import { type DataColumn, DataTable, FROM, fromFor, type TableFrom } from "./data-table";
+import { type DataColumn, DataTable, FROM, fromFor, type RowMark, type TableFrom } from "./data-table";
 import { HeaderAnchor, type HeaderLink } from "./header-menu";
 import { ItemCell, PersonCell } from "./person";
 import { RowList } from "./templates";
@@ -46,14 +46,15 @@ const STRETCH = "@container/row relative gap-1 py-2.5 has-[[data-stretch]:hover]
  *  closing or cancelling (`more`, a RowMenu or a ghost button). The buttons go under the text where the row is narrow. `work`: the row's id on a
  *  board of WorkedRows (worked-row.tsx), where the result of the step stands in the step's place. `ownStep`: `more` holds the
  *  WorkedStep itself (Antrean: the button is part of a form with the room), so the row draws no second result. */
-export function WorkRow({ id, here = false, work, ownStep = false, name, href, person = false, staffId, picture, role, lead, badge, detail, cells, mid, next, more, children }: {
+export function WorkRow({ id, here = false, mark, work, ownStep = false, name, href, person = false, staffId, picture, role, lead, badge, detail, cells, mid, next, more, children }: {
   id?: string; // a link to this one row (#id)
   here?: boolean; // the page was opened for this row: it is marked
+  mark?: RowMark; // as the `mark` of the table beside it
   work?: string;
   ownStep?: boolean;
-  name: string;
+  name: React.ReactNode; // words, or an <Address> that breaks at its dots
   href?: string;
-  person?: boolean; // the name is a person's: initials avatar
+  person?: boolean; // the name is a person's (a string): initials avatar
   staffId?: string | null; // of a staff member: the photo over the initials
   picture?: string | null; // a product: its photo, or (null) the neutral box
   role?: string; // the role the row shows, so the name's own "(Dokter)" is not drawn
@@ -71,7 +72,7 @@ export function WorkRow({ id, here = false, work, ownStep = false, name, href, p
   children?: React.ReactNode; // under the line: a VisitTrack, a note
 }) {
   // data-work: RowList ends a list of these rows where name and button still read as one line
-  const box = { "data-work": children ? "track" : "line", className: cn("grid min-w-0 px-[16px]", mid ? STRETCH : "gap-2 py-3", id && "scroll-mt-24", here && "bg-tint-select", PICKED) };
+  const box = { ...mark, "data-work": children ? "track" : "line", className: cn("grid min-w-0 px-[16px]", mid ? STRETCH : "gap-2 py-3", id && "scroll-mt-24", here && "bg-tint-select", PICKED) };
   const body = (
     <>
       <div className={cn("flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2", mid && "@[46rem]/row:grid @[46rem]/row:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_12rem]", cells && ["@t4/page:grid", next || more ? "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_21em] @t5/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_23em]" : "@t4/page:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"])}>
@@ -79,7 +80,7 @@ export function WorkRow({ id, here = false, work, ownStep = false, name, href, p
           {lead && <span className="tabular min-w-0 max-w-full text-sm font-medium text-foreground">{whole(lead)}</span>}
           {/* 9rem: with large text the time goes above the name, so a word or badge never breaks in two */}
           <div className="min-w-0 flex-[1_1_9rem] rounded-sm" {...(work && { "data-work-name": "", tabIndex: -1 })}>
-            {person ? <PersonCell name={name} staffId={staffId} role={role} href={href} detail={detail} badge={badge} /> : <ItemCell name={name} picture={picture} href={href} code={detail} badge={badge} />}
+            {person && typeof name === "string" ? <PersonCell name={name} staffId={staffId} role={role} href={href} detail={detail} badge={badge} /> : <ItemCell name={name} picture={picture} href={href} code={detail} badge={badge} />}
           </div>
         </div>
         {cells && <div className="hidden min-w-0 auto-cols-fr grid-flow-col items-center gap-x-4 text-sm text-foreground [overflow-wrap:break-word] @t4/page:grid">{cells.map((c, i) => <div key={i} className="min-w-0">{whole(c)}</div>)}</div>}
@@ -128,13 +129,13 @@ export function RowMenu({ label, links = [], children }: { label: string; links?
 }
 
 /** A table where its own container is wide enough, `row` in a RowList below that: from the width of `fromFor` (data-table.tsx),
- *  `wide` 64em for a table with a column per branch; `from` names another width. */
-export function TableOrRows<R>({ label, columns, rows, rowKey, row, wide, from = wide ? "64em" : fromFor(columns) }: {
-  label: string; columns: [DataColumn<R>, ...DataColumn<R>[]]; rows: R[]; rowKey: (r: R) => string; row: (r: R) => React.ReactNode; wide?: boolean; from?: TableFrom;
+ *  `wide` 64em for a table with a column per branch; `from` names another width. `mark`: data-* of the table's row; a WorkRow has its own. */
+export function TableOrRows<R>({ label, columns, rows, rowKey, mark, row, wide, from = wide ? "64em" : fromFor(columns) }: {
+  label: string; columns: [DataColumn<R>, ...DataColumn<R>[]]; rows: R[]; rowKey: (r: R) => string; mark?: (r: R) => RowMark; row: (r: R) => React.ReactNode; wide?: boolean; from?: TableFrom;
 }) {
   return (
     <div data-rows="" className="@container min-w-0">
-      <div className={cn("hidden min-w-0", FROM[from].table)}><DataTable caption={label} columns={columns} rows={rows} rowKey={rowKey} from={from} /></div>
+      <div className={cn("hidden min-w-0", FROM[from].table)}><DataTable caption={label} columns={columns} rows={rows} rowKey={rowKey} mark={mark} from={from} /></div>
       <div className={cn("min-w-0", FROM[from].list)}><RowList label={label}>{rows.map(row)}</RowList></div>
     </div>
   );

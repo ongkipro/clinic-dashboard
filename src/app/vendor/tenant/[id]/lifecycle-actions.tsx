@@ -6,10 +6,16 @@
 // screen shows "Diterapkan" with its time once applied, "sedang diterapkan" until then, and why one cannot be applied (0152 `blocked`:
 // the clinic's status moved on, the approver left, or the 30-day approval lapsed).
 import { useState } from "react";
+import { Facts } from "../../../../components/templates/facts";
+import { FormSection } from "../../../../components/templates/form-page";
+import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
+import { FormInput } from "../../../../components/ui/form-input";
+import { Notice } from "../../../../components/ui/notice";
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { ConfirmButton } from "../../_lib/confirm-button";
 import { post } from "../../_lib/post";
-import s from "../../_lib/console.module.css";
+import { ACTIONS, DANGER, FORM, MUTED, ROWS, TEXT } from "../parts";
 
 export type LifecycleRow = {
   id: string; kind: "suspension" | "reactivation" | "exit" | "closure"; reason: string; state: "pending" | "approved" | "rejected" | "cancelled";
@@ -74,51 +80,46 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
     if (!owner || (state !== "live" && state !== "suspended")) return null;
     // The one who decides sees who may ask, instead of nothing (vendor_request_roles).
     return (
-      <section className={s.section} aria-labelledby="siklus">
-        <h2 id="siklus" className={s.sectionTitle}>Status klinik</h2>
-        <div className={s.box}><p className={s.boxMuted}>Penangguhan dan proses keluar diajukan tim Keuangan atau Dukungan, lalu disetujui di sini oleh Pemilik Platform.</p></div>
-      </section>
+      <FormSection id="siklus" title="Status klinik" stacked>
+        <p className={MUTED}>Penangguhan dan proses keluar diajukan tim Keuangan atau Dukungan, lalu disetujui di sini oleh Pemilik Platform.</p>
+      </FormSection>
     );
   }
   return (
-    <section className={s.section} aria-labelledby="siklus">
-      <h2 id="siklus" className={s.sectionTitle}>Status klinik</h2>
-      {error && <p className={s.alert} role="alert">{error}</p>}
+    <FormSection id="siklus" title="Status klinik" stacked>
+      {error && <Notice tone="danger">{error}</Notice>}
       {kinds.length > 0 && (
-        <div className={s.actions}>
+        <div className={ACTIONS}>
           {kinds.map((k) => (
-            <button key={k} type="button" className={k === "reactivation" ? s.primary : s.dangerQuiet} aria-pressed={kind === k} onClick={() => setKind(k)}>
+            <Button key={k} type="button" variant={k === "reactivation" ? "default" : "outline"} className={k === "reactivation" ? undefined : DANGER} aria-pressed={kind === k} onClick={() => setKind(k)}>
               {KIND[k].action}
-            </button>
+            </Button>
           ))}
         </div>
       )}
       {kind && (
         <form
           method="post"
-          className={s.fieldset}
+          className={FORM}
           onSubmit={(e) => {
             e.preventDefault();
             run("lifecycle-request", { tenantId, kind, reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() });
           }}
         >
-          <p className={s.boxText}><strong>{KIND[kind].action}</strong>. Pemilik Platform lain perlu menyetujui. Status klinik baru berubah setelah pengajuan yang disetujui diterapkan.</p>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="lc-reason">Alasan</label>
-            <input className={s.input} id="lc-reason" name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan belum dibayar" required />
-          </div>
-          <div className={s.actions}>
-            <button type="button" className={s.plain} onClick={() => setKind(null)}>Batal</button>
-            <button type="submit" className={s.primary} aria-disabled={busy}>Kirim Pengajuan</button>
+          <p className={TEXT}><strong>{KIND[kind].action}</strong>. Pemilik Platform lain perlu menyetujui. Status klinik baru berubah setelah pengajuan yang disetujui diterapkan.</p>
+          <Field id="lc-reason" label="Alasan">{(c) => <FormInput {...c} name="reason" minLength={10} maxLength={500} placeholder="Contoh: Tagihan belum dibayar" required />}</Field>
+          <div className={ACTIONS}>
+            <Button type="button" variant="outline" onClick={() => setKind(null)}>Batal</Button>
+            <Button type="submit" aria-disabled={busy} aria-busy={busy}>Kirim Pengajuan</Button>
           </div>
         </form>
       )}
       {rows.length > 0 && (
-        <ul className={s.cardsAlways} aria-label="Pengajuan perubahan status">
+        <ul className={ROWS} aria-label="Pengajuan perubahan status">
           {rows.map((r) => (
-            <li key={r.id} className={s.card} data-request={r.id}>
-              <div className={s.header}>
-                <p className={s.cardTitle}>{KIND[r.kind].noun}</p>
+            <li key={r.id} className="grid min-w-0 gap-3" data-request={r.id}>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className={`${TEXT} font-medium`}>{KIND[r.kind].noun}</p>
                 {r.consumed ? (
                   <StatusBadge tone="success">Diterapkan</StatusBadge>
                 ) : r.state === "approved" && r.blocked ? (
@@ -127,27 +128,26 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
                   <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>
                 )}
               </div>
-              <dl className={s.pairs}>
-                <div><dt>Alasan</dt><dd>{r.reason}</dd></div>
-                {r.handover && <div><dt>Penyerahan data</dt><dd>{r.handover}</dd></div>}
-                <div><dt>Diajukan</dt><dd>{r.requestedBy ?? "Tidak tercatat"} · {r.at}</dd></div>
-                {r.decidedBy && <div><dt>Diputuskan</dt><dd>{r.decidedBy}{r.decisionReason ? ` · ${r.decisionReason}` : ""}</dd></div>}
-                {r.appliedAt && <div><dt>Diterapkan</dt><dd>{r.appliedAt}</dd></div>}
-              </dl>
+              <Facts rows={[
+                ["Alasan", r.reason],
+                r.handover && ["Penyerahan data", r.handover],
+                ["Diajukan", `${r.requestedBy ?? "Tidak tercatat"} · ${r.at}`],
+                r.decidedBy && ["Diputuskan", `${r.decidedBy}${r.decisionReason ? ` · ${r.decisionReason}` : ""}`],
+                r.appliedAt && ["Diterapkan", r.appliedAt],
+              ]} />
               {r.state === "approved" && !r.consumed && (
-                <p className={s.warnNotice}>
+                <Notice tone="warning">
                   {r.blocked
                     ? `Status klinik tidak berubah. ${blockedText(r.blocked)} Ajukan lagi bila masih perlu.`
                     : r.kind === "closure" ? "Klinik ditutup otomatis dalam beberapa menit, lalu semua aksesnya berakhir." : "Status klinik berubah otomatis dalam beberapa menit, lalu Owner klinik menerima pemberitahuan."}
-                </p>
+                </Notice>
               )}
               {r.state === "pending" && owner && !r.mine && (
-                <div className={s.fieldset}>
-                  <div className={s.field}>
-                    <label className={s.label} htmlFor={`d-${r.id}`}>Alasan keputusan (wajib bila menolak)</label>
-                    <input className={s.input} id={`d-${r.id}`} maxLength={500} value={reasons[r.id] ?? ""} onChange={(e) => setReasons({ ...reasons, [r.id]: e.target.value })} placeholder="Tulis alasan" />
-                  </div>
-                  <div className={s.actions}>
+                <div className="grid min-w-0 gap-3">
+                  <Field id={`d-${r.id}`} label="Alasan keputusan (wajib bila menolak)">
+                    {(c) => <FormInput {...c} maxLength={500} value={reasons[r.id] ?? ""} onChange={(e) => setReasons({ ...reasons, [r.id]: e.target.value })} placeholder="Tulis alasan" />}
+                  </Field>
+                  <div className={ACTIONS}>
                     <ConfirmButton
                       label="Setujui"
                       tone="primary"
@@ -167,12 +167,12 @@ export function LifecycleSection({ tenantId, state, roles, rows }: {
                 </div>
               )}
               {r.state === "pending" && r.mine && (
-                <ConfirmButton label="Batalkan Pengajuan" question="Batalkan pengajuan ini?" busy={busy} onConfirm={() => run("lifecycle-cancel", { requestId: r.id })} />
+                <div className={ACTIONS}><ConfirmButton label="Batalkan Pengajuan" question="Batalkan pengajuan ini?" busy={busy} onConfirm={() => run("lifecycle-cancel", { requestId: r.id })} /></div>
               )}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </FormSection>
   );
 }

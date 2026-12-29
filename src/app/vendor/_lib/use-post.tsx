@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { post } from "./post";
-import s from "./console.module.css";
+import { Notice } from "../../../components/ui/notice";
 
 export function usePost() {
   const [busy, setBusy] = useState(false);
@@ -20,7 +20,7 @@ export function usePost() {
     if (after) after(r.data);
     else window.location.reload();
   }
-  return { busy, run, setBusy, setError, alert: error ? <p className={s.alert} role="alert">{error}</p> : null };
+  return { busy, run, setBusy, setError, alert: error ? <Notice tone="danger">{error}</Notice> : null };
 }
 
 /** For a page where something typed or shown elsewhere must stay: `refresh` in `after` draws the record anew without a reload, so every other form keeps

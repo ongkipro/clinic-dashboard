@@ -1,30 +1,38 @@
-// The shell of the console (Konsol Pengelola; UI-17, 19 §3) in the Volum Admin frame: a sidebar on the tinted frame (256 px, or a 48 px icon rail), and
-// from 700 px the page in an inset white panel with a 56 px sticky header. Below 700 px the menu is a drawer from the left.
-// No inline style (SEC-21 CSP); menus are native <details>. The page itself renders no <button> on a read-only route
-// (tests/vendor/tree.spec.ts); the sidebar button exists only inside the layout's RailFrame.
-import { Activity, Bell, Building2, Cable, ChevronLeft, ChevronRight, ChevronsUpDown, ClipboardCheck, FileText, Flag, Globe, House, Inbox, KeyRound, Landmark, LifeBuoy, Lock, Megaphone, Palette, PanelLeft, Receipt, ScrollText, Shield, ShieldCheck, TriangleAlert, Users, X } from "lucide-react";
+// The shell of the console (Konsol Pengelola; UI-17, 19 §3): the frame of the clinic app (components/shell/frame.tsx and shell.module.css) with the
+// console's own menu, bell, search and account menu; its accent is the one difference (`data-console`, rail.tsx).
+// No inline style (SEC-21 CSP): what opens is a native popover, <details> or <dialog>, never a Radix layer, whose scroll lock writes a style element.
+// The page itself renders no <button> on a read-only route (tests/vendor/tree.spec.ts).
+import { Activity, Bell, Building2, Cable, ChevronRight, ClipboardCheck, FileText, Flag, Globe, House, Inbox, KeyRound, Landmark, LifeBuoy, Lock, Megaphone, Palette, Receipt, ScrollText, Shield, ShieldCheck, TriangleAlert, Users, X } from "lucide-react";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { KosongIcon } from "../../../components/art/icons";
-import { HEAD_ACTIONS, HEAD_BODY, HEAD_LINE, HEAD_SUB, HEAD_TITLE } from "../../../components/templates/tiers";
+import { BarFrame, Brand, FootFace } from "../../../components/shell/frame";
+import { KnownCount } from "../../../components/shell/menu-count";
+import f from "../../../components/shell/shell.module.css";
+import { BackLink } from "../../../components/templates/back-link";
+import { PersonAvatar } from "../../../components/templates/person";
+import { PageTitle } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
 import { LinkTabs } from "../../../components/ui/link-tabs";
-import { TitleMark } from "../../../components/templates/title-tabs";
+import { MENU_BOX, NATIVE_ROW } from "../../../components/ui/menu-styles";
+import { Notice } from "../../../components/ui/notice";
+import { PopLayer } from "../../../components/ui/pop-layer";
+import { EmptyState } from "../../../components/ui/states";
+import { StateTile } from "../../../components/ui/state-tile";
 import { Tile } from "../../../components/ui/tile";
 import { PRODUCT } from "../../../lib/product";
 import { bellLines, NO_NAME, pageCount } from "../../../modules/vendor/home/labels";
 import type { Subject } from "../../../styles/tokens";
+import { EntryFrame } from "../../(auth)/entry-frame";
 import { DetailsMenu } from "./details-menu";
-import { initialsOf } from "./initials";
 import { MarkFrame } from "./mark";
-import { CurrentInView, RailToggle } from "./rail";
+import { CurrentInView, MenuButtons, MenuSection, ShellFrame } from "./rail";
 import type { ConsoleUser, VendorRole } from "./server";
-import { ScreenBrand } from "./screen-brand";
-import { ConsoleSearch, type Found, SearchButton } from "./search";
+import { PintuKhususScene } from "./scene";
+import { ConsoleSearch, ConsoleSearchButton, type Found } from "./search";
 import { ReverifyDialog, ReverifyHere } from "./reverify";
 import { VENDOR_ROLE_LABEL } from "./roles";
 import { VendorSignOut } from "./sign-out";
 import { BannerEnd } from "../sesi/session-actions";
-import s from "./console.module.css";
 
 // House date-time format of the console: "1 Des 2026, 01.40 WIB" (vendor staff read WIB).
 const AT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -32,7 +40,7 @@ export const whenWib = (iso: string | Date) => `${AT.format(typeof iso === "stri
 /** The same in a table cell: day, and the time under it, so a date never takes the width of the column that names the row. */
 export function WhenCell({ at, before }: { at: string | Date; before?: string }) {
   const [date, time] = whenWib(at).split(", ");
-  return <span className="whitespace-nowrap">{before}{date}<span className={`${s.help} block`}>{time}</span></span>;
+  return <span className="whitespace-nowrap">{before}{date}<span className="block text-xs text-muted-foreground">{time}</span></span>;
 }
 // One branch time-zone label (UI-6).
 export const ZONE_LABEL: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassar": "WITA", "Asia/Jayapura": "WIT" };
@@ -124,30 +132,31 @@ function BellMenu({ user }: { user: ConsoleUser }) {
   const n = lines.reduce((sum, l) => sum + l.n, 0);
   const unread = !user.around; // the read failed: said on the closed bell too, or it would look like nothing waits
   return (
-    <DetailsMenu className={s.barMenu}>
-      <summary className={`${s.iconBtn} ${s.bellBtn}`} aria-label={unread ? "Perlu ditangani, belum bisa dimuat" : n > 0 ? `Perlu ditangani, ${n}` : "Perlu ditangani"} title="Perlu ditangani">
+    <DetailsMenu className="relative flex-none">
+      <summary className={`${f.iconButton} list-none [&::-webkit-details-marker]:hidden`} aria-label={unread ? "Perlu ditangani, belum bisa dimuat" : n > 0 ? `Perlu ditangani, ${n}` : "Perlu ditangani"} title="Perlu ditangani">
         <Bell aria-hidden="true" />
-        {(unread || n > 0) && <span aria-hidden="true" className={s.bellCount}>{unread ? "!" : n > 99 ? "99+" : n}</span>}
+        {(unread || n > 0) && <span aria-hidden="true" className={f.countBadge}>{unread ? "!" : n > 99 ? "99+" : n}</span>}
       </summary>
-      <div className={`${s.popup} ${s.bellPopup}`}>
-        <p className={s.popupHead}>Perlu ditangani</p>
+      {/* on a phone the bell is not the last control, so the box follows the screen, not the button */}
+      <div className={`overlay-menu ${MENU_BOX} absolute top-[calc(100%+4px)] right-0 z-50 w-80 max-w-[calc(100vw-1.5rem)] max-[699px]:fixed max-[699px]:top-[calc(60px+var(--notice,0px))] max-[699px]:right-3`}>
+        <p className="m-0 px-2 py-1.5 text-sm font-semibold">Perlu ditangani</p>
         {lines.length > 0 ? (
-          <ul className={s.bellList}>
+          <ul className="m-0 max-h-[50dvh] list-none overflow-y-auto p-0">
             {lines.map((l) => (
               <li key={l.kind}>
-                <Link prefetch={false} className={s.popupRow} href={l.href}>
+                <Link prefetch={false} className={NATIVE_ROW} href={l.href}>
                   <Tile size="sm" icon={entryOf(l.page)?.icon ?? Bell} subject={entryOf(l.page)?.subject} />
-                  <span className={s.bellLabel}>{l.label}</span>
-                  <span className={s.navCount}>{l.n}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{l.label}</span>
+                  <span className="tabular text-xs font-medium text-muted-foreground">{l.n}</span>
                 </Link>
               </li>
             ))}
           </ul>
         ) : (
-          <p className={s.bellNone}>{user.around ? "Tidak ada yang menunggu Anda." : "Daftar ini belum bisa dimuat. Muat ulang halaman."}</p>
+          <p className="m-0 px-2 pb-2 text-sm text-muted-foreground">{user.around ? "Tidak ada yang menunggu Anda." : "Daftar ini belum bisa dimuat. Muat ulang halaman."}</p>
         )}
-        <div className={s.popupGroup}>
-          <Link prefetch={false} className={s.popupRow} href="/vendor">
+        <div className="mt-1 border-t border-border pt-1">
+          <Link prefetch={false} className={NATIVE_ROW} href="/vendor">
             <House aria-hidden="true" />
             Buka Beranda
           </Link>
@@ -157,48 +166,40 @@ function BellMenu({ user }: { user: ConsoleUser }) {
   );
 }
 
-function UserMenu({ user, place }: { user: ConsoleUser; place: "foot" | "bar" }) {
-  const roles = user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
-  const who = (
-    <span className={s.whoMeta}>
-      <span className={s.whoName}>{user.name}</span>
-      <span className={s.whoRoles}>{roles}</span>
-    </span>
-  );
+const rolesOf = (user: ConsoleUser) => user.roles.map((r) => VENDOR_ROLE_LABEL[r]).join(" · ");
+// Who is signed in, Keamanan Akun and Keluar. Two of them, because each stands at its own button: over the foot of the sidebar or the drawer, and
+// under the header on a phone.
+function AccountMenu({ id, user, className }: { id: string; user: ConsoleUser; className: string }) {
   return (
-    <DetailsMenu className={place === "foot" ? s.footMenu : s.barMenu}>
-      {place === "foot" ? (
-        <summary className={s.whoRow} title={user.name}>
-          <span className={s.avatar} aria-hidden="true">{initialsOf(user.name)}</span>
-          {who}
-          <ChevronsUpDown aria-hidden="true" className={s.whoChevron} />
-        </summary>
-      ) : (
-        <summary className={s.avatarBtn} aria-label={`Menu akun ${user.name}`}>
-          <span aria-hidden="true">{initialsOf(user.name)}</span>
-        </summary>
-      )}
-      <div className={s.popup}>
-        <div className={s.popupWho}>
-          <span className={s.avatar} aria-hidden="true">{initialsOf(user.name)}</span>
-          {who}
-        </div>
-        <div className={s.popupGroup}>
-          <Link prefetch={false} className={s.popupRow} href={ACCOUNT.href}>
-            <ACCOUNT.icon aria-hidden="true" />
-            {ACCOUNT.label}
-          </Link>
-        </div>
-        <div className={s.popupGroup}>
-          <VendorSignOut />
-        </div>
+    <PopLayer id={id} className={`overlay-menu ${MENU_BOX} w-60 max-w-[calc(100vw-1.5rem)] ${className}`}>
+      <div className="flex min-w-0 items-center gap-2 px-2 py-1.5">
+        <PersonAvatar name={user.name} />
+        <span className="grid min-w-0">
+          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{user.name}</span>
+          <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{rolesOf(user)}</span>
+        </span>
       </div>
-    </DetailsMenu>
+      <div className="mt-1 border-t border-border pt-1">
+        <Link prefetch={false} className={NATIVE_ROW} href={ACCOUNT.href}>
+          <ACCOUNT.icon aria-hidden="true" />
+          {ACCOUNT.label}
+        </Link>
+      </div>
+      <div className="mt-1 border-t border-border pt-1">
+        <VendorSignOut menu />
+      </div>
+    </PopLayer>
   );
 }
+const FootUser = ({ user }: { user: ConsoleUser }) => (
+  <div className={f.sideFoot}>
+    <button type="button" className={f.footUser} popoverTarget="akun-konsol" title={user.name}>
+      <FootFace avatar={<PersonAvatar name={user.name} />} name={user.name} role={rolesOf(user)} />
+    </button>
+  </div>
+);
 
-// `leaf`: a detail page names its record. The header then shows one way back ("‹ Klinik"); the whole path stays readable for
-// assistive technology, as the H1 below already says where the reader is.
+// `leaf`: a detail page names its record. One way back ("‹ Klinik") then stands above the page, as in the clinic app.
 export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleUser; current: string; leaf?: string; children: React.ReactNode }) {
   const pages = navFor(user.roles);
   const groups = GROUPS.map((g) => ({ label: g, items: pages.filter((p) => p.group === g) })).filter((g) => g.items.length > 0);
@@ -211,194 +212,167 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
     ...(user.around?.clinics ?? []).map((c) => ({ key: c.id, href: `/vendor/tenant/${c.id}`, label: c.name ?? NO_NAME, note: c.codes.join(", "), words: c.codes.join(" "), kind: "clinic" as const, icon: <Tile size="sm" icon={<Building2 />} subject="main" /> })),
   ];
 
-  const brand = (
-    <div className={s.brandRow}>
-      <span className={s.brandTile} aria-hidden="true">
-        <Shield />
-      </span>
-      <div className={s.brandText}>
-        <p className={s.product}>{PRODUCT}</p>
-        <p className={s.productSub}>Konsol Pengelola</p>
-      </div>
+  const brand = <Brand mark={<Shield className="size-1/2" />} name={PRODUCT} sub="Konsol Pengelola" />;
+  const isHere = (href: string) => underPage(rowOf(current), href);
+  const navList = (
+    <div className={`${f.tree} chip-track`} data-still="" data-glide="off">
+      {groups.map((g) => {
+        const rows = g.items.map((p) => (
+          <li key={p.href}>
+            <Link className={isHere(p.href) ? `${f.row} chip-item` : f.row} href={p.href} aria-current={isHere(p.href) ? "page" : undefined} data-here={isHere(p.href) || undefined} title={p.label} prefetch={false}>
+              <Tile size="sm" icon={p.icon} subject={p.subject} />
+              <span className={f.rowLabel}>{p.label}</span>
+              <KnownCount n={pageCount(todo, p.href)} of={p.href} words="perlu ditangani" />
+            </Link>
+          </li>
+        ));
+        return g.label
+          ? <MenuSection key={g.label} label={g.label} here={g.items.some((p) => isHere(p.href))} waiting={g.items.reduce((n, p) => n + pageCount(todo, p.href), 0)}>{rows}</MenuSection>
+          : <div key="utama" className={f.section}><ul className={f.loose} aria-label="Utama">{rows}</ul></div>;
+      })}
     </div>
   );
-  const navList = groups.map((g) => (
-    <div key={g.label} className={s.navGroup}>
-      {g.label && <p className={s.navGroupLabel} aria-hidden="true">{g.label}</p>}
-      <ul className={s.nav} aria-label={g.label || "Utama"}>
-        {g.items.map((p) => {
-          const n = pageCount(todo, p.href);
-          return (
-            <li key={p.href}>
-              <Link className={s.navLink} href={p.href} aria-current={underPage(rowOf(current), p.href) ? "page" : undefined} title={p.label} prefetch={false}>
-                <Tile size="sm" icon={p.icon} subject={p.subject} />
-                <span className={s.navLabel}>{p.label}</span>
-                {n > 0 && (
-                  <span className={s.navCount}>
-                    <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
-                    <span className="sr-only">{`, ${n} perlu ditangani`}</span>
-                  </span>
-                )}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  ));
 
   return (
-    <div className={s.shell}>
-      <a className={s.skip} href="#isi">
+    <ShellFrame>
+      <a className={f.skip} href="#konten">
         Lewati ke isi
       </a>
-      <aside className={s.sidebar} data-slot="sidebar-container">
-        {brand}
-        <SearchButton place="side" />
-        <nav className={s.navScroll} aria-label="Konsol Pengelola">
+      <aside className={f.sidebar} data-slot="sidebar-container">
+        <div className={f.sideHead}>
+          {brand}
+          <ConsoleSearchButton place="side" />
+        </div>
+        <nav className={f.treeScroll} aria-label="Konsol Pengelola">
           <CurrentInView at={current} />
           {navList}
         </nav>
-        <UserMenu user={user} place="foot" />
+        <FootUser user={user} />
       </aside>
-      <div className={s.mainArea} data-light={current === "/vendor" || undefined}>
-        <header data-slot="shell-header" className={s.topbar}>
-          <DetailsMenu className={s.mobileNav}>
-            <summary className={s.iconBtn} aria-label="Buka menu navigasi">
-              <PanelLeft aria-hidden="true" className={s.whenClosed} />
-              <X aria-hidden="true" className={s.whenOpen} />
-            </summary>
-            <div className={s.drawer}>
-              {brand}
-              <div className={s.navScroll}>{navList}</div>
-              <UserMenu user={user} place="foot" />
-            </div>
-          </DetailsMenu>
-          <RailToggle />
-          <span className={s.barLine} aria-hidden="true" />
-          <span className={s.workspace} data-detail={leaf && section ? "" : undefined}>
-            <span className={s.workspaceMark} aria-hidden="true">K</span>
-            {PRODUCT}
-          </span>
-          <nav className={s.crumb} aria-label="Lokasi">
-            <span className="sr-only">Konsol Pengelola</span>
-            {leaf && section && (
-              <Link prefetch={false} className={s.crumbLink} href={current}>
-                <ChevronLeft aria-hidden="true" />
-                {section}
-              </Link>
-            )}
-            <span className="sr-only" aria-current="page">{leaf ?? section ?? "Konsol"}</span>
-          </nav>
-          <SearchButton place="bar" />
-          <BellMenu user={user} />
-          <UserMenu user={user} place="bar" />
-        </header>
+      <div className={f.main} data-light={current === "/vendor" || undefined}>
+        <BarFrame>
+          <MenuButtons menu="menu-konsol" />
+          <span className={f.divider} aria-hidden="true" />
+          <div className={f.branchBox}>
+            <span className={f.branch}>
+              <span className={f.branchMark} aria-hidden="true">K</span>
+              <span className={f.branchName}>{PRODUCT}</span>
+              <span className={f.branchShort} aria-hidden="true">{PRODUCT}</span>
+            </span>
+          </div>
+          <span className="sr-only" data-slot="shell-crumb">{["Konsol Pengelola", section, leaf].filter(Boolean).join(" · ")}</span>
+          <div className={f.actions}>
+            <ConsoleSearchButton place="bar" />
+            <BellMenu user={user} />
+            {/* On a phone only: from 700 px the foot of the sidebar has the same menu. */}
+            <button type="button" className={`${f.iconButton} ${f.phoneOnly}`} popoverTarget="akun-konsol-atas">
+              <span className="sr-only">Akun {user.name}</span>
+              <PersonAvatar name={user.name} />
+            </button>
+          </div>
+        </BarFrame>
         <ReverifyDialog name={user.name} session={user.session} />
-        <main id="isi" tabIndex={-1} className={s.content}>
-          {(user.sessions ?? []).map((x) => (
-            // UI-17 / 17 :270: the clinic, the end time and Akhiri, in --warning.
-            <div key={x.id} className={`${s.warnNotice} ${s.noticeRow}`} role="status" data-support-session={x.id}>
-              <p className={s.boxText}>
+        <div id="konten" tabIndex={-1} className={f.content}>
+          <main className="min-w-0 text-sm/[1.4286]">
+            {(user.sessions ?? []).map((x) => (
+              // UI-17 / 17 :270: the clinic, the end time and Akhiri, in --warning.
+              <Notice key={x.id} tone="warning" className="mb-4" data-support-session={x.id} action={<BannerEnd sessionId={x.id} />}>
                 Sesi dukungan: {x.tenantName ?? NO_NAME}{x.endsAt ? `, berakhir ${whenWib(x.endsAt)}` : ""}
-              </p>
-              <BannerEnd sessionId={x.id} />
-            </div>
-          ))}
-          <MarkFrame mark={here && <Tile size="lg" solid icon={<here.icon />} subject={here.subject} />}>{children}</MarkFrame>
-        </main>
+              </Notice>
+            ))}
+            {leaf && section && <div className="mb-1 grid print:hidden"><BackLink label={section} href={current} /></div>}
+            <MarkFrame mark={here && <Tile size="lg" solid icon={<here.icon />} subject={here.subject} />}>{children}</MarkFrame>
+          </main>
+        </div>
       </div>
+      <PopLayer id="menu-konsol" label="Menu" className={`${f.sheet} overlay-drawer`}>
+        <div className={f.sheetHead}>
+          {brand}
+          <button type="button" className={f.iconButton} popoverTarget="menu-konsol" popoverTargetAction="hide" aria-label="Tutup menu">
+            <X aria-hidden="true" />
+          </button>
+        </div>
+        <div className="mt-2 grid [&_button]:min-h-[44px]!"><ConsoleSearchButton place="side" /></div>
+        <div className={f.sheetBody}>{navList}</div>
+        <FootUser user={user} />
+      </PopLayer>
+      <AccountMenu id="akun-konsol" user={user} className="[inset:auto_auto_5rem_0.75rem]" />
+      <AccountMenu id="akun-konsol-atas" user={user} className="[inset:calc(60px+var(--notice,0px))_0.75rem_auto_auto]" />
       <ConsoleSearch items={found} clinics={user.around !== undefined} />
-    </div>
+    </ShellFrame>
   );
 }
 
-/** The head of a page: the plate of its area, the title (its menu name), one muted line, the actions at the right. */
+/** The head of a page: PageTitle of the library, with the page's name from the menu. */
 export function PageHead({ href, title, lead, badge, actions }: { href: string; title?: string; lead?: React.ReactNode; badge?: React.ReactNode; actions?: React.ReactNode }) {
-  return (
-    // The same head as in the clinic app (PageTitle): plate, title and buttons stand still, the muted line has the row under them.
-    <div data-slot="page-header" data-line="" className="grid min-w-0 grid-cols-[minmax(0,1fr)] low:flex low:flex-wrap low:items-center low:gap-x-4 low:gap-y-2">
-      <div className={HEAD_LINE}>
-        <TitleMark />
-        <div className={HEAD_BODY}>
-          <div className={HEAD_TITLE}>
-            <h1 className={s.title}>{title ?? pageName(href)}</h1>
-            {badge}
-          </div>
-          {lead && <p className={`${HEAD_SUB} low:order-3`}>{lead}</p>}
-          {actions && <div className={HEAD_ACTIONS}>{actions}</div>}
-        </div>
-      </div>
-    </div>
-  );
+  return <PageTitle title={title ?? pageName(href)} subtitle={lead} stays badge={badge} buttons={actions} />;
 }
 
 // Permission state (10 State Copy Patterns: "Anda tidak memiliki akses ke {objek}."), with a lock, the roles the page is for (from the
 // navigation table, so it never drifts) and a way back to Beranda, which every role opens. `art`: a scene from the page itself,
 // never on a money or audit page (DESIGN.md Illustration).
+const WHY = "m-0 max-w-md text-sm text-muted-foreground [overflow-wrap:anywhere]"; // the line under the message of an empty or refused page
 const EITHER = new Intl.ListFormat("id", { type: "disjunction" });
 export function PermissionState({ title, href, art }: { title: string; href?: string; art?: React.ReactNode }) {
   const roles = VENDOR_NAV.find((p) => p.href === href)?.roles ?? [];
   return (
-    <div className={s.page}>
-      {href ? <PageHead href={href} title={title} /> : <h1 className={s.title}>{title}</h1>}
-      <div className={`${s.box} ${s.refusal}`} role="status">
-        {art}
-        <p className={s.boxText}>
-          <Lock aria-hidden="true" className={s.inlineIcon} />
-          Anda tidak memiliki akses ke {title}.
-        </p>
-        {roles.length > 0 && <p className={s.boxMuted}>Halaman ini untuk peran {EITHER.format(roles.map((r) => VENDOR_ROLE_LABEL[r]))}.</p>}
-        <Link prefetch={false} className={s.plain} href="/vendor">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <PageHead href={href ?? ""} title={title} />
+      <EmptyState message={`Anda tidak memiliki akses ke ${title}.`} art={art ?? <Tile icon={Lock} size="xl" />}>
+        {roles.length > 0 && <p className={WHY}>Halaman ini untuk peran {EITHER.format(roles.map((r) => VENDOR_ROLE_LABEL[r]))}.</p>}
+        <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-1 no-underline`} href="/vendor">
           Buka Beranda
         </Link>
-      </div>
+      </EmptyState>
     </div>
   );
 }
 
 // "Perlu ditangani", as the strip of the clinic app's summary pages: one matter in one line, a link to its place when it has one (`goes`
 // says where, for a screen reader). An address on this page ("#...") is a plain anchor.
+const MATTER = "press inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-3 has-data-[slot=tile]:pl-1.5 text-sm text-foreground no-underline shadow-xs hover:bg-accent active:bg-pressed max-md:min-h-[44px] pointer-coarse:min-h-[44px]";
 type Matter = { text: React.ReactNode; href?: string; goes?: string };
 function MatterLine({ text, href, goes }: Matter) {
   if (!href) return <span>{text}</span>;
+  const to = href.startsWith("#") ? undefined : entryOf(href.replace(/[?#].*$/, "")); // the plate of the page it leads to
   const body = (
     <>
-      <span>
+      {to && <Tile size="sm" icon={to.icon} subject={to.subject} />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
         {text}
         {goes && <span className="sr-only"> {goes}</span>}
       </span>
-      <ChevronRight aria-hidden="true" />
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </>
   );
-  return href.startsWith("#") ? <a className={s.attentionLink} href={href}>{body}</a> : <Link prefetch={false} className={s.attentionLink} href={href}>{body}</Link>;
+  return href.startsWith("#") ? <a className={MATTER} href={href}>{body}</a> : <Link prefetch={false} className={MATTER} href={href}>{body}</Link>;
 }
 /** One strip for all matters of a page, never one box each; nothing when there is none. */
 export function Attentions({ items }: { items: (Matter | false)[] }) {
   const matters = items.filter((x) => x !== false);
   if (matters.length === 0) return null;
+  // On a phone the links are boxes of their own; a sentence without one keeps the box of the strip, or it would float beside the sign.
+  const bare = matters.every((m) => m.href) ? "max-[699px]:border-0 max-[699px]:p-0" : "max-[699px]:p-3";
   return (
-    <div className={s.attention} role="status">
-      <p className={s.attentionTitle}>
-        <TriangleAlert aria-hidden="true" />
-        <span>Perlu ditangani</span>
+    <div role="status" className={`flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-group)] border border-border bg-card px-4 py-3 text-sm max-[699px]:flex-nowrap max-[699px]:items-start max-[699px]:gap-x-2 ${bare}`}>
+      <p className="m-0 flex items-center gap-2 font-semibold max-[699px]:min-h-5">
+        <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+        <span className="max-[699px]:sr-only">Perlu ditangani</span>
       </p>
-      <div className={s.attentionItems}>{matters.map((m, i) => <MatterLine key={i} {...m} />)}</div>
+      <div className="flex min-w-0 flex-[1_1_24rem] flex-wrap items-center gap-x-4 gap-y-2 [overflow-wrap:anywhere]">{matters.map((m, i) => <MatterLine key={i} {...m} />)}</div>
     </div>
   );
 }
 export const Attention = ({ children, ...m }: Omit<Matter, "text"> & { children: React.ReactNode }) => <Attentions items={[{ text: children, ...m }]} />;
 
-// The one empty state of a console list: centred, one sentence, then why or what comes next, then at most one link (className s.plain).
+// The one empty state of a console list: centred, one sentence, then why or what comes next, then at most one link (the outline button).
 // `filtered`: the list has rows, this filter has none.
 export function ListEmpty({ title, filtered = false, children, action }: { title: string; filtered?: boolean; children?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className={`${s.box} ${s.empty}`} role="status" data-state={filtered ? "filtered-empty" : "empty"}>
-      <KosongIcon />
-      <p className={s.boxText}>{title}</p>
-      {children && <p className={s.boxMuted}>{children}</p>}
+    <EmptyState message={title} state={filtered ? "filtered-empty" : "empty"} art={<StateTile of={filtered ? "filtered" : "empty"} />}>
+      {children && <p className={WHY}>{children}</p>}
       {action}
-    </div>
+    </EmptyState>
   );
 }
 
@@ -417,18 +391,10 @@ export function RefusedScreen({ reason }: { reason: string }) {
   };
   const [title, body] = copy[reason] ?? ["Akun ini bukan anggota tim KlinikMu", "Pemilik Platform dapat mengundang Anda dari halaman Tim"];
   return (
-    <main className={s.screen}>
-      <div className={s.panel}>
-        <ScreenBrand />
-        <h1 className={s.title}>Konsol belum bisa dibuka</h1>
-        <div className={s.box} role="status">
-          <p className={s.boxText}>
-            <strong>{title}.</strong> {body}.
-          </p>
-          {reason === "totp_not_verified" && <><CodeHere /><Link prefetch={false} className={s.plain} href="/vendor">Kembali ke Beranda</Link></>}
-          <VendorSignOut />
-        </div>
-      </div>
-    </main>
+    <EntryFrame surface="vendor" scene={<PintuKhususScene className="block h-auto w-full" />} title="Konsol belum bisa dibuka">
+      <Notice tone="warning"><strong>{title}.</strong> {body}.</Notice>
+      {reason === "totp_not_verified" && <><CodeHere /><Link prefetch={false} className={`${buttonVariants({ variant: "outline" })} no-underline`} href="/vendor">Kembali ke Beranda</Link></>}
+      <VendorSignOut />
+    </EntryFrame>
   );
 }

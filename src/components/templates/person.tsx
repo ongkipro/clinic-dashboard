@@ -75,6 +75,6 @@ export function PersonCell({ name, role, staffId, ...cell }: Cell & { name: stri
 const DOC_NUMBER = /^[A-Z]{2,}(?:-[A-Z0-9]+)*-\d{6}-\d+$/;
 
 /** The first cell of a table of things: the name as the row's link, its code or kind under it. `picture`: a product, with its photo or (null) the neutral box. */
-export function ItemCell({ name, code, picture, ...cell }: Omit<Cell, "detail"> & { name: string; code?: React.ReactNode; picture?: string | null }) {
-  return <NameCell {...cell} avatar={picture !== undefined && <ProductPicture file={picture} />} detail={code}>{DOC_NUMBER.test(name) ? <span className="whitespace-nowrap">{name}</span> : name}</NameCell>;
+export function ItemCell({ name, code, picture, ...cell }: Omit<Cell, "detail"> & { name: React.ReactNode; code?: React.ReactNode; picture?: string | null }) {
+  return <NameCell {...cell} avatar={picture !== undefined && <ProductPicture file={picture} />} detail={code}>{typeof name === "string" && DOC_NUMBER.test(name) ? <span className="whitespace-nowrap">{name}</span> : name}</NameCell>;
 }

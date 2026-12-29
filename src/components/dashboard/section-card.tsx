@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "../ui/button";
 
-export type SectionCardProps = { id: string; title: string; description?: string; link?: { label: string; href: string; quiet?: boolean }; // quiet: words without a frame, beside a title in a narrow column
+export type SectionCardProps = { id: string; title: string; description?: string; link?: { label: string; href: string; quiet?: boolean; prefetch?: false }; // quiet: words without a frame, beside a title in a narrow column; prefetch={false}: opening it is logged
   className?: string; children: React.ReactNode };
 
 export function SectionCard({ id, title, description, link, className, children }: SectionCardProps) {
@@ -17,7 +17,7 @@ export function SectionCard({ id, title, description, link, className, children 
           {description && <p className="m-0 max-w-[65ch] text-pretty text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
         </div>
         {link && (
-          <Link href={link.href} className={link.quiet ? cn(buttonVariants({ variant: "link", size: "sm" }), "gap-0.5 px-0 has-[>svg]:px-0") : cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 no-underline")}>
+          <Link href={link.href} prefetch={link.prefetch} className={link.quiet ? cn(buttonVariants({ variant: "link", size: "sm" }), "gap-0.5 px-0 has-[>svg]:px-0") : cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 no-underline")}>
             {link.label}<ChevronRight aria-hidden="true" className="size-4" />
           </Link>
         )}

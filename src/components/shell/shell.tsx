@@ -78,6 +78,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/
 import { AREA_ICON } from "../art/icons";
 import { PATIENT_SEARCHERS } from "../../modules/patients/search/roles";
 import type { MenuCounts } from "./counts";
+import { BarFrame, Brand, FootFace, SearchButton } from "./frame";
 import { forgetPage, sayLocked } from "./last-page";
 import { MenuCount } from "./menu-count";
 import { areaOf, areaOfGroup, forTwoBranches, hasInbox, isShortMenu, isSummary, type MenuGroup, type MenuItem, menuFor, NAV, type NavPage, placeOf, type QuickAction, quickActionsFor, ROLE_LABEL, sayaFor, sectionsOf, sidebarFor, subjectOf, tabsFor } from "./nav";
@@ -140,19 +141,6 @@ function useRenderedRail(ref: React.RefObject<HTMLElement | null>): boolean {
     },
     () => false,
   );
-}
-
-// The header turns to glass once the page has moved under it.
-const onScroll = (notify: () => void) => {
-  window.addEventListener("scroll", notify, { passive: true });
-  return () => window.removeEventListener("scroll", notify);
-};
-const useScrolled = () => useSyncExternalStore(onScroll, () => window.scrollY > 10, () => false);
-
-// The shortcut hint names the platform's own modifier ("⌘K" on Apple, "Ctrl K" elsewhere).
-const noSubscribe = () => () => {};
-function useIsApple(): boolean {
-  return useSyncExternalStore(noSubscribe, () => /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent), () => false);
 }
 
 const pinKey = (staffId: string) => `shell.pinned.${staffId}`;
@@ -409,8 +397,8 @@ export function Shell(props: ShellProps) {
       <TooltipProvider>
         <nav ref={sidebarRef} className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
           <div className={s.sideHead}>
-            <Brand clinic={props.clinic} role={props.roleLabel} />
-            <SearchButton className={s.sideSearch} onSearch={openPalette} />
+            <Brand mark={clinicInitials(props.clinic)} name={props.clinic} sub={props.roleLabel} />
+            <SearchButton place="side" onSearch={openPalette} />
           </div>
           <div className={s.treeScroll}>
             {pins.length > 0 && !rail && (
@@ -829,47 +817,6 @@ function Group({
   );
 }
 
-function Brand({ clinic, role }: { clinic: string; role: string }) {
-  return (
-    <div className={s.brandRow}>
-      <span className={s.brandMark} aria-hidden="true">
-        {clinicInitials(clinic)}
-      </span>
-      <div className={s.brandText}>
-        <span className={s.brand} title={clinic}>
-          {clinic}
-        </span>
-        <span className={s.brandSub}>{role}</span>
-      </div>
-    </div>
-  );
-}
-
-// Opens the command palette: a field-like button in the open sidebar; beside the rail the same field in the header where it has the room,
-// else an icon, as on a phone (shell.module.css).
-function SearchButton({ className, onSearch }: { className: string; onSearch: () => void }) {
-  const apple = useIsApple();
-  return (
-    <button
-      type="button"
-      data-shell-search
-      className={className}
-      onClick={onSearch}
-      aria-keyshortcuts="Control+K Meta+K"
-    >
-      <Search aria-hidden="true" />
-      <span className={s.searchText}>
-        Cari<span className="sr-only"> halaman atau aksi</span>
-        <span aria-hidden="true">...</span>
-      </span>
-      {/* Decorative hint (the name stays "Cari halaman atau aksi"); it reads "Ctrl K" off Apple (data-ctrl). */}
-      <kbd className={s.kbd} aria-hidden="true" data-ctrl={apple ? undefined : ""}>⌘K</kbd>
-    </button>
-  );
-}
-
-// NAV-3 user menu: the Saya pages of the role and Keluar. The same menu opens from the avatar in the header and from the foot of the
-// sidebar; it also shows the clinic, the name and the acting role (PR-84).
 const SAYA_ICON: Record<string, typeof Bell> = {
   "ganti-peran": UserCog,
   "ganti-cabang": Building2,
@@ -976,14 +923,7 @@ function FootUser(props: UserMenuProps) {
   return (
     <UserMenu {...props}>
       <button type="button" className={s.footUser}>
-        <PersonAvatar name={props.name} staffId={props.staffId} />
-        <span className={s.footMeta}>
-          <span className={s.footName}>{shown}</span>
-          <span className="sr-only">{rest}</span>
-          <span className={s.footRole}>Sebagai {props.roleLabel}</span>
-          <span className="sr-only">, buka menu akun</span>
-        </span>
-        <ChevronsUpDown aria-hidden="true" className={s.updown} />
+        <FootFace avatar={<PersonAvatar name={props.name} staffId={props.staffId} />} name={shown} rest={rest} role={`Sebagai ${props.roleLabel}`} />
       </button>
     </UserMenu>
   );
@@ -1088,11 +1028,10 @@ function TopBar(
     onSearch: () => void;
   },
 ) {
-  const scrolled = useScrolled();
   const quick = quickActionsFor(props.role);
   const notes = props.counts?.notifications ?? 0;
   return (
-    <header data-slot="shell-header" className={scrolled ? `${s.topbar} bar-glass` : s.topbar} data-scrolled={scrolled || undefined}>
+    <BarFrame>
       <button
         type="button"
         data-shell-menu="beside"
@@ -1124,7 +1063,7 @@ function TopBar(
         </span>
       )}
       <div className={s.actions}>
-        <SearchButton className={`${s.iconButton} ${s.headSearch}`} onSearch={props.onSearch} />
+        <SearchButton place="bar" onSearch={props.onSearch} />
         {quick.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -1169,7 +1108,7 @@ function TopBar(
         </UserMenu>
       </div>
       <span role="status" className="sr-only">{props.going && <OnItsWay />}</span>
-    </header>
+    </BarFrame>
   );
 }
 
@@ -1207,7 +1146,7 @@ function MenuSheet(props: {
         <DialogPrimitive.Content className={`${s.sheet} overlay-drawer`} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
           <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
           <div className={s.sheetHead}>
-            <Brand clinic={clinic} role={roleLabel} />
+            <Brand mark={clinicInitials(clinic)} name={clinic} sub={roleLabel} />
             <DialogPrimitive.Close className={s.iconButton} aria-label="Tutup menu">
               <X aria-hidden="true" />
             </DialogPrimitive.Close>

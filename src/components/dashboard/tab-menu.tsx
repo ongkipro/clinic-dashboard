@@ -9,12 +9,14 @@ import Link from "next/link";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import type { LinkTabItem } from "../ui/link-tabs";
+import { usePlainLayers } from "../ui/plain-layers";
 
 export function TabMenu({ label, items, named = false, waits = false, className }: { label: string; items: readonly LinkTabItem[]; named?: boolean; /** the counts are of work that waits */ waits?: boolean; className?: string }) {
+  const plain = usePlainLayers();
   const now = items.find((i) => i.active)?.label ?? label;
   const elsewhere = waits ? items.reduce((n, i) => n + (i.active ? 0 : i.count ?? 0), 0) : 0;
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={!plain}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" aria-label={`${now === label ? label : `${label}: ${now}`}${elsewhere ? `, ${elsewhere} menunggu di tab lain` : ""}`} className={cn("min-w-0 gap-1.5 px-2.5 has-[>svg]:px-2.5", "max-[699px]:max-w-[min(13rem,calc(100vw-86px))]", className)}>
           <span className="truncate">{named && now !== label ? <><span className="font-normal text-muted-foreground">{`${label}: `}</span>{now}</> : now}</span>{elsewhere > 0 && <span className="tabular rounded-full bg-tint-select px-1.5 text-xs leading-5 font-medium whitespace-nowrap text-tint-ink">{`${elsewhere} di tab lain`}</span>}<ChevronDown aria-hidden="true" className="text-muted-foreground" />

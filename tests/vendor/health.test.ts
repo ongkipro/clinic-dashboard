@@ -605,12 +605,12 @@ describe("vendor_console_health on PostgreSQL", () => {
     // the other providers keep their real 24-hour windows (a WhatsApp failure decided 2 days ago is not in failed_24h)
     expect(t.providers.whatsapp).toMatchObject({ failed_24h: 1 });
     const markup = renderToStaticMarkup(HealthView({ state: resolveView({ allowed: true, read: { ok: true, raw: { ...r, tenants: [t] } }, filter: parseFilter({}) }) }));
-    const outboxRow = markup.match(/<tr[^>]*data-provider="outbox"[^>]*>[\s\S]*?<\/tr>/)![0];
+    const outboxRow = markup.match(/<tr(?:(?!<\/tr>)[\s\S])*data-provider="outbox"[\s\S]*?<\/tr>/)![0]; // the mark stands on the row
     expect(outboxRow).toMatch(/data-tone="alert"/);                   // still actionable (3 days open > 15 min) and the stock is named
     expect(outboxRow).toContain("1 proses sistem gagal dan berhenti dicoba");
     expect(outboxRow).toContain("Tidak diukur");                     // the 24-hour failure cell
     expect(outboxRow).not.toMatch(/gagal dalam 24 jam/);
-    expect(markup).toMatch(/Gagal 24 jam<\/dt><dd>Tidak diukur<\/dd>/); // the narrow-layout card says the same
+    expect(markup).toMatch(/Gagal 24 jam<\/dt><dd[^>]*>Tidak diukur<\/dd>/); // the narrow-layout card says the same
   });
 
   it("a tenant whose rows are all old or done reports zero, not missing: counts are numbers; ages null when nothing is open", async () => {

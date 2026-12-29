@@ -95,11 +95,15 @@ const HEAD_STICKY = "shadow-[inset_0_-1px_0_var(--border)]";
 const PAIRS = "@t2/page:@min-[40em]:grid-cols-2 @t2/page:@min-[40em]:gap-x-8";
 const SORT = { ascending: { Icon: ArrowUp, text: "menaik" }, descending: { Icon: ArrowDown, text: "menurun" } } as const;
 
-export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(columns) }: {
+/** What a script or a test reads of a row, on the row itself: { "data-state": r.state }. */
+export type RowMark = Record<`data-${string}`, string>;
+
+export function DataTable<R>({ caption, columns, rows, rowKey, mark, from = fromFor(columns) }: {
   caption: string;
   columns: [DataColumn<R>, ...DataColumn<R>[]];
   rows: R[];
   rowKey?: (row: R, index: number) => React.Key;
+  mark?: (row: R) => RowMark;
   from?: TableFrom; // by itself from its columns (fromFor)
 }) {
   const [first, ...rest] = columns;
@@ -156,7 +160,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
           </TableHeader>
           <TableBody>
             {rows.map((r, i) => (
-              <TableRow key={key(r, i)}>
+              <TableRow key={key(r, i)} {...mark?.(r)}>
                 <th scope="row" className={cn("h-13 min-w-32 px-3 py-2 text-left text-sm font-medium text-foreground [&_a]:font-medium [&_.font-semibold]:font-medium", PERSON, WHOLE)}>{first.cell(r)}</th>
                 {rest.map((c) => {
                   const value = c.cell(r);
@@ -203,7 +207,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
       <ul aria-label={caption} data-slot="row-list" className="m-0 grid list-none divide-y divide-border overflow-hidden rounded-[var(--radius-group)] border border-border bg-card p-0">
         {rows.map((r, i) => (
           // a name and one value: one line, the value's label is only read aloud
-          <li key={key(r, i)} className={cn("px-[16px] py-3", one ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1" : "grid gap-2", PICKED)}>
+          <li key={key(r, i)} {...mark?.(r)} className={cn("px-[16px] py-3", one ? "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1" : "grid gap-2", PICKED)}>
             <p className="m-0 min-w-0 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{first.cell(r)}</p>
             {one ? <p data-state={one.off?.(r) ? "unavailable" : undefined} className={cn("m-0 ml-auto min-w-0 text-right text-sm [overflow-wrap:anywhere]", one.numeric && "tabular", one.off?.(r) && "text-muted-foreground")}><span className="sr-only">{one.label}: </span>{said(one.cell(r))}</p> : <dl className={cn("m-0 grid gap-y-1", listed.length > 1 && PAIRS)}>{listed.map((c) => pair(c, c.cell(r), c.off?.(r)))}</dl>}
           </li>
@@ -224,9 +228,9 @@ export function DataTable<R>({ caption, columns, rows, rowKey, from = fromFor(co
 
 // Under a list that does not show everything. With `shown` and `total` it renders only when rows are missing: "Menampilkan 20 mutasi
 // terbaru dari 21."; total "lebih" = the reader stops counting there ("dari 50 lebih" would be a guess, so the number is left out).
-// With `text` (a cursor page, e.g. Log Audit) it always renders, with the links the page has. `pages`: numbered pages, only for a reader
-// that knows the total.
-export function Pager({ shown, total, noun, hint, text, newestHref, olderHref, pages }: {
+// With `text` or a link (a cursor page, e.g. Log Audit) it always renders, with the links the page has. `pages`: numbered pages, only for a reader
+// that knows the total. `prefetch={false}`: where opening the next rows is itself written to a log.
+export function Pager({ shown, total, noun, hint, text, newestHref, olderHref, pages, prefetch }: {
   shown?: number;
   total?: number | "lebih";
   noun?: string;
@@ -235,22 +239,23 @@ export function Pager({ shown, total, noun, hint, text, newestHref, olderHref, p
   newestHref?: string;
   olderHref?: string;
   pages?: { current: number; count: number; href: (page: number) => string };
+  prefetch?: false;
 }) {
   const cut = shown !== undefined && total !== undefined && (total === "lebih" || total > shown);
   const line = text ?? (cut ? `Menampilkan ${shown} ${noun}${total === "lebih" ? "" : ` dari ${total}`}.${hint ? ` ${hint}` : ""}` : undefined);
   const numbered = pages && pages.count > 1 ? pages : undefined;
-  if (!line && !numbered) return null;
+  if (!line && !numbered && !newestHref && !olderHref) return null;
   const button = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 print:hidden">
       {line && <p className="m-0 text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere]">{line}</p>}
       {(newestHref || olderHref) && (
         <div className="flex flex-wrap gap-2">
-          {newestHref && <Link href={newestHref} className={button}>Terbaru</Link>}
-          {olderHref && <Link href={olderHref} className={button}>Lebih lama</Link>}
+          {newestHref && <Link href={newestHref} prefetch={prefetch} className={button}>Terbaru</Link>}
+          {olderHref && <Link href={olderHref} prefetch={prefetch} className={button}>Lebih lama</Link>}
         </div>
       )}
-      {numbered && <PageLinks {...numbered} />}
+      {numbered && <PageLinks {...numbered} prefetch={prefetch} />}
     </div>
   );
 }
@@ -273,10 +278,10 @@ export function pageNumbers(current: number, count: number): (number | "…")[] 
   });
 }
 
-function PageLinks({ current, count, href }: { current: number; count: number; href: (page: number) => string }) {
+function PageLinks({ current, count, href, prefetch }: { current: number; count: number; href: (page: number) => string; prefetch?: false }) {
   const square = "min-w-8 max-md:min-w-[44px] pointer-coarse:min-w-[44px] px-2 no-underline";
   const step = (to: number, label: string, Icon: typeof ChevronLeft) => to >= 1 && to <= count && (
-    <Link href={href(to)} aria-label={label} className={cn(buttonVariants({ variant: "outline", size: "sm" }), square)}><Icon aria-hidden="true" /></Link>
+    <Link href={href(to)} prefetch={prefetch} aria-label={label} className={cn(buttonVariants({ variant: "outline", size: "sm" }), square)}><Icon aria-hidden="true" /></Link>
   );
   return (
     <nav aria-label="Halaman daftar" className="flex min-w-0 flex-wrap items-center gap-2">
@@ -284,7 +289,7 @@ function PageLinks({ current, count, href }: { current: number; count: number; h
       {step(current - 1, "Halaman sebelumnya", ChevronLeft)}
       {pageNumbers(current, count).map((n, i) => n === "…"
         ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 text-sm text-muted-foreground">…</span>
-        : <Link key={n} href={href(n)} aria-label={`Halaman ${n}`} aria-current={n === current ? "page" : undefined} className={cn(buttonVariants({ variant: n === current ? "default" : "outline", size: "sm" }), square)}>{n}</Link>)}
+        : <Link key={n} href={href(n)} prefetch={prefetch} aria-label={`Halaman ${n}`} aria-current={n === current ? "page" : undefined} className={cn(buttonVariants({ variant: n === current ? "default" : "outline", size: "sm" }), square)}>{n}</Link>)}
       {step(current + 1, "Halaman berikutnya", ChevronRight)}
     </nav>
   );

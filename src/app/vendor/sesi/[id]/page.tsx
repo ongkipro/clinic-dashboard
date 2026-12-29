@@ -2,8 +2,12 @@
 // that have a view (modules/vendor/support/view.ts). The database admits only the person who opened the session, only while it runs, and writes every
 // opening and every row into the clinic's own list of vendor access.
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { TablePart } from "../../../../components/templates/table-part";
+import { CardNote } from "../../../../components/dashboard/section-card";
+import { FIELD_HINT, SURFACE_CARD } from "../../../../components/ui/form-styles";
+import { Notice } from "../../../../components/ui/notice";
 import { SETTING_BY_KEY } from "../../../../modules/settings/registry";
 import { formatValue, type Value } from "../../../../modules/settings/spec";
 import { SUPPORT_KIND_LABEL } from "../../../../modules/vendor/support/labels";
@@ -12,7 +16,6 @@ import { type Cell, LIMIT, readApproved, type Shown, SupportBindError, viewable 
 import { PintuKhususScene } from "../../_lib/scene";
 import { consoleGate, operatorPool, vendorPool } from "../../_lib/server";
 import { ConsoleShell, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../../_lib/shell";
-import s from "../../_lib/console.module.css";
 import { cellText } from "./words";
 
 export const metadata: Metadata = { title: "Data Sesi Dukungan" };
@@ -41,30 +44,12 @@ function settingRow(r: Record<string, Cell>): Record<string, Cell> {
 function Kind({ v }: { v: Shown }) {
   const title = kindName(v.table);
   const rows = v.table.endsWith("setting_versions") ? v.rows.map(settingRow) : v.rows;
+  const columns = v.columns.map(([k, label]) => ({ id: k, label, cell: (r) => cellText(k, r[k]) })) as [DataColumn<Record<string, Cell>>, ...DataColumn<Record<string, Cell>>[]];
   return (
-    <section className={s.section} aria-labelledby={`d-${v.table}`}>
-      <h2 id={`d-${v.table}`} className={s.sectionTitle}>{title}</h2>
-      {rows.length === 0 ? <div className={s.box}><p className={s.boxMuted}>Klinik belum punya data ini.</p></div> : (
-        <>
-          <div className={s.tableWrap} role="region" aria-label={title} tabIndex={0}>
-            <table className={s.table}>
-              <caption className="sr-only">{title}</caption>
-              <thead><tr>{v.columns.map(([k, label]) => <th key={k} scope="col">{label}</th>)}</tr></thead>
-              <tbody>{rows.map((r, i) => <tr key={i}>{v.columns.map(([k]) => <td key={k}>{cellText(k, r[k])}</td>)}</tr>)}</tbody>
-            </table>
-          </div>
-          <ul className={s.cards} aria-label={title}>
-            {rows.map((r, i) => (
-              <li key={i} className={s.card}>
-                <p className={s.cardTitle}>{cellText(v.columns[0][0], r[v.columns[0][0]])}</p>
-                <dl className={s.pairs}>{v.columns.slice(1).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{cellText(k, r[k])}</dd></div>)}</dl>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {v.more && <p className={s.help}>Menampilkan {LIMIT} data pertama.</p>}
-    </section>
+    <TablePart id={`d-${v.table}`} title={title}>
+      {rows.length === 0 ? <CardNote>Klinik belum punya data ini.</CardNote> : <DataTable caption={title} columns={columns} rows={rows} />}
+      {v.more && <p className={FIELD_HINT}>Menampilkan {LIMIT} data pertama.</p>}
+    </TablePart>
   );
 }
 
@@ -101,17 +86,16 @@ export default async function SesiDataPage({ params }: { params: Promise<{ id: s
   }
   if (!session && !why) notFound();
   const rest = session ? session.scope.filter((t) => !viewable(t)) : [];
-  const back = <Link prefetch={false} href={HREF} className={s.plain}>Kembali ke Sesi Dukungan</Link>;
   const head = (
-    <PageHead href={HREF} title={session?.tenant_name ?? "Data Sesi Dukungan"} actions={back}
+    <PageHead href={HREF} title={session?.tenant_name ?? "Data Sesi Dukungan"}
       lead={why ? undefined : <>Hanya untuk dibaca. Setiap kali halaman ini dibuka, klinik melihatnya.{session?.ends_at && <> Sesi berakhir {whenWib(session.ends_at)}.</>}</>} />
   );
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {head}
-      {why ? <div className={s.box} role="status"><p className={s.boxText}>{why}</p></div> : shown.map((v) => <Kind key={v.table} v={v} />)}
+      {why ? <Notice tone="warning">{why}</Notice> : shown.map((v) => <Kind key={v.table} v={v} />)}
       {!why && rest.length > 0 && (
-        <div className={s.box}><p className={s.boxMuted}>Disetujui, tetapi belum bisa ditampilkan di sini: {rest.map(kindName).join(", ")}.</p></div>
+        <p className={`m-0 text-sm text-muted-foreground [overflow-wrap:anywhere] ${SURFACE_CARD}`}>Disetujui, tetapi belum bisa ditampilkan di sini: {rest.map(kindName).join(", ")}.</p>
       )}
     </div>,
   );

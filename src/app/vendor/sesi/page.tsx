@@ -9,19 +9,28 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../_lib/scene";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { FormColumns } from "../../../components/templates/form-page";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { buttonVariants } from "../../../components/ui/button";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { listSessions } from "../../../modules/vendor/support/support";
 import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam, WhenCell } from "../_lib/shell";
-import { clinicNames, NO_NAME, openClinics, type TenantRow } from "../tenant/tenant-list";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
+import { clinicNames, openClinics, type TenantRow } from "../tenant/tenant-list";
 import { projectRows, type Row } from "./model";
 import { OpenSessionForm } from "./open-session";
 import { AskOwner, SessionRowActions } from "./session-actions";
-import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Sesi Dukungan" };
 
 const HREF = "/vendor/sesi";
+const PAGE = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
 const TITLE = "Sesi Dukungan";
 const LEAD = "Membuka data klinik untuk membantu, dengan izin dan dalam waktu terbatas. Klinik melihat setiap sesi dan setiap data yang dibaca.";
 const WATCH = "Siapa membuka data klinik mana, berapa lama, dan berapa data yang dibaca. Tujuan sesi hanya dibaca klinik.";
@@ -63,75 +72,43 @@ const left = (iso: string) => Math.max(1, Math.ceil((Date.parse(iso) - Date.now(
 const deadline = (r: Row) => (r.endsAt ? `${when(r.endsAt)}${r.state === "active" ? `, sisa ${left(r.endsAt)} menit` : ""}` : r.state === "pending_approval" ? "Setelah disetujui" : "Belum ditetapkan");
 const kinds = (n: number) => `${n} jenis data`;
 
+const LINK = `${buttonVariants({ variant: "outline" })} no-underline`;
+
 function Sessions({ rows, names, label }: { rows: Row[]; names: Map<string, string>; label: string }) {
   const name = (r: Row) => names.get(r.tenantId) ?? NO_NAME;
-  const clinic = (r: Row) => (
-    <Link prefetch={false} className={s.cardLink} href={`${HREF}?tenant=${r.tenantId}`}>
-      {name(r)}
-    </Link>
-  );
+  const href = (r: Row) => `${HREF}?tenant=${r.tenantId}`;
   // Only the opener extends (once, an active session) or ends (an open session); the database refuses anyone else.
-  const actions = (r: Row) =>
+  const main = (r: Row) =>
     r.mine && (r.state === "active" || r.state === "pending_approval") ? (
-      <div className="grid gap-2">
-        {r.state === "pending_approval" ? <AskOwner clinic={name(r)} /> : <Link prefetch={false} href={`${HREF}/${r.id}`} className={s.primary}>Buka Data</Link>}
-        <SessionRowActions sessionId={r.id} extended={r.extended || r.state !== "active"} />
-      </div>
+      r.state === "pending_approval" ? <AskOwner clinic={name(r)} /> : <Link prefetch={false} href={`${HREF}/${r.id}`} className={`${buttonVariants({ size: "sm" })} no-underline`}>Buka Data</Link>
     ) : null;
-  const watched = rows.some((r) => r.operator);
-  const acts = rows.some((r) => actions(r) !== null);
+  const more = (r: Row) => <SessionRowActions sessionId={r.id} clinic={name(r)} extended={r.extended || r.state !== "active"} />;
   const badge = (r: Row) => <StatusBadge tone={STATE[r.state].tone}>{STATE[r.state].label}</StatusBadge>;
+  const mark = (r: Row) => ({ "data-session": r.id, "data-state": r.state });
+  const cols: (DataColumn<Row> | false)[] = [
+    { id: "klinik", label: "Klinik", cell: (r) => <ItemCell name={name(r)} href={href(r)} /> },
+    { id: "status", label: "Status", cell: badge },
+    rows.some((r) => r.operator) && { id: "pembuka", label: "Dibuka oleh", cell: (r) => r.operator },
+    { id: "data", label: "Data yang dibuka", cell: (r) => <>{kinds(r.kinds)}{r.state !== "pending_approval" && <p className={FIELD_HINT}>{r.records} data dibaca</p>}</> },
+    { id: "diajukan", label: "Diajukan", cell: (r) => <WhenCell at={r.requestedAt} /> },
+    { id: "batas", label: "Batas waktu", cell: (r) => r.endsAt ? <><WhenCell at={r.endsAt} />{r.state === "active" && <p className={FIELD_HINT}>{`sisa ${left(r.endsAt)} menit`}</p>}</> : deadline(r) },
+    rows.some((r) => main(r) !== null) && { id: "aksi", label: "Aksi", cell: (r) => main(r) && <div className="flex min-w-0 flex-wrap items-center gap-2">{main(r)}{more(r)}</div> },
+  ];
   return (
-    <>
-      <div className={s.tableWrap} role="region" aria-label={label} tabIndex={0}>
-        <table className={s.table}>
-          <caption className="sr-only">{label}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Klinik</th>
-              <th scope="col">Status</th>
-              {watched && <th scope="col">Dibuka oleh</th>}
-              <th scope="col">Data yang dibuka</th>
-              <th scope="col">Diajukan</th>
-              <th scope="col">Batas waktu</th>
-              {acts && <th scope="col"><span className="sr-only">Aksi</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} data-session={r.id} data-state={r.state}>
-                <th scope="row">
-                  {clinic(r)}
-                </th>
-                <td>{badge(r)}</td>
-                {watched && <td>{r.operator}</td>}
-                <td>{kinds(r.kinds)}{r.state !== "pending_approval" && <p className={s.help}>{r.records} data dibaca</p>}</td>
-                <td><WhenCell at={r.requestedAt} /></td>
-                <td>{r.endsAt ? <><WhenCell at={r.endsAt} />{r.state === "active" && <p className={s.help}>{`sisa ${left(r.endsAt)} menit`}</p>}</> : deadline(r)}</td>
-                {acts && <td>{actions(r)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className={s.cards} aria-label={label}>
-        {rows.map((r) => (
-          <li key={r.id} className={s.card} data-session={r.id} data-state={r.state}>
-            <div className={s.rowHead}>
-              <p className={s.cardTitle}>{clinic(r)}</p>
-              <div className="shrink-0">{badge(r)}</div>
-            </div>
-            <dl className={s.pairs}>
-              {r.operator && <div><dt>Dibuka oleh</dt><dd>{r.operator}</dd></div>}
-              <div><dt>Data yang dibuka</dt><dd>{kinds(r.kinds)}{r.state !== "pending_approval" ? `, ${r.records} data dibaca` : ""}</dd></div>
-              <div><dt>Diajukan</dt><dd>{when(r.requestedAt)}</dd></div>
-              <div><dt>Batas waktu</dt><dd>{deadline(r)}</dd></div>
-            </dl>
-            {actions(r)}
-          </li>
-        ))}
-      </ul>
-    </>
+    <TableOrRows
+      label={label}
+      columns={cols.filter((c) => c !== false) as [DataColumn<Row>, ...DataColumn<Row>[]]}
+      rows={rows}
+      rowKey={(r) => r.id}
+      mark={mark}
+      row={(r) => (
+        <WorkRow key={r.id} mark={mark(r)} name={name(r)} href={href(r)} badge={badge(r)} next={main(r)} more={main(r) && more(r)}
+          detail={[r.operator && `Dibuka oleh ${r.operator}`, `${kinds(r.kinds)}${r.state !== "pending_approval" ? `, ${r.records} data dibaca` : ""}`].filter(Boolean).join(" · ")}>
+          <p className={FIELD_HINT}>Diajukan {when(r.requestedAt)}</p>
+          <p className={FIELD_HINT}>Batas waktu: {deadline(r)}</p>
+        </WorkRow>
+      )}
+    />
   );
 }
 
@@ -154,56 +131,30 @@ export default async function SesiPage({ searchParams }: { searchParams: Promise
   if (r.kind === "permission") return denied();
   if (r.kind === "error") {
     return shell(
-      <div className={s.page}>
+      <div className={PAGE}>
         {head}
-        <div className={s.box} role="alert">
-          <p className={s.boxText}>Daftar sesi dukungan belum bisa dimuat.</p>
-          <Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={s.plain}>
-            Coba Lagi
-          </Link>
-        </div>
+        <Notice tone="danger" action={<Link prefetch={false} href={tenantId ? `${HREF}?tenant=${tenantId}` : HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Daftar sesi dukungan belum bisa dimuat.</Notice>
       </div>,
     );
   }
   const isOpen = (x: Row) => x.state === "pending_approval" || x.state === "active";
   const open = r.rows.filter(isOpen), past = r.rows.filter((x) => !isOpen(x)); // what still runs comes before the form
+  const form = asks && <OpenSessionForm tenants={r.clinics} kinds={r.kinds} tenantId={tenantId} />;
+  const none = r.rows.length === 0 && <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />;
   return shell(
-    <div className={s.page}>
+    <div className={PAGE}>
       {head}
       {tenantId && (
-        <div className={s.actions}>
-          <p className={s.boxMuted}>Klinik: {r.names.get(tenantId) ?? NO_NAME}</p>
-          <Link prefetch={false} href={HREF} className={s.plain}>
-            Semua klinik
-          </Link>
-          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={s.plain}>
-            Buka Detail Klinik
-          </Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="m-0 mr-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">Klinik: {r.names.get(tenantId) ?? NO_NAME}</p>
+          <Link prefetch={false} href={HREF} className={LINK}>Semua klinik</Link>
+          <Link prefetch={false} href={`/vendor/tenant/${tenantId}`} className={LINK}>Buka Detail Klinik</Link>
         </div>
       )}
-      {open.length > 0 && (
-        <section className={s.section} aria-labelledby="berjalan">
-          <h2 id="berjalan" className={s.sectionTitle}>Menunggu dan sedang berjalan</h2>
-          <Sessions rows={open} names={r.names} label="Sesi yang menunggu dan sedang berjalan" />
-        </section>
-      )}
-      {/* The list takes the page when it has rows; with none its place is beside the form. */}
-      {(asks || r.rows.length === 0) && <div className={r.rows.length === 0 && asks ? s.columns : s.stack}>
-        {asks && <section className={s.section}>
-          <OpenSessionForm
-            tenants={r.clinics}
-            kinds={r.kinds}
-            tenantId={tenantId}
-          />
-        </section>}
-        {r.rows.length === 0 && <ListEmpty filtered={Boolean(tenantId)} title={tenantId ? "Tidak ada sesi dukungan untuk klinik ini." : "Belum ada sesi dukungan."} />}
-      </div>}
-      {past.length > 0 && (
-        <section className={s.section} aria-labelledby="riwayat">
-          <h2 id="riwayat" className={s.sectionTitle}>Sesi yang sudah berakhir</h2>
-          <Sessions rows={past} names={r.names} label="Sesi yang sudah berakhir" />
-        </section>
-      )}
+      {open.length > 0 && <TablePart id="berjalan" title="Menunggu dan sedang berjalan"><Sessions rows={open} names={r.names} label="Sesi yang menunggu dan sedang berjalan" /></TablePart>}
+      {/* The form has the page when there are rows; with none the empty state stands beside it. */}
+      {form && none ? <FormColumns side={none}>{form}</FormColumns> : form || none}
+      {past.length > 0 && <TablePart id="riwayat" title="Sesi yang sudah berakhir"><Sessions rows={past} names={r.names} label="Sesi yang sudah berakhir" /></TablePart>}
     </div>,
   );
 }

@@ -26,12 +26,12 @@ type Locator = {
   first(): Locator; locator(s: string, o?: object): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: object): Locator;
   getByText(t: string | RegExp, o?: object): Locator; waitFor(o?: object): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>;
   check(): Promise<void>; innerText(): Promise<string>; count(): Promise<number>; selectOption(v: string | object): Promise<unknown>;
-  getAttribute(n: string): Promise<string | null>; inputValue(): Promise<string>;
+  getAttribute(n: string): Promise<string | null>; inputValue(): Promise<string>; isVisible(): Promise<boolean>;
 };
 type Page = Locator & {
   goto(u: string, o?: object): Promise<{ status(): number } | null>; waitForURL(u: string | RegExp): Promise<void>;
   setViewportSize(s: { width: number; height: number }): Promise<void>; evaluate<T>(f: () => T): Promise<T>;
-  waitForFunction(f: () => unknown, a?: unknown, o?: object): Promise<unknown>;
+  waitForFunction(f: () => unknown, a?: unknown, o?: object): Promise<unknown>; waitForTimeout(ms: number): Promise<void>;
   screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; content(): Promise<string>; url(): string;
   on(e: string, f: (m: { type(): string; text(): string; url(): string } & Error) => void): void; addInitScript(s: string): Promise<void>;
 };
@@ -385,6 +385,14 @@ async function run() {
       && (await wa.getAttribute("target")) === "_blank" && (await wa.getAttribute("rel")) === "noopener noreferrer"]);
     flow.push(["detail: email is a mailto link", (await po.p.locator("main:visible").getByRole("link", { name: APPLICANT.email }).getAttribute("href")) === `mailto:${APPLICANT.email}`]);
     flow.push(["detail: never the IP hash", !(await po.p.content()).includes(mine?.ip_hash ?? "none")]);
+    // The facts come first on a phone too; what changes them stands under them.
+    await po.p.setViewportSize({ width: 390, height: 900 });
+    const order = await po.p.evaluate(() => ["kontak", "klinik", "persetujuan", "riwayat", "lanjut", "ubah", "hapus"].map((x) => Math.round(document.getElementById(`pengajuan-${x}`)?.getBoundingClientRect().top ?? NaN)));
+    flow.push(["detail at 390: the facts stand before the forms, the deletion last", order.every((y, i) => i === 0 || y > order[i - 1]) || { ok: false, order }]);
+    await po.p.setViewportSize({ width: 1440, height: 900 });
+    const statusForm = po.p.locator('#pengajuan-ubah details:has(summary:has-text("Ganti Status atau Tulis Catatan"))');
+    flow.push(["Ubah Status: folded until somebody opens it", !(await po.p.getByRole("button", { name: "Simpan", exact: true }).isVisible())]);
+    await statusForm.locator("summary").click();
     await po.p.getByRole("button", { name: "Simpan", exact: true }).click();
     flow.push(["Ubah Status: the same state without a note is stopped before sending",
       (await po.p.locator("main:visible [role=alert]").innerText()).includes("Pilih status lain, atau tulis catatan tindak lanjut.")]);
@@ -393,18 +401,42 @@ async function run() {
     await po.p.getByRole("button", { name: "Simpan", exact: true }).click();
     await po.p.getByText("Baru → Dihubungi").first().waitFor({ timeout: 15_000 });
     const after = await po.p.locator("main:visible").innerText();
+    flow.push(["Ubah Status: the form stays open with its answer in it", (await statusForm.getAttribute("open")) !== null && (await statusForm.innerText()).includes("Status dan catatan disimpan.")
+      && (await po.p.getByLabel("Catatan", { exact: true }).inputValue()) === ""]);
     flow.push(["Ubah Status: the history names the change, the person and the note",
       after.includes("Rani Pemilik Platform") && after.includes("Baru → Dihubungi · Sudah dihubungi lewat WhatsApp untuk jadwal demo.")]);
     const ev = (await db.query(`select e.from_state, e.to_state, e.note, s.display_name from site_demo_application_events e join vendor_staff s on s.id = e.staff_id`)).rows;
     const log = (await db.query(`select action, outcome, reason_code from vendor_actions where action = 'demo_application_update' order by seq desc limit 1`)).rows[0];
     flow.push(["Ubah Status: one history row and a success line in the vendor log", ev.length === 1 && ev[0].to_state === "dihubungi" && ev[0].display_name === "Rani Pemilik Platform"
       && log?.action === "demo_application_update" && log.outcome === "success" && log.reason_code === "state_dihubungi"]);
+    // Tindak lanjut: the same fold; what holds now is said above it.
+    const followForm = po.p.locator('#pengajuan-lanjut details:has(summary:has-text("Ubah Tanggal atau Penanggung Jawab"))');
+    await followForm.locator("summary").click();
+    await po.p.getByLabel("Ditangani oleh").selectOption({ label: "Rani Pemilik Platform" });
+    await po.p.getByRole("button", { name: "Simpan Tindak Lanjut" }).click();
+    await followForm.getByText("Tindak lanjut disimpan.").waitFor();
+    await po.p.locator("#pengajuan-lanjut p", { hasText: "Rani Pemilik Platform" }).waitFor();
+    flow.push(["Tindak Lanjut: the form stays open with its answer, the person stands above it", (await followForm.getAttribute("open")) !== null]);
     await po.p.goto(`${VENDOR}/vendor/pengajuan-demo?status=dihubungi`);
     await po.p.getByRole("heading", { name: "Pengajuan Demo", exact: true }).waitFor();
     flow.push(["filter Dihubungi: the changed application", (await po.p.locator("main:visible").innerText()).includes("1 pengajuan · Dihubungi")
       && (await po.p.getByRole("link", { name: APPLICANT.klinik }).count()) >= 1]);
     await layouts(po.p, `${VENDOR}/vendor/pengajuan-demo`, "Pengajuan Demo", "vendor-list");
     await layouts(po.p, detailUrl, APPLICANT.klinik, "vendor-detail");
+    // Past its keeping time (set here; nobody waits a year): the message to copy, and the jump to it, on a phone where it stands under the facts.
+    const oldId = (await db.query(`update site_demo_applications set state_changed_at = now() - interval '13 months' where clinic_name = 'Klinik Alamat Lain Sintetis' returning id`)).rows[0].id as string;
+    for (const big of [false, true]) {
+      await po.p.setViewportSize({ width: 390, height: 900 });
+      await po.p.goto(`${VENDOR}/vendor/pengajuan-demo/${oldId}`, { waitUntil: "networkidle" });
+      if (big) await text200(po.p);
+      await po.p.locator('main:visible a[href="#pengajuan-kabari"]').click();
+      await po.p.waitForTimeout(700);
+      const jump = await po.p.evaluate(() => ({ top: document.querySelector("#pengajuan-kabari h2")!.getBoundingClientRect().top, header: document.querySelector('[data-slot="shell-header"]')!.getBoundingClientRect().bottom, height: innerHeight }));
+      flow.push([`the jump to the message at 390${big ? " with 200 % text" : ""}: its heading stands under the header, in view`, (jump.top >= jump.header && jump.top < jump.height) || { ok: false, jump }]);
+    }
+    await measure(po.p, "vendor-detail-kabari-390@200%", undefined, "vendor-detail-kabari-390-200");
+    await cspOf(po.p, "vendor-detail-kabari");
+    await po.p.setViewportSize({ width: 1440, height: 900 });
     await po.c.close();
 
     // 5. Onboarding reads it; support has no menu row and only the permission state.

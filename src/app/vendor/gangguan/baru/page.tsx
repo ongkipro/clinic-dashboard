@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { openClinics, type TenantRow } from "../../tenant/tenant-list";
 import { call, consoleGate } from "../../_lib/server";
 import { ConsoleShell, PageHead, PermissionState, RefusedScreen } from "../../_lib/shell";
-import s from "../../_lib/console.module.css";
 import { NoticeForm } from "../notice-form";
 import { HREF, toPicker } from "../words";
 
@@ -23,7 +22,7 @@ export default async function NoticeNewPage({ searchParams }: { searchParams: Pr
   const clinics = openClinics(r.data.rows);
   const from = (await searchParams).tenant;
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHead href={HREF} title={TITLE} lead="Disimpan sebagai draf dulu. Klinik baru membacanya setelah diterbitkan." />
       <NoticeForm clinics={clinics} now={toPicker(new Date())} owner={gate.user.roles.includes("platform_owner")} chosen={typeof from === "string" && clinics.some((c) => c.id === from) ? from : undefined} />
     </div>,

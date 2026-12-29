@@ -7,11 +7,20 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CopyText } from "../../../components/ui/copy-text";
 import { KpiCard, KpiGrid } from "../../../components/dashboard/kpi-card";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import { type DataColumn } from "../../../components/templates/data-table";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { TablePart } from "../../../components/templates/table-part";
+import { RowList } from "../../../components/templates/templates";
+import { buttonVariants } from "../../../components/ui/button";
+import { Disclosure } from "../../../components/ui/disclosure";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
 import { billingList, type BillingGates, type BillingTenantRow, type DecisionKind } from "../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
-import s from "../_lib/console.module.css";
+import { IN_TEXT, LINK, MUTED, ROW_HEAD, ROW_NAME, ROWS } from "../tenant/parts";
 import { byDue, day, lateMessage, rupiah } from "./labels";
 import { KIND, nearPkpLimit, SETTINGS_HREF } from "./pengaturan/labels";
 
@@ -31,22 +40,16 @@ const decisions = (g: BillingGates): { kind: DecisionKind; done: boolean }[] => 
   { kind: "fee_bearer", done: g.fee_bearer !== null },
 ];
 
-function Due({ t }: { t: BillingTenantRow }) {
-  if (!t.oldest) return <span className={s.boxMuted}>Tidak ada</span>;
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      {day(t.oldest.due_date)}
-      {t.oldest.late_days > 0 && <StatusBadge tone="danger">{`Lewat ${count.format(t.oldest.late_days)} hari`}</StatusBadge>}
-    </span>
-  );
+function Late({ t }: { t: BillingTenantRow }) {
+  return t.oldest && t.oldest.late_days > 0 ? <StatusBadge tone="danger">{`Lewat ${count.format(t.oldest.late_days)} hari`}</StatusBadge> : null;
 }
 function Tell({ t }: { t: BillingTenantRow }) {
   if (!t.oldest || t.oldest.late_days === 0) return null;
   const to = t.contact ? [t.contact.name, t.contact.whatsapp ?? t.contact.email].filter(Boolean).join(", ") : null;
   return (
-    <div className="grid min-w-0 justify-items-start gap-1">
+    <div className="grid min-w-0 justify-items-start">
       <CopyText text={lateMessage(t)!} name={`Pesan untuk ${t.name ?? "klinik ini"}`} label="Salin Pesan" size="sm" />
-      {to ? <span className={s.boxMuted}>{to}</span> : <Link prefetch={false} className={s.inlineLink} href={`/vendor/tenant/${t.id}`}>Isi kontak klinik</Link>}
+      {to ? <span className={MUTED}>{to}</span> : <Link prefetch={false} className={LINK} href={`/vendor/tenant/${t.id}`}>Isi kontak klinik</Link>}
     </div>
   );
 }
@@ -76,13 +79,36 @@ export default async function TagihanPage() {
   const first = tenants.filter((t) => t.first_bill !== null);
   const transfers = tenants.filter((t) => t.transfers_waiting > 0);
   const slips = tenants.filter((t) => t.slips_waiting > 0);
-  const work = (t: (typeof tenants)[number]) => [t.transfers_waiting > 0 && `${t.transfers_waiting} transfer menunggu konfirmasi`, t.slips_waiting > 0 && `${t.slips_waiting} bukti potong perlu diperiksa`]
+  const missing = rows.filter((d) => !d.done);
+  const filled = rows.filter((d) => d.done);
+  const open = (t: BillingTenantRow) => `/vendor/tagihan/${t.id}`;
+  const work = (t: BillingTenantRow) => [t.transfers_waiting > 0 && `${t.transfers_waiting} transfer menunggu konfirmasi`, t.slips_waiting > 0 && `${t.slips_waiting} bukti potong perlu diperiksa`]
     .filter(Boolean).join(", ");
+  const decision = (d: (typeof rows)[number]) => (
+    <li key={d.kind} className={ROW_HEAD} data-decision={d.kind} data-done={d.done}>
+      <div className="grid min-w-0 flex-[1_1_16rem] gap-0.5">
+        <p className={ROW_NAME}>{KIND[d.kind].title}</p>
+        {!d.done && <p className={MUTED}>{KIND[d.kind].held}</p>}
+      </div>
+      <StatusBadge tone={d.done ? "success" : "warning"}>{d.done ? "Sudah berlaku" : "Belum diisi"}</StatusBadge>
+    </li>
+  );
+  const columns: [DataColumn<BillingTenantRow>, ...DataColumn<BillingTenantRow>[]] = [
+    { id: "klinik", label: "Klinik", cell: (t) => <ItemCell name={t.name ?? NO_NAME} href={open(t)} /> },
+    { id: "tempo", label: "Jatuh tempo", cell: (t) => (t.oldest ? <span className="flex flex-wrap items-center gap-2">{day(t.oldest.due_date)}<Late t={t} /></span> : "-") },
+    { id: "terbuka", label: "Tagihan terbuka", numeric: true, cell: (t) => count.format(t.issued) },
+    { id: "sisa", label: "Sisa tagihan", numeric: true, cell: (t) => rupiah(t.outstanding) },
+    ...(totalReviews > 0 ? [{ id: "tinjauan", label: "Tinjauan", numeric: true, cell: (t: BillingTenantRow) => count.format(t.reviews) }] : []),
+    ...(totalRequests > 0 ? [{ id: "pengajuan", label: "Pengajuan", numeric: true, cell: (t: BillingTenantRow) => count.format(t.pending_requests) }] : []),
+    ...(late > 0 ? [{ id: "hubungi", label: "Hubungi", cell: (t: BillingTenantRow) => <Tell t={t} /> }] : []),
+  ];
+  // The row of a phone says the same in two lines: the money first, then the date and what waits.
+  const line = (t: BillingTenantRow) => [t.oldest && `Jatuh tempo ${day(t.oldest.due_date)}`, t.reviews > 0 && `${count.format(t.reviews)} tinjauan`, t.pending_requests > 0 && `${count.format(t.pending_requests)} pengajuan`].filter(Boolean).join(", ");
 
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHead href={HREF} lead="Biaya server bulanan tiap klinik, tagihan, dan pengajuan perubahannya."
-        actions={<Link prefetch={false} className={s.plain} href={SETTINGS_HREF}>Pajak & Rekening</Link>} />
+        actions={<Link prefetch={false} className={`${buttonVariants({ variant: "outline" })} no-underline`} href={SETTINGS_HREF}>Pajak & Rekening</Link>} />
       <Attentions items={[
         waiting > 0 && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `${waiting} nilai penagihan belum lengkap.` },
         gates.pending_decisions > 0 && { href: `${SETTINGS_HREF}#menunggu`, goes: "Lihat pengajuan", text: `${gates.pending_decisions} pengajuan nilai penagihan menunggu persetujuan.` },
@@ -98,106 +124,45 @@ export default async function TagihanPage() {
         </KpiGrid>
       )}
       {first.length > 0 && (
-        <section className={s.section} aria-labelledby="pertama">
-          <h2 id="pertama" className={s.sectionTitle}>Menunggu tagihan pertama</h2>
-          <ul className={`${s.facts} list-none`}>
+        <TablePart id="pertama" title="Menunggu tagihan pertama">
+          <div data-rows=""><RowList label="Menunggu tagihan pertama">
             {first.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-first-bill>
-                <div className="min-w-0 flex-[1_1_16rem]">
-                  <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link>
-                  <p className={s.boxMuted}>{`Beroperasi sejak ${day(t.first_bill!.since)}. Biaya ${rupiah(t.first_bill!.fee)} sebulan${t.first_bill!.fee_default ? ", biaya standar" : ""}. ${t.first_bill!.bills} tagihan siap terbit.`}</p>
-                </div>
-                {t.first_bill!.held ? <StatusBadge tone="warning">Tertahan: pajak belum lengkap</StatusBadge> : <Link prefetch={false} className={s.plain} href={`/vendor/tagihan/${t.id}`}>Periksa dan Terbitkan</Link>}
-              </li>
+              <WorkRow key={t.id} mark={{ "data-first-bill": "true" }} name={t.name ?? NO_NAME} href={open(t)}
+                detail={`Beroperasi sejak ${day(t.first_bill!.since)}. Biaya ${rupiah(t.first_bill!.fee)} sebulan${t.first_bill!.fee_default ? ", biaya standar" : ""}. ${t.first_bill!.bills} tagihan siap terbit.`}
+                next={t.first_bill!.held ? <StatusBadge tone="warning">Tertahan: pajak belum lengkap</StatusBadge>
+                  : <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={open(t)}>Periksa dan Terbitkan</Link>} />
             ))}
-          </ul>
-        </section>
+          </RowList></div>
+        </TablePart>
       )}
       {(transfers.length > 0 || slips.length > 0) && (
-        <section className={s.section} aria-labelledby="diperiksa">
-          <h2 id="diperiksa" className={s.sectionTitle}>Perlu diperiksa</h2>
-          <ul className={`${s.facts} list-none`}>
-            {tenants.filter((t) => t.transfers_waiting > 0 || t.slips_waiting > 0).map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link>
-                <span className={s.boxMuted}>{work(t)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <TablePart id="diperiksa" title="Perlu diperiksa">
+          <div data-rows=""><RowList label="Perlu diperiksa">
+            {tenants.filter((t) => t.transfers_waiting > 0 || t.slips_waiting > 0).map((t) => <WorkRow key={t.id} name={t.name ?? NO_NAME} href={open(t)} detail={work(t)} />)}
+          </RowList></div>
+        </TablePart>
       )}
       {tenants.length === 0 ? (
         <ListEmpty title="Belum ada klinik yang ditagih.">Klinik muncul di sini setelah statusnya Aktif.</ListEmpty>
       ) : (
-        <section className={s.section} aria-labelledby="klinik">
-          <h2 id="klinik" className={`${s.sectionTitle} scroll-mt-20`}>Klinik</h2>
-          {/* Open reviews only (0660): Keuangan closes one on the page of its clinic. */}
-          {totalReviews > 0 && (
-            <p className={s.boxMuted}>{`${count.format(totalReviews)} hal perlu ditinjau di `}{reviewing.length === 1
-              ? <Link prefetch={false} className={s.inlineLink} href={`/vendor/tagihan/${reviewing[0].id}`}>{reviewing[0].name ?? "klinik tanpa nama"}</Link>
-              : `${count.format(reviewing.length)} klinik, lihat Tinjauan di daftar ini`}.</p>
-          )}
-          <div className={s.tableWrap} role="region" aria-label="Tagihan per klinik" tabIndex={0}>
-            <table className={s.table}>
-              <caption className="sr-only">Tagihan per klinik</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Klinik</th>
-                  <th scope="col">Jatuh tempo</th>
-                  <th scope="col" className={s.num}>Tagihan terbuka</th>
-                  <th scope="col" className={s.num}>Sisa tagihan</th>
-                  {totalReviews > 0 && <th scope="col" className={s.num}>Tinjauan</th>}
-                  {totalRequests > 0 && <th scope="col" className={s.num}>Pengajuan</th>}
-                  {late > 0 && <th scope="col">Hubungi</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {tenants.map((t) => (
-                  <tr key={t.id}>
-                    <th scope="row"><Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link></th>
-                    <td><Due t={t} /></td>
-                    <td className={s.num}>{count.format(t.issued)}</td>
-                    <td className={s.num}>{rupiah(t.outstanding)}</td>
-                    {totalReviews > 0 && <td className={s.num}>{count.format(t.reviews)}</td>}
-                    {totalRequests > 0 && <td className={s.num}>{count.format(t.pending_requests)}</td>}
-                    {late > 0 && <td><Tell t={t} /></td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ul className={s.cards} aria-label="Tagihan per klinik">
-            {tenants.map((t) => (
-              <li key={t.id} className={s.card}>
-                <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>{t.name ?? "Belum ada nama badan usaha"}</Link>
-                <dl className={s.pairs}>
-                  <div><dt>Jatuh tempo</dt><dd><Due t={t} /></dd></div>
-                  <div><dt>Tagihan terbuka</dt><dd>{count.format(t.issued)}</dd></div>
-                  <div><dt>Sisa tagihan</dt><dd>{rupiah(t.outstanding)}</dd></div>
-                  <div><dt>Tinjauan</dt><dd>{count.format(t.reviews)}</dd></div>
-                  {t.pending_requests > 0 && <div><dt>Pengajuan</dt><dd>{count.format(t.pending_requests)}</dd></div>}
-                </dl>
-                <Tell t={t} />
-              </li>
-            ))}
-          </ul>
-        </section>
+        // Open reviews only (0660): Keuangan closes one on the page of its clinic.
+        <TablePart id="klinik" title="Klinik" description={totalReviews > 0 && <>{`${count.format(totalReviews)} hal perlu ditinjau di `}{reviewing.length === 1
+          ? <Link prefetch={false} className={IN_TEXT} href={open(reviewing[0])}>{reviewing[0].name ?? "klinik tanpa nama"}</Link>
+          : `${count.format(reviewing.length)} klinik, lihat Tinjauan di daftar ini`}.</>}>
+          <TableOrRows label="Tagihan per klinik" columns={columns} rows={tenants} rowKey={(t) => t.id} from="48em" row={(t) => (
+            <WorkRow key={t.id} name={t.name ?? NO_NAME} href={open(t)} badge={<Late t={t} />}
+              detail={<><span className="block font-medium text-foreground tabular-nums">{t.issued > 0 ? `${count.format(t.issued)} tagihan terbuka, sisa ${rupiah(t.outstanding)}` : "Tidak ada tagihan terbuka"}</span>{line(t) && <span className="block">{line(t)}</span>}</>}>
+              {t.oldest && t.oldest.late_days > 0 && <Tell t={t} />}
+            </WorkRow>
+          )} />
+        </TablePart>
       )}
-      <section className={s.section} aria-labelledby="keputusan">
-        <h2 id="keputusan" className={`${s.sectionTitle} scroll-mt-20`}>Nilai penagihan</h2>
-        <ul className={`${s.facts} list-none`}>
-          {rows.map((d) => (
-            <li key={d.kind} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" data-decision={d.kind} data-done={d.done}>
-              <div className="min-w-0 flex-[1_1_16rem]">
-                <p className={s.cardTitle}>{KIND[d.kind].title}</p>
-                {!d.done && <p className={s.boxMuted}>{KIND[d.kind].held}</p>}
-              </div>
-              <StatusBadge tone={d.done ? "success" : "warning"}>{d.done ? "Sudah berlaku" : "Belum diisi"}</StatusBadge>
-            </li>
-          ))}
-        </ul>
-        <p className={s.boxMuted}>Diajukan Keuangan atau Pemilik Platform, lalu disetujui Pemilik Platform lain di <Link prefetch={false} className={s.inlineLink} href={SETTINGS_HREF}>Pajak & Rekening</Link>.</p>
-      </section>
+      <SectionCard id="keputusan" title="Nilai penagihan">
+        {/* What is missing holds bills, so it stays in sight; what is in force is one line. */}
+        {missing.length > 0 && <ul className={ROWS}>{missing.map(decision)}</ul>}
+        {filled.length > 0 && <Disclosure summary={`${filled.length} nilai sudah berlaku`}><ul className={`${ROWS} pt-2`}>{filled.map(decision)}</ul></Disclosure>}
+        <p className={MUTED}>Diajukan Keuangan atau Pemilik Platform, lalu disetujui Pemilik Platform lain di <Link prefetch={false} className={IN_TEXT} href={SETTINGS_HREF}>Pajak & Rekening</Link>.</p>
+      </SectionCard>
     </div>,
   );
 }

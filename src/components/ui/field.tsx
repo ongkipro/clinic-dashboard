@@ -3,6 +3,7 @@
 // (`fields[name]`, FormNotice); the server stays the judge. Replaces the forms' local Field / F helpers; FieldGroup replaces their
 // Group helpers (a titled fieldset). An error takes the line its help had (a help that is a sentence is then only read aloud), so a refusal
 // moves nothing below such a field; a help that is more than words, such as a sum, stays. One column; the caller's grid decides two columns.
+// `id`: only for a field that a link, a script or a test reaches by name; such a field keeps room for the top bar when the page scrolls to it.
 import { useId } from "react";
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
@@ -16,13 +17,14 @@ export function fieldControl(id: string, error?: string, help?: React.ReactNode)
   return error ? { id, "aria-describedby": by, "aria-invalid": true } : { id, "aria-describedby": by };
 }
 
-export function Field({ label, help, error, optional, className, children }: {
-  label: React.ReactNode; help?: React.ReactNode; error?: string; optional?: boolean; className?: string;
+export function Field({ id: own, label, help, error, optional, className, children }: {
+  id?: string; label: React.ReactNode; help?: React.ReactNode; error?: string; optional?: boolean; className?: string;
   children: (control: FieldControl) => React.ReactNode;
 }) {
-  const id = useId();
+  const auto = useId();
+  const id = own ?? auto;
   return (
-    <div data-slot="field" className={cn("grid min-w-0 content-start gap-2", className)}>
+    <div data-slot="field" className={cn("grid min-w-0 content-start gap-2", own && "scroll-mt-20 max-[699.98px]:scroll-mb-24", className)}>
       <label htmlFor={id} className={cn(FIELD_LABEL, error && "text-destructive")}>{label}{optional && " (opsional)"}</label>
       {children(fieldControl(id, error, help))}
       {error && <p id={`${id}-e`} className={FIELD_ERROR}><TriangleAlert aria-hidden="true" className="absolute top-px left-0 size-3.5" />{error}</p>}

@@ -439,10 +439,12 @@ describe("tenant strings are escaped in vendor tables", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script");
     expect(html).not.toContain('onerror="');
-    expect(html.split("PT &lt;img src=x onerror=&quot;alert(1)&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &quot;Klinik&quot;").length - 1).toBe(2);
-    // HYG-AUDIT-11: the four columns render in the table and the cards (fee in rupiah, go-live date, payment, health).
-    for (const text of ["Rp1.500.000", "2 Nov 2026", "Lewat jatuh tempo"]) expect(html.split(text).length - 1, text).toBe(2);
-    expect(html.split("Perlu dicek").length - 1).toBe(2); // table and card; the tab says Perlu ditangani, because it counts waiting steps too (AU-growth-vendor-17)
+    expect(html.split("PT &lt;img src=x onerror=&quot;alert(1)&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt; &amp; &quot;Klinik&quot;").length - 1).toBe(3); // table, DataTable's own list (never shown here), rows of a narrow page
+    // HYG-AUDIT-11: the four columns render in the table and in the rows of a narrow page (fee in rupiah, go-live date, payment, health).
+    const table = html.slice(html.indexOf("<tbody"), html.indexOf("</table>"));
+    const narrow = html.slice(html.lastIndexOf('<ul aria-label="Daftar klinik"'));
+    for (const text of ["Rp1.500.000", "2 Nov 2026", "Lewat jatuh tempo"]) for (const part of [table, narrow]) expect(part, text).toContain(text);
+    for (const part of [table, narrow]) expect(part.split("Perlu dicek").length - 1).toBe(1); // the tab says Perlu ditangani, because it counts waiting steps too (AU-growth-vendor-17)
   });
 
   it("HYG-AUDIT-11: the status tabs filter by state, and a default fee and a tenant before go-live read as such", async () => {

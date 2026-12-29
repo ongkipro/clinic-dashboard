@@ -4,12 +4,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { FormColumns, FormSection } from "../../../../components/templates/form-page";
+import { buttonVariants } from "../../../../components/ui/button";
+import { Notice } from "../../../../components/ui/notice";
+import { EmptyState } from "../../../../components/ui/states";
 import { PintuKhususScene } from "../../_lib/scene";
 import { demoApplication } from "../../../../modules/vendor/demo/demo";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, PageHead, RefusedScreen } from "../../_lib/shell";
 import { CreateTenantForm } from "./create-form";
-import s from "../../_lib/console.module.css";
+import { MUTED } from "../parts";
 
 export const metadata: Metadata = { title: "Tambah Klinik" };
 
@@ -27,36 +31,29 @@ export default async function BuatTenantPage({ searchParams }: { searchParams: P
   const a = d?.ok && !d.data.application.cleared_at && !d.data.application.tenant_id ? d.data.application : null;
   return (
     <ConsoleShell user={gate.user} current="/vendor/tenant" leaf="Tambah Klinik">
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead href="/vendor/tenant" title="Tambah Klinik" lead={may ? (a ? `Dari pengajuan ${a.clinic_name}, ${a.city}. Cocokkan dengan kontrak sebelum disimpan.` : "Isi sesuai kontrak. Owner diundang setelah Pemilik Platform menyetujui.") : undefined} />
         {may ? (
-          <div className={s.columns}>
-            <div className={s.stack}>
-              {from !== undefined && !a && <p className={s.warnNotice}>Pengajuan demo ini tidak bisa dipakai lagi: sudah menjadi klinik atau datanya sudah dihapus. Isi formulir dari awal.</p>}
-              <CreateTenantForm demo={a && { id: a.id, branchName: `Cabang ${a.city}`, ...(a.contact_role === "owner" ? { ownerName: a.contact_name, ownerEmail: a.email ?? "" } : { ownerName: "", ownerEmail: "" }) }} />
-            </div>
-            <div className={s.side}>
-              <section className={`${s.box} ${s.guide}`} aria-labelledby="sesudah">
-                <h2 id="sesudah" className={s.sectionTitle}>Setelah klinik ditambahkan</h2>
-                <ol className={s.steps}>
-                  <li>Pemilik Platform menyetujui undangan Owner. Pembuat undangan tidak bisa menyetujuinya sendiri.</li>
-                  <li>Tautan undangan dikirim ke Owner. Tautan hanya tampil sekali dan berlaku 7 hari.</li>
-                  <li>Owner bergabung, lalu menyetujui Perjanjian Pengolahan Data.</li>
-                  <li>Penyiapan dimulai dari halaman kliniknya.</li>
-                </ol>
-              </section>
-            </div>
-          </div>
+          <FormColumns side={
+            <FormSection id="sesudah" title="Setelah klinik ditambahkan" stacked>
+              <ol className="m-0 grid min-w-0 list-decimal gap-3 pl-5 text-sm text-foreground marker:font-semibold marker:text-tint-ink">
+                <li>Pemilik Platform menyetujui undangan Owner. Pembuat undangan tidak bisa menyetujuinya sendiri.</li>
+                <li>Tautan undangan dikirim ke Owner. Tautan hanya tampil sekali dan berlaku 7 hari.</li>
+                <li>Owner bergabung, lalu menyetujui Perjanjian Pengolahan Data.</li>
+                <li>Penyiapan dimulai dari halaman kliniknya.</li>
+              </ol>
+            </FormSection>
+          }>
+            {from !== undefined && !a && <Notice tone="warning">Pengajuan demo ini tidak bisa dipakai lagi: sudah menjadi klinik atau datanya sudah dihapus. Isi formulir dari awal.</Notice>}
+            <CreateTenantForm demo={a && { id: a.id, branchName: `Cabang ${a.city}`, ...(a.contact_role === "owner" ? { ownerName: a.contact_name, ownerEmail: a.email ?? "" } : { ownerName: "", ownerEmail: "" }) }} />
+          </FormColumns>
         ) : (
-          <div className={`${s.box} ${s.refusal}`} role="status">
-            <PintuKhususScene />
-            <p className={s.boxText}>
-              <strong>Hanya peran Penyiapan Klinik atau Pemilik Platform yang bisa menambahkan klinik.</strong> Minta Pemilik Platform menambahkan peran itu untuk Anda.
-            </p>
-            <Link prefetch={false} className={s.plain} href="/vendor/tenant">
+          <EmptyState message="Hanya peran Penyiapan Klinik atau Pemilik Platform yang bisa menambahkan klinik." art={<PintuKhususScene />}>
+            <p className={MUTED}>Minta Pemilik Platform menambahkan peran itu untuk Anda.</p>
+            <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-1 no-underline`} href="/vendor/tenant">
               Buka Klinik
             </Link>
-          </div>
+          </EmptyState>
         )}
       </div>
     </ConsoleShell>

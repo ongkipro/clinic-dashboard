@@ -5,20 +5,26 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../_lib/scene";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import { buttonVariants } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { listLegalTemplates } from "../../../modules/vendor/console/console";
 import { DEFAULT_LEGAL_TEMPLATES, KEEP_ON_REQUEST, type TemplateVars } from "../../../modules/public-site/legal-templates";
 import { consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam, whenWib } from "../_lib/shell";
-import s from "../_lib/console.module.css";
 import { DownloadText, TemplateSaveForm } from "./actions";
+import { DOC_TEXT } from "./preview";
 
 export const metadata: Metadata = { title: "Dokumen Klinik" };
 
 const HREF = "/vendor/templat";
 const TITLE = "Dokumen Klinik";
 const LEAD = "Kebijakan privasi, syarat, dan aturan pembatalan di situs semua klinik, dan naskah perjanjian untuk ditandatangani klinik.";
+
+const PAGE = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
 
 const KIND_LABEL: Record<string, string> = {
   "kebijakan-privasi": "Kebijakan Privasi",
@@ -60,14 +66,9 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
   if (!res.ok) {
     if (res.reason === "role_not_held") return denied();
     return shell(
-      <div className={s.page}>
+      <div className={PAGE}>
         {head}
-        <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Dokumen klinik belum bisa dimuat.</p>
-          <Link prefetch={false} href={HREF} className={s.plain}>
-            Coba Lagi
-          </Link>
-        </div>
+        <Notice tone="danger" data-state="error" action={<Link prefetch={false} href={HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Dokumen klinik belum bisa dimuat.</Notice>
       </div>,
     );
   }
@@ -82,38 +83,36 @@ export default async function TemplatPage({ searchParams }: { searchParams: Prom
   ) as Record<string, { version: number | null; body: string }>;
 
   return shell(
-    <div className={s.page}>
+    <div className={PAGE}>
       {head}
-      <div className={`${s.columns} ${s.columnsWide}`}>
-      <div className={s.stack}><TemplateSaveForm current={current} sample={SAMPLE} /></div>
-      <div className={s.side}>
-      <section className={s.section} aria-labelledby="versi">
-        <h2 id="versi" className={s.sectionTitle}>Riwayat versi</h2>
-        {rows.length === 0 ? (
-          <ListEmpty title="Belum ada versi tersimpan.">Semua situs klinik sekarang memakai teks bawaan.</ListEmpty>
-        ) : (
-          <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsPairs}`} aria-label="Riwayat versi dokumen">
-            {rows.map((r) => (
-              <li key={r.id} className={s.card} data-kind={r.kind} data-version={r.version}>
-                <div className={s.header}>
-                  <p className={s.cardTitle}>{`${KIND_LABEL[r.kind] ?? r.kind} · v${r.version}`}</p>
-                  <StatusBadge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? "Aktif" : "Arsip"}</StatusBadge>
-                </div>
-                <p className={s.help}>Disimpan {whenWib(r.updatedAt)}</p>
-                {r.kind === "perjanjian-pengolahan-data" && r.isActive && (
-                  <p className={s.help}>{r.offered ? "Klinik sudah bisa mengunduhnya di Kepatuhan." : "Belum bisa diunduh klinik: bukti di Profil Perusahaan belum disetujui untuk naskah ini."}</p>
-                )}
-                {r.kind === "perjanjian-pengolahan-data" && <DownloadText name={`perjanjian-pengolahan-data-v${r.version}.txt`} body={r.body} />}
-                <Disclosure summary="Lihat isi">
-                  <pre className={s.templateBody}>{r.body}</pre>
-                  <p className={`${s.help} mt-2`}>Detail teknis: sidik digital (SHA-256) {r.sha256}</p>
-                </Disclosure>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      </div>
+      {/* A long text to write keeps the whole page until there is room for the versions beside it. */}
+      <div className={`${PAGE} items-start @t5/page:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)]`}>
+        <TemplateSaveForm current={current} sample={SAMPLE} />
+        <SectionCard id="versi" title="Riwayat versi">
+          {rows.length === 0 ? (
+            <ListEmpty title="Belum ada versi tersimpan.">Semua situs klinik sekarang memakai teks bawaan.</ListEmpty>
+          ) : (
+            <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0" aria-label="Riwayat versi dokumen">
+              {rows.map((r) => (
+                <li key={r.id} className="grid min-w-0 justify-items-start gap-1.5 py-3 first:pt-0 last:pb-0" data-kind={r.kind} data-version={r.version}>
+                  <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{`${KIND_LABEL[r.kind] ?? r.kind} · v${r.version}`}</p>
+                    <StatusBadge tone={r.isActive ? "success" : "neutral"}>{r.isActive ? "Aktif" : "Arsip"}</StatusBadge>
+                  </div>
+                  <p className={FIELD_HINT}>Disimpan {whenWib(r.updatedAt)}</p>
+                  {r.kind === "perjanjian-pengolahan-data" && r.isActive && (
+                    <p className={FIELD_HINT}>{r.offered ? "Klinik sudah bisa mengunduhnya di Kepatuhan." : "Belum bisa diunduh klinik: bukti di Profil Perusahaan belum disetujui untuk naskah ini."}</p>
+                  )}
+                  {r.kind === "perjanjian-pengolahan-data" && <DownloadText name={`perjanjian-pengolahan-data-v${r.version}.txt`} body={r.body} />}
+                  <Disclosure summary="Lihat isi" className="w-full">
+                    <pre className={`${DOC_TEXT} mt-2 max-h-80`}>{r.body}</pre>
+                    <p className={`${FIELD_HINT} mt-2`}>Detail teknis: sidik digital (SHA-256) {r.sha256}</p>
+                  </Disclosure>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SectionCard>
       </div>
     </div>,
   );

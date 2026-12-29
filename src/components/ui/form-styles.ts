@@ -19,6 +19,8 @@ export const FIELD_ERROR = "relative m-0 pl-5 text-xs font-medium text-destructi
 /** A refusal of a form, with an OctagonAlert at its left (form-notice.tsx, refusal-alert.tsx). */
 export const NOTICE_PANEL = "m-0 flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-sm font-medium";
 export const NOTICE_REFUSED = `${NOTICE_PANEL} border-destructive/30 bg-danger-soft text-destructive`;
+export const NOTICE_DONE = `${NOTICE_PANEL} border-success/25 bg-success-soft text-success`;
+export const NOTICE_WARNING = `${NOTICE_PANEL} border-warning/25 bg-warning-soft text-warning`;
 export const SURFACE_CARD = "rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6";
 export const SURFACE_PANEL = "rounded-[var(--radius-group)] border border-border bg-card";
 export const SECTION_H2 = "m-0 text-base font-semibold text-foreground";

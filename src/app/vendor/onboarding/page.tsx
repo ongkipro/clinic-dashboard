@@ -6,14 +6,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import type { DataColumn } from "../../../components/templates/data-table";
+import { ItemCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { buttonVariants } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import { PintuKhususScene } from "../_lib/scene";
 import { call, consoleGate } from "../_lib/server";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { type ClinicStage, stageView, STILL_DAYS } from "../../../modules/vendor/tenants/health";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen } from "../_lib/shell";
-import { NO_NAME, type TenantRow, wibDay } from "../tenant/tenant-list";
+import { NO_NAME } from "../../../modules/vendor/home/labels";
+import { type TenantRow, wibDay } from "../tenant/tenant-list";
 import { Progress } from "../tenant/[id]/next-step";
-import s from "../_lib/console.module.css";
+import { MUTED, TEXT } from "../tenant/parts";
 
 export const metadata: Metadata = { title: "Penyiapan Klinik" };
 
@@ -36,42 +43,33 @@ const aboutOf = (t: Prep) => `${t.branch_code ? `Kode ${t.branch_code} · ` : ""
 function Next({ t }: { t: Prep }) {
   const theirs = stageView(t.stage).turn === "Klinik";
   const word = theirs ? "Lihat Kontak" : "Lanjutkan";
-  return <Link prefetch={false} className={`${s.plain} whitespace-nowrap`} href={theirs ? `/vendor/tenant/${t.id}` : hrefOf(t)} aria-label={`${word} ${t.name ?? NO_NAME}`}>{word}</Link>;
+  return <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href={theirs ? `/vendor/tenant/${t.id}` : hrefOf(t)} aria-label={`${word} ${t.name ?? NO_NAME}`}>{word}</Link>;
 }
 
-function Row({ t }: { t: Prep }) {
+const COLUMNS: [DataColumn<Prep>, ...DataColumn<Prep>[]] = [
+  { id: "klinik", label: "Klinik", cell: (t) => <ItemCell name={t.name ?? NO_NAME} href={hrefOf(t)} code={aboutOf(t)} /> },
+  { id: "berikutnya", label: "Berikutnya", fill: true, cell: (t) => {
+    const v = stageView(t.stage);
+    return <>{v.next}{v.total !== null && v.done !== null && <span className="block text-xs text-muted-foreground">{`${count.format(v.done)} dari ${count.format(v.total)} selesai`}</span>}</>;
+  } },
+  { id: "berubah", label: "Terakhir berubah", cell: (t) => (
+    <>{t.stage.still_days === 0 ? "Hari ini" : `${count.format(t.stage.still_days)} hari lalu`}{t.stage.still_days > STILL_DAYS && <span className="mt-1 block"><StatusBadge tone="warning">Lama diam</StatusBadge></span>}</>
+  ) },
+  { id: "aksi", label: "Aksi", cell: (t) => <Next t={t} /> },
+];
+
+/** The same clinic where the page is narrow. */
+function Narrow({ t }: { t: Prep }) {
   const v = stageView(t.stage);
   const days = t.stage.still_days;
   return (
-    <tr>
-      <th scope="row"><Link prefetch={false} className={s.rowLink} href={hrefOf(t)}>{t.name ?? NO_NAME}</Link><p className={s.help}>{aboutOf(t)}</p></th>
-      <td>
-        {v.next}
-        {v.total !== null && v.done !== null && <p className={s.help}>{`${count.format(v.done)} dari ${count.format(v.total)} selesai`}</p>}
-      </td>
-      <td>{days === 0 ? "Hari ini" : `${count.format(days)} hari lalu`}{days > STILL_DAYS && <p className="m-0"><StatusBadge tone="warning">Lama diam</StatusBadge></p>}</td>
-      <td><Next t={t} /></td>
-    </tr>
-  );
-}
-
-function Card({ t }: { t: Prep }) {
-  const v = stageView(t.stage);
-  const href = hrefOf(t);
-  return (
-    <li className={s.card}>
-      <div className={`${s.rowHead} items-center!`}>
-        <Link prefetch={false} className={s.cardLink} href={href}>{t.name ?? NO_NAME}</Link>
-        <div className="shrink-0"><StatusBadge tone={v.tone}>{v.word}</StatusBadge></div>
-      </div>
-      <p className={s.boxMuted}>{aboutOf(t)}</p>
+    <WorkRow name={t.name ?? NO_NAME} href={hrefOf(t)} badge={<StatusBadge tone={v.tone}>{v.word}</StatusBadge>} detail={aboutOf(t)} next={<Next t={t} />}>
+      <p className={TEXT}><strong>Berikutnya:</strong> {v.next}</p>
       {v.total !== null && v.done !== null && <Progress done={v.done} total={v.total} label={`Kemajuan penyiapan ${t.name ?? NO_NAME}`} />}
-      <p className={s.boxText}><strong>Berikutnya:</strong> {v.next}</p>
-      <p className={t.stage.still_days > STILL_DAYS ? s.warnNotice : s.boxMuted}>
-        {t.stage.still_days === 0 ? "Ada perubahan hari ini" : t.stage.still_days > STILL_DAYS ? `Tidak ada perubahan ${count.format(t.stage.still_days)} hari` : `Perubahan terakhir ${count.format(t.stage.still_days)} hari lalu`}
-      </p>
-      <div className={s.actions}><Next t={t} /></div>
-    </li>
+      {days > STILL_DAYS
+        ? <Notice tone="warning">{`Tidak ada perubahan ${count.format(days)} hari`}</Notice>
+        : <p className={MUTED}>{days === 0 ? "Ada perubahan hari ini" : `Perubahan terakhir ${count.format(days)} hari lalu`}</p>}
+    </WorkRow>
   );
 }
 
@@ -86,34 +84,21 @@ export default async function OnboardingPage() {
   if (!r.ok) throw new Error("vendor_console_tenants refused");
   const rows = r.data.rows.filter((t): t is Prep => t.stage !== null).sort(longestFirst);
   return shell(
-    <div className={s.page}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <PageHead
         href={HREF}
         lead="Klinik dari kontrak sampai mulai beroperasi: sudah sejauh mana, apa berikutnya, dan siapa yang ditunggu."
-        actions={<Link prefetch={false} className={s.primary} href="/vendor/tenant/baru">Tambah Klinik</Link>}
+        actions={<Link prefetch={false} className={`${buttonVariants()} no-underline`} href="/vendor/tenant/baru">Tambah Klinik</Link>}
       />
       {rows.length === 0 ? (
-        <ListEmpty title="Tidak ada klinik yang sedang disiapkan." action={<Link prefetch={false} className={s.plain} href="/vendor/tenant">Buka Klinik</Link>}>
+        <ListEmpty title="Tidak ada klinik yang sedang disiapkan." action={<Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href="/vendor/tenant">Buka Klinik</Link>}>
           Klinik tampil di sini sejak ditambahkan sampai mulai beroperasi.
         </ListEmpty>
       ) : (
         GROUPS.map((g) => ({ ...g, rows: rows.filter(g.of) })).filter((g) => g.rows.length > 0).map((g) => (
-          <section key={g.key} className={s.section} aria-labelledby={`tahap-${g.key}`}>
-            <div className={s.head}>
-              <h2 id={`tahap-${g.key}`} className={s.sectionTitle}>{g.title} ({count.format(g.rows.length)})</h2>
-              <p className={s.help}>{g.lead}</p>
-            </div>
-            <div className={s.tableWrap} role="region" aria-label={g.title} tabIndex={0}>
-              <table className={`${s.table} table-fixed`}>
-                <caption className="sr-only">{g.title}</caption>
-                <thead><tr><th scope="col" className="w-[32%]">Klinik</th><th scope="col">Berikutnya</th><th scope="col" className="w-[19%]">Terakhir berubah</th><th scope="col" className="w-36">Aksi</th></tr></thead>
-                <tbody>{g.rows.map((t) => <Row key={t.id} t={t} />)}</tbody>
-              </table>
-            </div>
-            <ul className={`${s.cards} ${s.cardsAlways} ${s.cardsFill} @min-[50rem]/console:hidden!`} aria-label={g.title}>
-              {g.rows.map((t) => <Card key={t.id} t={t} />)}
-            </ul>
-          </section>
+          <SectionCard key={g.key} id={`tahap-${g.key}`} title={`${g.title} (${count.format(g.rows.length)})`} description={g.lead}>
+            <TableOrRows label={g.title} columns={COLUMNS} rows={g.rows} rowKey={(t) => t.id} from="48em" row={(t) => <Narrow key={t.id} t={t} />} />
+          </SectionCard>
         ))
       )}
     </div>,

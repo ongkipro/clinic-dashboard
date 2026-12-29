@@ -5,10 +5,15 @@
 // Buttons appear only for roles that may use them; the database decides again.
 import { useState } from "react";
 import { inviteMessage } from "../../../../lib/invite-message";
+import { FormSection } from "../../../../components/templates/form-page";
+import { Button } from "../../../../components/ui/button";
+import { Field } from "../../../../components/ui/field";
+import { FormInput } from "../../../../components/ui/form-input";
+import { Notice } from "../../../../components/ui/notice";
 import { ConfirmButton } from "../../_lib/confirm-button";
 import { LinkBox } from "../../_lib/link-box";
 import { post } from "../../_lib/post";
-import s from "../../_lib/console.module.css";
+import { ACTIONS, FORM, MUTED, TEXT } from "../parts";
 
 type Invitation = { id: string; name: string; email: string; state: string; requestedById: string; requestedBy: string; expires: string | null };
 
@@ -30,21 +35,14 @@ export function TenantActions(p: { tenantId: string; clinic: string; state: stri
     else window.location.reload();
   }
 
-  const alert = error && (
-    <p className={s.alert} role="alert">
-      {error}
-    </p>
-  );
+  const alert = error && <Notice tone="danger">{error}</Notice>;
 
   // Provisioning: the Owner joins first, then approves the processor agreement.
   if (p.state !== "provisioning") return alert || null;
   const i = p.invitation;
 
   return (
-    <section className={s.section} aria-labelledby="langkah">
-      <h2 id="langkah" className={s.sectionTitle}>
-        Langkah berikutnya
-      </h2>
+    <FormSection id="langkah" title="Langkah berikutnya" stacked>
       {alert}
       {link && i && (
         <LinkBox
@@ -55,20 +53,20 @@ export function TenantActions(p: { tenantId: string; clinic: string; state: stri
         />
       )}
       {!p.hasOwner && i && !link && (
-        <div className={s.box}>
-          <p className={s.boxText}>
+        <div className="grid min-w-0 gap-3">
+          <p className={TEXT}>
             <strong>Undangan Owner untuk {i.name}</strong> ({i.email})
           </p>
           {i.state === "pending" ? (
-            <p className={s.boxMuted}>Dibuat oleh {i.requestedBy}. Menunggu persetujuan Pemilik Platform lain.</p>
+            <p className={MUTED}>Dibuat oleh {i.requestedBy}. Menunggu persetujuan Pemilik Platform lain.</p>
           ) : (
-            <p className={s.boxMuted}>Undangan sudah disetujui, berlaku sampai {i.expires}. Tautannya dikirim oleh yang menyetujui. Tautannya hilang? Batalkan undangan ini, lalu buat yang baru.</p>
+            <p className={MUTED}>Undangan sudah disetujui, berlaku sampai {i.expires}. Tautannya dikirim oleh yang menyetujui. Tautannya hilang? Batalkan undangan ini, lalu buat yang baru.</p>
           )}
-          <div className={s.actions}>
+          <div className={ACTIONS}>
             {i.state === "pending" && owner && i.requestedById !== p.me && (
-              <button type="button" className={s.primary} aria-disabled={busy} aria-busy={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
+              <Button type="button" aria-disabled={busy} aria-busy={busy} onClick={() => run("owner-invite-approve", { invitationId: i.id }, (d) => setLink(String(d.link)))}>
                 Setujui Undangan
-              </button>
+              </Button>
             )}
             {maker && (
               <ConfirmButton
@@ -83,8 +81,8 @@ export function TenantActions(p: { tenantId: string; clinic: string; state: stri
       )}
       {!p.hasOwner && !i && maker && <NewInvitation tenantId={p.tenantId} busy={busy} run={run} />}
       {p.hasOwner && (
-        <div className={s.box}>
-          <p className={s.boxText}>
+        <div className="grid min-w-0 gap-3">
+          <p className={TEXT}>
             {p.agreement ? <strong>Owner sudah menyetujui Perjanjian Pengolahan Data.</strong> : <strong>Menunggu Owner mengunggah dan menyetujui Perjanjian Pengolahan Data.</strong>}{" "}
             {p.agreement ? "Penyiapan bisa dimulai." : "Penyiapan bisa dimulai setelah itu."}
           </p>
@@ -93,7 +91,7 @@ export function TenantActions(p: { tenantId: string; clinic: string; state: stri
           )}
         </div>
       )}
-    </section>
+    </FormSection>
   );
 }
 
@@ -101,31 +99,19 @@ function NewInvitation({ tenantId, busy, run }: { tenantId: string; busy: boolea
   return (
     <form
       method="post"
-      className={s.form}
+      className={FORM}
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         run("owner-invite", { tenantId, ownerName: String(f.get("ownerName") ?? "").trim(), ownerEmail: String(f.get("ownerEmail") ?? "").trim() });
       }}
     >
-      <p className={s.boxText}>
+      <p className={TEXT}>
         <strong>Belum ada undangan Owner yang berlaku.</strong> Buat undangan baru; Pemilik Platform lain perlu menyetujuinya.
       </p>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="ownerName">
-          Nama Owner
-        </label>
-        <input className={s.input} id="ownerName" name="ownerName" maxLength={120} placeholder="Masukkan nama lengkap Owner" required />
-      </div>
-      <div className={s.field}>
-        <label className={s.label} htmlFor="ownerEmail">
-          Email Owner
-        </label>
-        <input className={s.input} id="ownerEmail" name="ownerEmail" type="email" maxLength={254} placeholder="Contoh: owner@klinik.id" required />
-      </div>
-      <button type="submit" className={s.primary} aria-disabled={busy}>
-        Buat Undangan Owner
-      </button>
+      <Field id="ownerName" label="Nama Owner">{(c) => <FormInput {...c} name="ownerName" maxLength={120} placeholder="Nama lengkap" required />}</Field>
+      <Field id="ownerEmail" label="Email Owner">{(c) => <FormInput {...c} name="ownerEmail" type="email" maxLength={254} placeholder="nama@klinik.id" required />}</Field>
+      <div className={ACTIONS}><Button type="submit" aria-disabled={busy} aria-busy={busy}>Buat Undangan Owner</Button></div>
     </form>
   );
 }
@@ -133,29 +119,20 @@ function NewInvitation({ tenantId, busy, run }: { tenantId: string; busy: boolea
 function OnboardingStart({ tenantId, enabled, busy, run }: { tenantId: string; enabled: boolean; busy: boolean; run: (a: string, b: unknown) => Promise<void> }) {
   if (!enabled) {
     return (
-      <button type="button" className={s.primary} aria-disabled="true">
-        Mulai Penyiapan
-      </button>
+      <div className={ACTIONS}><Button type="button" aria-disabled="true">Mulai Penyiapan</Button></div>
     );
   }
   return (
     <form
       method="post"
-      className={s.fieldset}
+      className={FORM}
       onSubmit={(e) => {
         e.preventDefault();
         run("tenant-advance", { tenantId, to: "onboarding", reason: String(new FormData(e.currentTarget).get("reason") ?? "").trim() });
       }}
     >
-      <div className={s.field}>
-        <label className={s.label} htmlFor="reason">
-          Catatan
-        </label>
-        <input className={s.input} id="reason" name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai penyiapan" minLength={10} maxLength={500} required />
-      </div>
-      <button type="submit" className={s.primary} aria-disabled={busy}>
-        Mulai Penyiapan
-      </button>
+      <Field id="reason" label="Catatan">{(c) => <FormInput {...c} name="reason" defaultValue="Perjanjian pengolahan data disetujui Owner" placeholder="Tulis catatan mulai penyiapan" minLength={10} maxLength={500} required />}</Field>
+      <div className={ACTIONS}><Button type="submit" aria-disabled={busy} aria-busy={busy}>Mulai Penyiapan</Button></div>
     </form>
   );
 }

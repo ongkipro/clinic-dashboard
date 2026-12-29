@@ -4,11 +4,12 @@
 // markup as the proxy's answer to an address this host does not know (its style carries the nonce of this response). The gate is only read here, never changed.
 import { headers } from "next/headers";
 import Link from "next/link";
+import { buttonVariants } from "../../components/ui/button";
+import { EmptyState } from "../../components/ui/states";
 import { NOT_FOUND_CSS, notFoundBody } from "../../lib/not-found-page";
 import { TersesatScene } from "./_lib/scene";
 import { consoleGate } from "./_lib/server";
-import { ConsoleShell } from "./_lib/shell";
-import s from "./_lib/console.module.css";
+import { ConsoleShell, PageHead } from "./_lib/shell";
 
 const TITLE = "Halaman tidak ditemukan";
 
@@ -26,15 +27,13 @@ export default async function VendorNotFound() {
   if (user) {
     return (
       <ConsoleShell user={user} current="/vendor/tidak-ada" leaf={TITLE}>
-        <div className={`${s.page} @container`}>
-          <h1 className={s.title}>{TITLE}</h1>
-          <div className={s.box}>
-            <TersesatScene />
-            <p className={s.boxText}>Alamat ini tidak ada atau sudah dipindahkan.</p>
-            <Link prefetch={false} className={s.plain} href="/vendor">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+          <PageHead href="" title={TITLE} />
+          <EmptyState message="Alamat ini tidak ada atau sudah dipindahkan." art={<TersesatScene />}>
+            <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-1 no-underline`} href="/vendor">
               Buka Beranda
             </Link>
-          </div>
+          </EmptyState>
         </div>
       </ConsoleShell>
     );

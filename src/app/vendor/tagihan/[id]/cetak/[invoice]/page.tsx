@@ -2,12 +2,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { buttonVariants } from "../../../../../../components/ui/button";
 import { PrintButton } from "../../../../../../components/print/print-button";
 import { billTitle, ServerBill } from "../../../../../../components/print/server-bill";
 import { billPaper } from "../../../../../../modules/vendor/billing/console";
 import { consoleGate, vendorPool } from "../../../../_lib/server";
 import { ConsoleShell, mayOpen, PageHead, PermissionState, RefusedScreen } from "../../../../_lib/shell";
-import s from "../../../../_lib/console.module.css";
 import { when } from "../../../labels";
 
 export const metadata: Metadata = { title: "Cetak Tagihan" };
@@ -30,9 +30,9 @@ export default async function CetakTagihanPage({ params }: { params: Promise<{ i
   const b = r.data.bill;
   return (
     <ConsoleShell user={gate.user} current={HREF} leaf={b.number}>
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead href={HREF} title={billTitle(b)} lead={b.buyer.name}
-          actions={<><Link prefetch={false} className={s.plain} href={`/vendor/tagihan/${id}`}>Kembali ke Tagihan Klinik</Link><PrintButton /></>} />
+          actions={<><Link prefetch={false} className={`${buttonVariants({ variant: "outline" })} no-underline`} href={`/vendor/tagihan/${id}`}>Kembali ke Tagihan Klinik</Link><PrintButton /></>} />
         <ServerBill bill={b} printedBy={r.data.by} printedAt={when(new Date().toISOString())} />
       </div>
     </ConsoleShell>

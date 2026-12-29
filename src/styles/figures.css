@@ -108,7 +108,8 @@
     .figure-stroke, .figure-end, .chart-cursor { stroke: CanvasText; }
     .figure-end.figure-gap { stroke: Canvas; }
     .figure-bar, .figure-shares > i { border: 1px solid CanvasText; }
-    .figure-bar > span, .figure-shares > i[data-has] { background: CanvasText !important; } /* over the utility that colours a bar */
+    .figure-bar rect { fill: CanvasText !important; } /* over the utility that colours a bar */
+    .figure-shares > i[data-has] { background: CanvasText !important; }
     .figure-mark { border: 1px solid CanvasText; }
     .chart-key[aria-pressed="true"] { outline: 2px solid Highlight; }
     .chart-reader .chart-series:not(.recharts-area) path { stroke: CanvasText; }

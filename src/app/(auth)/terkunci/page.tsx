@@ -52,7 +52,7 @@ export default async function TerkunciPage({ searchParams }: { searchParams: Pro
       title="Layar terkunci"
       lead={<LockLead />}
     >
-      <AccountCue auth={getAuth} />
+      {account && <AccountCue auth={getAuth} />}
       <UnlockForm>
         <input type="hidden" name="ke" value={asked} />
         {account && <input type="hidden" name="akun" value={account} />}

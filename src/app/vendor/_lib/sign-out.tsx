@@ -3,16 +3,18 @@
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import s from "./console.module.css";
+import { buttonVariants } from "../../../components/ui/button";
+import { NATIVE_ROW_DANGER } from "../../../components/ui/menu-styles";
 
-export function VendorSignOut() {
+/** `menu`: as a row of the account menu; else a button on a page. */
+export function VendorSignOut({ menu = false }: { menu?: boolean }) {
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   const router = useRouter();
   return (
     <>
       <button
         type="button"
-        className={s.signOut}
+        className={menu ? NATIVE_ROW_DANGER : `${buttonVariants({ variant: "destructive" })} justify-self-start`}
         aria-disabled={state === "busy"}
         onClick={async () => {
           if (state === "busy") return;
@@ -31,10 +33,10 @@ export function VendorSignOut() {
         }}
       >
         <LogOut aria-hidden="true" />
-        <span className={s.signOutLabel}>{state === "busy" ? "Keluar…" : "Keluar"}</span>
+        <span>{state === "busy" ? "Keluar…" : "Keluar"}</span>
       </button>
       {state === "failed" && (
-        <p role="alert" className={s.boxMuted}>
+        <p role="alert" className={`m-0 text-sm text-muted-foreground ${menu ? "px-2 pb-1" : ""}`}>
           Belum dapat keluar. Coba lagi.
         </p>
       )}

@@ -5,8 +5,8 @@
 // vendor auditor (accounts without TOTP: the browser enrols). Clinic A (live from 21 Nov of the previous month) with an owner, finance,
 // Admin Pusat, auditor and a manager; live from the 21st three months back: the first invoice (prorated), two monthly ones and the current
 // month's; one monthly one left issued for the QRIS browser case; the other PAID through the mock (a test-confirmed settlement rule flagged pending_q13 — a fixture, dropped right after, so the gate stays
-// unconfirmed) for the UX-49 receipt; an unknown attempt on the first (provider timeout) so the console shows a review item and the note
-// form; the reminder worker run (UX-43 "Pengingat terkirim"). Clinic B (no invoices). Writes $UI_OUT/seed.json.
+// unconfirmed) for the UX-49 receipt; an unknown attempt on the first (provider timeout) so the console shows its two reviews (unknown; still open
+// after its hourly reads, 0661) and the note form; the reminder worker run (UX-43 "Pengingat terkirim"). Clinic B (no invoices). Writes $UI_OUT/seed.json.
 import { writeFileSync } from "node:fs";
 import { it } from "vitest";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, VENDOR_GROUP_ROLE } from "../../../src/db/rls/context";
@@ -122,6 +122,10 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`update auth_user set two_factor_enabled = false where id = $1`, [people.own.acc]);
   // 0660: a month that was held for the tax decision and has its bill now, so its review can be closed (the unknown attempt above still holds its bill)
   await h.admin.query(`select vendor_billing_review($1, 'tax_status_unknown', null, (select period from vendor_invoices where id = $2))`, [a, paid.id]);
+  // 0661: the hourly reads of that attempt have ended and it is still open, as the daily job finds it ten days later: the review of a late payment
+  await h.admin.query(`select vendor_billing_recover($1, 'seed.t103')`, [new Date(now.getTime() + 10 * 86_400_000)]);
+  const overdue = (await h.admin.query(`select count(*)::int as n from vendor_billing_reviews where tenant_id = $1 and kind = 'attempt_overdue'`, [a])).rows[0].n as number;
+  if (overdue !== 1) throw new Error(`seed: expected one attempt_overdue review, got ${overdue}`);
   // tagihan-server PHASE=B (HYG-AUDIT-70): the fee bearer undecided again once the invoices exist, so the page says "Pembayaran belum
   // tersedia". scripts/ui-run.sh passes the header's VAR=value arguments (PHASE=B) to the seed as well as to the server and the spec.
   if (process.env.PHASE === "B") {

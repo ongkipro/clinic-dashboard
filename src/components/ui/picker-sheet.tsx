@@ -6,6 +6,7 @@ import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import "./layer-press";
+import { usePlainLayers } from "./plain-layers";
 
 /** Handlers for the head of a sheet from below (class overlay-bottom); the sheet is the head's parent. */
 export function useSheetDrag(close: () => void) {
@@ -52,10 +53,12 @@ export function PickerSheet({ slot, open, onOpenChange, title, description, clos
   children: React.ReactNode;
 }) {
   const drag = useSheetDrag(() => onOpenChange(false));
+  const plain = usePlainLayers();
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={!plain}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="overlay-scrim fixed inset-0 z-50" />
+        {/* Radix draws its scrim only for a modal sheet; this one takes the press and the finger, so the page behind does not move. */}
+        {plain ? <div aria-hidden="true" className="overlay-scrim fixed inset-0 z-50 touch-none" /> : <DialogPrimitive.Overlay className="overlay-scrim fixed inset-0 z-50" />}
         <DialogPrimitive.Content
           data-slot={slot}
           onClick={(e) => e.stopPropagation()}

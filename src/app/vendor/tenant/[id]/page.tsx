@@ -7,6 +7,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Facts } from "../../../../components/templates/facts";
+import { FormSection } from "../../../../components/templates/form-page";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
 import { StatusBadge, type StatusTone } from "../../../../components/ui/status-badge";
 import { rupiah } from "../../tagihan/labels";
@@ -17,7 +19,8 @@ import { clinicNames } from "../../../../modules/vendor/tenants/names";
 import { tenantDetail } from "../../../../modules/vendor/tenants/tenants";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { ConsoleShell, mayOpen, PageHead, RefusedScreen, tenantViews, whenWib, ZONE_LABEL } from "../../_lib/shell";
-import { dayWords, NO_NAME, STATE, type State, usedWords, wibDay } from "../tenant-list";
+import { NO_NAME } from "../../../../modules/vendor/home/labels";
+import { dayWords, STATE, type State, usedWords, wibDay } from "../tenant-list";
 import { ClosureSection } from "./closure";
 import { ContactSection, NotesSection } from "./follow-up";
 import { ClinicNameSection } from "./clinic-name";
@@ -25,7 +28,7 @@ import { LifecycleSection } from "./lifecycle-actions";
 import { NextStep } from "./next-step";
 import { TenantActions } from "./tenant-actions";
 import { WhatsappSection } from "./whatsapp";
-import s from "../../_lib/console.module.css";
+import { LINK, RECORD } from "../parts";
 
 export const metadata: Metadata = { title: "Detail Klinik" };
 
@@ -83,25 +86,13 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
       rows={names.map((x) => ({ ...x, at: whenWib(x.requested_at), decidedAt: x.decided_at ? whenWib(x.decided_at) : null }))} />
   );
   const history = t.history.length > 0 && (
-    <section className={s.section} aria-labelledby="riwayat">
-      <h2 id="riwayat" className={s.sectionTitle}>
-        Riwayat status
-      </h2>
-      <dl className={s.facts}>
-        {t.history.toReversed().map((h, i) => (
-          <div key={i}>
-            <dt>{whenWib(h.at)}</dt>
-            <dd>
-              {STATE[h.from as State]?.label ?? h.from} → {STATE[h.to as State]?.label ?? h.to} · {h.reason}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <FormSection id="riwayat" title="Riwayat status" stacked>
+      <Facts rows={t.history.toReversed().map((h) => [whenWib(h.at), `${STATE[h.from as State]?.label ?? h.from} → ${STATE[h.to as State]?.label ?? h.to} · ${h.reason}`] as const)} />
+    </FormSection>
   );
   return (
     <ConsoleShell user={gate.user} current="/vendor/tenant" leaf={name}>
-      <div className={s.page}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead
           href="/vendor/tenant"
           title={name}
@@ -109,8 +100,8 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
           lead={`${t.branches[0] ? `Kode ${t.branches[0].code} · ` : ""}ditambahkan ${wibDay(t.created_at)}`}
         />
         <LinkTabs label="Data klinik" items={tenantViews(gate.user.roles, t.id, "/vendor/tenant")} as="nav" />
-        <div className={`${s.columns} ${s.sideBetween}`}>
-        <div className={s.stack}>
+        <div className={RECORD.between}>
+        <div className={RECORD.main}>
         <NextStep t={t} waiting={waiting} may={{ onboarding: mayOpen(gate.user.roles, "/vendor/onboarding"), health: mayOpen(gate.user.roles, "/vendor/kesehatan") }} />
         <TenantActions
           tenantId={t.id}
@@ -142,109 +133,46 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         )}
         {pending && status}
         {nameWaits && nameSection}
-        {t.notes && (
-          <NotesSection
-            tenantId={t.id}
-            notes={t.notes.map((n) => ({ id: n.id, at: whenWib(n.at), by: n.by, body: n.body, canWithdraw: !n.withdrawn_at && (n.mine || t.my_roles.includes("platform_owner")) }))}
-          />
-        )}
         </div>
-        <div className={s.side}>
+        <div className={RECORD.side}>
         {t.my_roles.some((r) => r !== "vendor_auditor") && (
           <ContactSection tenantId={t.id} contact={t.contact && { name: t.contact.name, position: t.contact.position, whatsapp: t.contact.whatsapp, email: t.contact.email, at: t.contact.updated_at, saved: `${wibDay(t.contact.updated_at)}${t.contact.updated_by ? `, ${t.contact.updated_by}` : ""}` }} />
         )}
-        <section className={s.section} aria-labelledby="ringkasan">
-          <h2 id="ringkasan" className={s.sectionTitle}>
-            Ringkasan
-          </h2>
-          <dl className={s.facts}>
-            <div>
-              <dt>Mulai beroperasi</dt>
-              <dd>{t.go_live_at ? wibDay(t.go_live_at) : "Belum"}</dd>
-            </div>
-            {t.go_live_at && t.state !== "closed" && (
-              <div>
-                <dt>Pemakaian</dt>
-                <dd>{usedWords(t.used_days_7, t.go_live_at)}</dd>
-              </div>
-            )}
-            {t.bill && (
-              <div>
-                <dt>Tagihan server terbuka</dt>
-                <dd>
-                  <Link prefetch={false} className={s.rowLink} href={`/vendor/tagihan/${t.id}`}>
-                    {t.bill.open === 0 ? "Tidak ada" : `${rupiah(t.bill.total)}${t.bill.due_date ? `, jatuh tempo ${dayWords(t.bill.due_date)}` : ""}`}
-                  </Link>
-                </dd>
-              </div>
-            )}
-            {mayOpen(gate.user.roles, "/vendor/domain") && (
-              <div>
-                <dt>Domain situs</dt>
-                <dd>
-                  <Link prefetch={false} className={s.rowLink} href={`/vendor/domain?klinik=${t.id}`}>Lihat domain klinik</Link>
-                </dd>
-              </div>
-            )}
-            {t.last_support && (
-              <div>
-                <dt>Sesi dukungan terakhir</dt>
-                <dd>{wibDay(t.last_support.requested_at)}, {{ pending_approval: "menunggu Owner", active: "sedang aktif", expired: "waktunya habis", ended: "selesai" }[t.last_support.state]}</dd>
-              </div>
-            )}
-            {t.demo && (
-              <div>
-                <dt>Asal</dt>
-                <dd>
-                  <Link prefetch={false} className={s.rowLink} href={`/vendor/pengajuan-demo/${t.demo}`}>Lihat pengajuan demo</Link>
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>Standar akuntansi</dt>
-              <dd>{t.sak === "ep" ? "SAK EP" : "SAK EMKM"}</dd>
-            </div>
-            <div>
-              <dt>Owner</dt>
-              <dd>{t.has_owner ? "Sudah bergabung" : "Belum ada"}</dd>
-            </div>
-            {t.has_owner && t.state !== "closed" && mayOpen(gate.user.roles, "/vendor/pemulihan") && (
-              <div>
-                <dt>Owner tidak bisa masuk</dt>
-                <dd>
-                  <Link prefetch={false} className={s.rowLink} href={`/vendor/pemulihan/ajukan?klinik=${t.id}`}>Pulihkan Akses</Link>
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>Perjanjian Pengolahan Data</dt>
-              <dd>{t.processor_agreement ? "Disetujui Owner" : "Belum disetujui"}</dd>
-            </div>
-          </dl>
-        </section>
+        <FormSection id="ringkasan" title="Ringkasan" stacked>
+          <Facts rows={[
+            ["Mulai beroperasi", t.go_live_at ? wibDay(t.go_live_at) : "Belum"],
+            t.go_live_at && t.state !== "closed" && ["Pemakaian", usedWords(t.used_days_7, t.go_live_at)],
+            t.bill && ["Tagihan server terbuka", (
+              <Link key="tagihan" prefetch={false} className={LINK} href={`/vendor/tagihan/${t.id}`}>
+                {t.bill.open === 0 ? "Tidak ada" : `${rupiah(t.bill.total)}${t.bill.due_date ? `, jatuh tempo ${dayWords(t.bill.due_date)}` : ""}`}
+              </Link>
+            )],
+            mayOpen(gate.user.roles, "/vendor/domain") && ["Domain situs", <Link key="domain" prefetch={false} className={LINK} href={`/vendor/domain?klinik=${t.id}`}>Lihat domain klinik</Link>],
+            t.last_support && ["Sesi dukungan terakhir", `${wibDay(t.last_support.requested_at)}, ${{ pending_approval: "menunggu Owner", active: "sedang aktif", expired: "waktunya habis", ended: "selesai" }[t.last_support.state]}`],
+            t.demo && ["Asal", <Link key="asal" prefetch={false} className={LINK} href={`/vendor/pengajuan-demo/${t.demo}`}>Lihat pengajuan demo</Link>],
+            ["Standar akuntansi", t.sak === "ep" ? "SAK EP" : "SAK EMKM"],
+            ["Owner", t.has_owner ? "Sudah bergabung" : "Belum ada"],
+            t.has_owner && t.state !== "closed" && mayOpen(gate.user.roles, "/vendor/pemulihan") && ["Owner tidak bisa masuk", <Link key="pulih" prefetch={false} className={LINK} href={`/vendor/pemulihan/ajukan?klinik=${t.id}`}>Pulihkan Akses</Link>],
+            ["Perjanjian Pengolahan Data", t.processor_agreement ? "Disetujui Owner" : "Belum disetujui"],
+          ]} />
+        </FormSection>
         {t.branches.length > 0 && (
-          <section className={s.section} aria-labelledby="cabang">
-            <h2 id="cabang" className={s.sectionTitle}>
-              Cabang
-            </h2>
-            <dl className={s.facts}>
-              {t.branches.map((b) => (
-                <div key={b.code}>
-                  <dt>{b.name}</dt>
-                  <dd>
-                    {b.code} · {ZONE_LABEL[b.timezone] ?? b.timezone}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+          <FormSection id="cabang" title="Cabang" stacked>
+            <Facts rows={t.branches.map((b) => [b.name, `${b.code} · ${ZONE_LABEL[b.timezone] ?? b.timezone}`] as const)} />
+          </FormSection>
         )}
         </div>
-        {/* In one column the summary stands above what is only looked up. */}
-        <div className={s.stack}>
+        {/* In one column the summary stands above what is only looked up; what pauses a clinic or lets it leave is the last of all. */}
+        <div className={RECORD.main}>
+          {t.notes && (
+            <NotesSection
+              tenantId={t.id}
+              notes={t.notes.map((n) => ({ id: n.id, at: whenWib(n.at), by: n.by, body: n.body, canWithdraw: !n.withdrawn_at && (n.mine || t.my_roles.includes("platform_owner")) }))}
+            />
+          )}
           {!nameWaits && nameSection}
-          {!pending && status}
           {history}
+          {!pending && status}
         </div>
         </div>
       </div>

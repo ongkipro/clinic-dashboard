@@ -1,22 +1,25 @@
 // Konsol Pengelola › Beranda (/vendor, VENDOR-PLAN 1): what waits today, for the roles this person holds, then the clinics being prepared,
 // the clinics with trouble and why, the bills, the running support sessions and the latest changes. One reader (vendor_console_home, 0401);
 // it returns names, states, codes, dates and counts, never a person of a clinic, an amount or a written reason (TEN-16). A block that is
-// null belongs to a page this person may not open and is left out; an empty block says so.
+// null belongs to a page this person may not open and is left out; an empty block says so. Built from the shared library alone, as Ringkasan
+// Owner of the clinic app (DEC-384). There is no line over time: the reader gives the state of now, and nothing is drawn that it does not give.
 import { Activity, Building2, ClipboardCheck, House, Receipt } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { type BarItem, BarList } from "../../components/dashboard/bar-list";
 import { KpiCard, KpiGrid } from "../../components/dashboard/kpi-card";
 import { DashboardCell, DashboardGrid, DashboardHeader, DashboardPage } from "../../components/dashboard/page";
 import { CardRows, type CardRow } from "../../components/dashboard/rows-card";
 import { CardNote, SectionCard, ShowMore } from "../../components/dashboard/section-card";
+import { buttonVariants } from "../../components/ui/button";
 import { StatusBadge } from "../../components/ui/status-badge";
 import { Tile } from "../../components/ui/tile";
 import { type Home, readHome } from "../../modules/vendor/home/home";
 import { age, calendarDay, inOrder, matterView, type MatterView, NO_NAME } from "../../modules/vendor/home/labels";
 import { reasonWords, stageView } from "../../modules/vendor/tenants/health";
 import { actionLabel, reasonLabel } from "./audit/labels";
-import { FIRST, homeColumns, ROWS } from "./_lib/home-columns";
+import { FIRST, homeColumns, ROWS, STATES } from "./_lib/home-columns";
 import { consoleGate, gateOf, vendorPool } from "./_lib/server";
 import { ConsoleShell, entryOf, mayOpen, RefusedScreen, whenWib } from "./_lib/shell";
 
@@ -40,7 +43,7 @@ function MatterRow({ m }: { m: MatterView }) {
       {m.waits ? (
         <span className="text-xs text-muted-foreground [overflow-wrap:anywhere] max-[699px]:pl-12">{m.waits}</span>
       ) : m.href && (
-        <Link prefetch={false} href={m.href} aria-label={`${m.act}: ${m.title}`} className="press soft-button inline-flex min-h-8 items-center rounded-md px-3 text-sm font-medium no-underline max-[699px]:ml-12 max-md:min-h-[44px] pointer-coarse:min-h-[44px]">{m.act}</Link>
+        <Link prefetch={false} href={m.href} aria-label={`${m.act}: ${m.title}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline max-[699px]:ml-12`}>{m.act}</Link>
       )}
     </li>
   );
@@ -67,6 +70,16 @@ function Queue({ mine }: { mine: MatterView[] }) {
 }
 
 const dueWords = (days: number) => (days < 0 ? `lewat ${N.format(-days)} hari` : days === 0 ? "hari ini" : `${N.format(days)} hari lagi`);
+
+const counted = (key: string, label: string, n: number): BarItem => ({ key, label, value: N.format(n), amount: n });
+/** All clinics by the state they are in now. */
+export const clinicStates = (c: Home["clinics"]): BarItem[] => [counted("live", "Beroperasi", c.live), counted("preparing", "Disiapkan", c.preparing), counted("suspended", "Ditangguhkan", c.suspended), counted("exit", "Dalam proses keluar", c.exit)];
+/** The listed bills by when they are due, from late to later. The reader gives open bills up to 14 days ahead. */
+export const billTimes = (bills: NonNullable<Home["bills"]>): BarItem[] => [
+  counted("late", "Sudah lewat", bills.filter((b) => b.days < 0).length),
+  counted("week", "Hari ini sampai 7 hari lagi", bills.filter((b) => b.days >= 0 && b.days <= 7).length),
+  counted("next", "8 sampai 14 hari lagi", bills.filter((b) => b.days > 7).length),
+];
 
 /** The blocks beside and under the queue; null for a block whose page this person may not open. */
 export function homeBlocks(h: Home, now: Date): { id: string; title: string; link?: { label: string; href: string }; empty: string; rows: CardRow[]; total: number }[] {
@@ -136,11 +149,15 @@ export default async function BerandaPage() {
   const blocks = homeBlocks(h, now).filter((b) => b.id !== "gangguan" || named.length === 0);
   // Two columns that each end with their own content: the work at the left, who is on the way and what happened at the right.
   const mine = matters.filter((m) => !m.waits);
-  const { work, beside } = homeColumns(blocks, mine.length, others.length);
+  const states = h.clinics.live + h.clinics.preparing + h.clinics.suspended + h.clinics.exit > 0 && (
+    <SectionCard id="keadaan" title="Klinik menurut keadaan"><BarList label="Klinik menurut keadaan" items={clinicStates(h.clinics)} /></SectionCard>
+  );
+  const { work, beside } = homeColumns(blocks, mine.length, others.length, states ? STATES : 0);
   const late = h.bills?.filter((b) => b.days < 0).length ?? 0;
   const block = (b: (typeof blocks)[number]) => (
-    <SectionCard key={b.id} id={b.id} title={b.total > 0 ? `${b.title}${b.id === "aktivitas" ? "" : `\u00a0(${N.format(b.total)})`}` : b.title} link={b.total > 0 && b.link ? { ...b.link, quiet: true } : undefined}>
-      {b.total > 0 ? <CardRows label={b.title} rows={b.rows} limit={ROWS} /> : <CardNote>{b.empty}</CardNote>}
+    <SectionCard key={b.id} id={b.id} title={b.total > 0 ? `${b.title}${b.id === "aktivitas" ? "" : `\u00a0(${N.format(b.total)})`}` : b.title} link={b.total > 0 && b.link ? { ...b.link, quiet: true, prefetch: false } : undefined}>
+      {b.id === "tagihan" && h.bills && b.total > 2 && <BarList label="Tagihan menurut jatuh tempo" subject="goods" items={billTimes(h.bills)} />}
+      {b.total > 0 ? <CardRows label={b.title} rows={b.rows.map((r) => ({ ...r, prefetch: false }))} limit={ROWS} /> : <CardNote>{b.empty}</CardNote>}
     </SectionCard>
   );
   const figures = [
@@ -157,7 +174,7 @@ export default async function BerandaPage() {
         <DashboardHeader title="Beranda" scope={TODAY.format(now)} />
         <KpiGrid label="Klinik sekarang" cols={figures.length as 2 | 3 | 4}>{figures}</KpiGrid>
         <DashboardGrid>
-          <DashboardCell span={beside.length > 0 ? { t3: 7, t4: 8 } : { t3: 12 }} start>
+          <DashboardCell span={beside.length > 0 || states ? { t3: 7, t4: 8 } : { t3: 12 }} start>
             <Queue mine={mine} />
             {others.length > 0 && (
               <SectionCard id="menunggu-orang-lain" title="Menunggu orang lain">
@@ -166,7 +183,7 @@ export default async function BerandaPage() {
             )}
             {work.length > 0 && <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 ${work.length > 1 ? "@min-[44em]:grid-cols-2 @min-[44em]:[&>:last-child:nth-child(odd)]:col-span-2" : ""}`}>{work.map(block)}</div>}
           </DashboardCell>
-          {beside.length > 0 && <DashboardCell span={{ t3: 5, t4: 4 }} start>{beside.map(block)}</DashboardCell>}
+          {(beside.length > 0 || states) && <DashboardCell span={{ t3: 5, t4: 4 }} start>{states}{beside.map(block)}</DashboardCell>}
         </DashboardGrid>
       </DashboardPage>
     </ConsoleShell>

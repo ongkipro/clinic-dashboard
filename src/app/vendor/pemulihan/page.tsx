@@ -3,6 +3,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { CardNote, SectionCard } from "../../../components/dashboard/section-card";
+import { type DataColumn, UntilTier } from "../../../components/templates/data-table";
+import { Facts } from "../../../components/templates/facts";
+import { PersonCell } from "../../../components/templates/person";
+import { TableOrRows, WorkRow } from "../../../components/templates/rows";
+import { buttonVariants } from "../../../components/ui/button";
+import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { type RecoveryRow, STATE } from "../../../modules/vendor/recovery/labels";
 import { readRecoveries } from "../../../modules/vendor/recovery/recovery";
@@ -11,7 +19,6 @@ import { consoleGate, vendorPool } from "../_lib/server";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../_lib/shell";
 import { ContactLine, WAY } from "./parts";
 import { RecoveryCard, ReviewButton } from "./row-actions";
-import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Pemulihan Akses" };
 const HREF = "/vendor/pemulihan";
@@ -20,24 +27,26 @@ const ONE_APPROVER = "Baru ada satu Pemilik Platform aktif dengan autentikator. 
 const who = (r: RecoveryRow) => r.person ?? "Nama tidak tersedia";
 const where = (r: RecoveryRow) => (r.tenant_id ? `${r.owner ? "Owner" : "Staf"} ${r.clinic ?? "klinik tanpa nama"}` : "Tim KlinikMu");
 
-// Label and value side by side, so the eye does not cross the whole card.
-const PAIRS = `${s.pairs} @min-[43.75rem]/console:[&>div]:justify-start! @min-[43.75rem]/console:[&_dd]:text-left! @min-[43.75rem]/console:[&_dt]:w-44!`;
+// While a one-time link stands open, copying it is the step, and the button that starts another recovery is a plain one.
+const GIVES_WAY = "group-has-data-one-time-link/page:border-border group-has-data-one-time-link/page:bg-background group-has-data-one-time-link/page:text-foreground group-has-data-one-time-link/page:shadow-xs group-has-data-one-time-link/page:hover:bg-accent group-has-data-one-time-link/page:active:bg-pressed";
 
 function Open({ r, owner, approvers }: { r: RecoveryRow; owner: boolean; approvers: number }) {
   return (
     <RecoveryCard id={r.id} state={r.state} person={who(r)} where={where(r)} vendor={!r.tenant_id} mine={r.mine} self={r.self} owner={owner} approvers={approvers}>
-      <dl className={PAIRS}>
-        {r.wanted_by && <div><dt>Diminta Owner klinik</dt><dd>{r.wanted_by}, {whenWib(r.created_at)}. {r.wanted_note}</dd></div>}
-        {r.asked_by && <div><dt>Diperiksa oleh</dt><dd>{r.asked_by}, {whenWib(r.asked_at!)}</dd></div>}
-        {r.asked_by && <div><dt>Cara memeriksa</dt><dd>{WAY(r.reached_by, r.met_by)}</dd></div>}
-        {r.note && <div><dt>Catatan</dt><dd>{r.note}</dd></div>}
-        {r.contact && <div><dt>Kontak tercatat</dt><dd><ContactLine c={r.contact} /></dd></div>}
-        {r.approved_by && <div><dt>Disetujui oleh</dt><dd>{r.approved_by}, {whenWib(r.approved_at!)}</dd></div>}
-        {/* The time to wait for an approval says nothing about the link that was just made. */}
-        <div className={r.state === "checked" ? "group-data-[state=open]/rec:hidden!" : undefined}><dt>{r.state === "open" ? "Tautan berlaku sampai" : "Ditunggu sampai"}</dt><dd>{whenWib(r.expires_at)}</dd></div>
-      </dl>
+      <div className="min-w-0 text-sm">
+        <Facts rows={[
+          r.wanted_by && ["Diminta Owner klinik", <>{r.wanted_by}, {whenWib(r.created_at)}. {r.wanted_note}</>],
+          r.asked_by && ["Diperiksa oleh", `${r.asked_by}, ${whenWib(r.asked_at!)}`],
+          r.asked_by && ["Cara memeriksa", WAY(r.reached_by, r.met_by)],
+          r.note && ["Catatan", r.note],
+          r.contact && ["Kontak tercatat", <ContactLine key="kontak" c={r.contact} />],
+          r.approved_by && ["Disetujui oleh", `${r.approved_by}, ${whenWib(r.approved_at!)}`],
+          // The time to wait for an approval says nothing about the link that was just made.
+          [r.state === "open" ? "Tautan berlaku sampai" : "Ditunggu sampai", whenWib(r.expires_at), r.state === "checked" ? "group-data-[state=open]/rec:hidden!" : undefined],
+        ]} />
+      </div>
       {r.contact?.recent && r.state !== "open" && (
-        <p className={s.warnNotice}>Kontak klinik ini diubah {whenWib(r.contact.changed_at)}. Cocokkan nomor atau emailnya dengan kontrak yang ditandatangani, bukan dengan konsol.</p>
+        <Notice tone="warning">Kontak klinik ini diubah {whenWib(r.contact.changed_at)}. Cocokkan nomor atau emailnya dengan kontrak yang ditandatangani, bukan dengan konsol.</Notice>
       )}
     </RecoveryCard>
   );
@@ -57,80 +66,63 @@ export default async function RecoveryPage() {
   const open = r.data.rows.filter((x) => !x.closed_at);
   const past = r.data.rows.filter((x) => x.closed_at);
   const review = past.filter((x) => x.state === "used" && !x.reviewed_at && !x.self);
-  const reviewed = (x: RecoveryRow) => x.reviewed_by ? `${x.reviewed_by}, ${whenWib(x.reviewed_at!)}` : x.state !== "used" ? "Tidak perlu" : owner && !x.self ? <ReviewButton id={x.id} person={who(x)} /> : "Menunggu Pemilik Platform";
+  const mayReview = (x: RecoveryRow) => x.state === "used" && !x.reviewed_by && owner && !x.self;
+  const reviewed = (x: RecoveryRow) => x.reviewed_by ? `${x.reviewed_by}, ${whenWib(x.reviewed_at!)}` : x.state !== "used" ? "Tidak perlu" : mayReview(x) ? <ReviewButton id={x.id} person={who(x)} /> : "Menunggu Pemilik Platform";
+  const badge = (x: RecoveryRow) => <StatusBadge tone={STATE[x.state].tone}>{STATE[x.state].label}</StatusBadge>;
+  const under = (x: React.ReactNode) => <span className={`${FIELD_HINT} block`}>{x}</span>;
+  const columns: [DataColumn<RecoveryRow>, ...DataColumn<RecoveryRow>[]] = [
+    { id: "orang", label: "Orang", cell: (x) => <PersonCell name={who(x)} detail={<>{where(x)}<UntilTier at="t4">{`Disetujui: ${x.approved_by ?? "Tidak"}`}</UntilTier></>} /> },
+    { id: "hasil", label: "Hasil", cell: (x) => <>{badge(x)}{x.close_reason && under(x.close_reason)}</> },
+    { id: "diperiksa", label: "Diperiksa", cell: (x) => <>{x.asked_by ?? "Belum"}{x.asked_by && under(WAY(x.reached_by, x.met_by))}</> },
+    { id: "disetujui", label: "Disetujui", at: "t4", cell: (x) => x.approved_by ?? "Tidak" },
+    { id: "selesai", label: "Selesai", cell: (x) => whenWib(x.closed_at!) },
+    { id: "ditinjau", label: "Ditinjau", cell: reviewed },
+  ];
+  const row = (x: RecoveryRow) => (
+    <WorkRow
+      key={x.id}
+      name={who(x)}
+      person
+      badge={badge(x)}
+      detail={(
+        <>
+          <span className="block">{where(x)}</span>
+          {x.close_reason && <span className="block">Alasan: {x.close_reason}</span>}
+          <span className="block">Diperiksa: {x.asked_by ? `${x.asked_by}, ${WAY(x.reached_by, x.met_by)}` : "Belum"}</span>
+          <span className="block">{`Disetujui: ${x.approved_by ?? "Tidak"} · Selesai: ${whenWib(x.closed_at!)}`}</span>
+          {!mayReview(x) && <span className="block">Ditinjau: {reviewed(x)}</span>}
+        </>
+      )}
+      next={mayReview(x) && reviewed(x)}
+    />
+  );
   return (
     <ConsoleShell user={gate.user} current={HREF}>
-      <div className={s.page}>
+      <div className="group/page grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <PageHead
           href={HREF}
           lead="Untuk Owner, akun di beberapa klinik, dan anggota tim yang tidak bisa masuk lagi. Staf satu klinik dipulihkan oleh Owner kliniknya."
-          actions={<Link prefetch={false} className={`${s.primary} ${s.givesWay}`} href={`${HREF}/ajukan`}>Ajukan Pemulihan</Link>}
+          actions={<Link prefetch={false} className={`${buttonVariants()} ${GIVES_WAY} no-underline`} href={`${HREF}/ajukan`}>Ajukan Pemulihan</Link>}
         />
+        {r.data.approvers < 2 && (
+          <Notice tone="warning" action={owner && <Link prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`} href="/vendor/tim">Buka Tim</Link>}>{ONE_APPROVER}</Notice>
+        )}
         <Attentions items={[
-          r.data.approvers < 2 && { href: owner ? "/vendor/tim" : undefined, goes: "Buka Tim", text: ONE_APPROVER },
           owner && review.length > 0 && { href: "#riwayat", text: `${review.length} pemulihan sudah dipakai dan perlu ditinjau.` },
         ]} />
         {open.length === 0 && past.length === 0 ? (
           <ListEmpty title="Belum ada pemulihan akses.">Ajukan bila seorang Owner menghubungi KlinikMu karena lupa kata sandi atau kehilangan ponselnya.</ListEmpty>
         ) : (
-          <section className={s.section} aria-labelledby="berjalan">
-            <h2 id="berjalan" className={s.sectionTitle}>Sedang berjalan</h2>
-            {open.length === 0 ? <div className={s.box}><p className={s.boxMuted}>Tidak ada yang menunggu.</p></div> : (
-              <ul className={s.rows} aria-label="Pemulihan yang berjalan">{open.map((x) => <Open key={x.id} r={x} owner={owner} approvers={r.data.approvers} />)}</ul>
+          <SectionCard id="berjalan" title="Sedang berjalan">
+            {open.length === 0 ? <CardNote>Tidak ada yang menunggu.</CardNote> : (
+              <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0" aria-label="Pemulihan yang berjalan">{open.map((x) => <Open key={x.id} r={x} owner={owner} approvers={r.data.approvers} />)}</ul>
             )}
-          </section>
+          </SectionCard>
         )}
         {past.length > 0 && (
-          <section className={s.section} aria-labelledby="riwayat">
-            <h2 id="riwayat" className={s.sectionTitle}>Riwayat</h2>
-            <div className={s.tableWrap} role="region" aria-label="Riwayat pemulihan akses" tabIndex={0}>
-              <table className={s.table}>
-                <caption className="sr-only">Riwayat pemulihan akses</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Orang</th>
-                    <th scope="col">Hasil</th>
-                    <th scope="col">Diperiksa</th>
-                    <th scope="col">Disetujui</th>
-                    <th scope="col">Selesai</th>
-                    <th scope="col">Ditinjau</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {past.map((x) => (
-                    <tr key={x.id} data-recovery={x.id} data-state={x.state}>
-                      <th scope="row">{who(x)}<p className={`${s.help} font-normal`}>{where(x)}</p></th>
-                      <td><StatusBadge tone={STATE[x.state].tone}>{STATE[x.state].label}</StatusBadge>{x.close_reason && <p className={s.help}>{x.close_reason}</p>}</td>
-                      <td>{x.asked_by ?? "Belum"}{x.asked_by && <p className={s.help}>{WAY(x.reached_by, x.met_by)}</p>}</td>
-                      <td>{x.approved_by ?? "Tidak"}</td>
-                      <td>{whenWib(x.closed_at!)}</td>
-                      <td>{reviewed(x)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ul className={s.cards} aria-label="Riwayat pemulihan akses">
-              {past.map((x) => (
-                <li key={x.id} className={s.card}>
-                  <div className={s.rowHead}>
-                    <div>
-                      <p className={s.cardTitle}>{who(x)}</p>
-                      <p className={s.help}>{where(x)}</p>
-                    </div>
-                    <StatusBadge tone={STATE[x.state].tone}>{STATE[x.state].label}</StatusBadge>
-                  </div>
-                  <dl className={s.pairs}>
-                    {x.close_reason && <div><dt>Alasan</dt><dd>{x.close_reason}</dd></div>}
-                    <div><dt>Diperiksa</dt><dd>{x.asked_by ?? "Belum"}{x.asked_by && <p className={s.help}>{WAY(x.reached_by, x.met_by)}</p>}</dd></div>
-                    <div><dt>Disetujui</dt><dd>{x.approved_by ?? "Tidak"}</dd></div>
-                    <div><dt>Selesai</dt><dd>{whenWib(x.closed_at!)}</dd></div>
-                    <div><dt>Ditinjau</dt><dd>{reviewed(x)}</dd></div>
-                  </dl>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <SectionCard id="riwayat" title="Riwayat">
+            <TableOrRows label="Riwayat pemulihan akses" columns={columns} rows={past} rowKey={(x) => x.id} mark={(x) => ({ "data-recovery": x.id, "data-state": x.state })} row={row} from="48em" />
+          </SectionCard>
         )}
       </div>
     </ConsoleShell>

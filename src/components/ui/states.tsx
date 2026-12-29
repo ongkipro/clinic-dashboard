@@ -37,9 +37,9 @@ export function LoadingList({ rows = 3, label = "Memuat", record }: { rows?: num
 
 // Volum's state block: a tile in the colour of the page's subject (neutral for a closed page, red icon for an error), one line and one
 // action, centred on a white card. An error stands there from the first frame.
-function Panel({ children, role, icon }: { children: React.ReactNode; role: "status" | "alert"; icon: React.ReactNode }) {
+function Panel({ children, role, icon, state }: { children: React.ReactNode; role: "status" | "alert"; icon: React.ReactNode; state?: string }) {
   return (
-    <div role={role} className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-[var(--radius-group)] border border-border bg-card px-4 py-10 text-center">
+    <div role={role} data-state={state} className="flex min-w-0 flex-col items-center justify-center gap-3 rounded-[var(--radius-group)] border border-border bg-card px-4 py-10 text-center">
       {icon}
       {children}
     </div>
@@ -48,9 +48,10 @@ function Panel({ children, role, icon }: { children: React.ReactNode; role: "sta
 const LINE = "m-0 max-w-md text-sm font-medium text-foreground [overflow-wrap:anywhere]";
 
 // "Belum ada {objek}." + primary action. art: a scene (src/components/art) in place of the icon. children: a link to where the rows are.
-export function EmptyState({ message, action, onAction, art, children }: { message: string; action?: string; onAction?: () => void; art?: React.ReactNode; children?: React.ReactNode }) {
+// `state`: which empty it is, for a list that draws "empty" and "filtered-empty" with the same part (the console).
+export function EmptyState({ message, action, onAction, art, state, children }: { message: string; action?: string; onAction?: () => void; art?: React.ReactNode; state?: string; children?: React.ReactNode }) {
   return (
-    <Panel role="status" icon={art ?? <StateTile of="empty" />}>
+    <Panel role="status" state={state} icon={art ?? <StateTile of="empty" />}>
       <p className={LINE}>{message}</p>
       {action && (
         <Button size="sm" className="mt-1" onClick={onAction}>

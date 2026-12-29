@@ -27,5 +27,5 @@ export const viewport: Viewport = { themeColor: "#F5F7FF" };
 export default async function VendorRoot({ children }: { children: React.ReactNode }) {
   await connection();
   const kept = (await cookies()).get(RAIL_COOKIE)?.value;
-  return <RailFrame kept={kept === "1" ? true : kept === "0" ? false : undefined}><FieldCheck />{children}</RailFrame>;
+  return <RailFrame kept={kept === "1"}><FieldCheck />{children}</RailFrame>;
 }

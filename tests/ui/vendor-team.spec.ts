@@ -237,7 +237,43 @@ async function run() {
     const sariRow = a.p.locator('tr:visible:has-text("Sari Onboarding")') as Scope;
     await sariRow.getByRole("button", { name: "Aksi untuk Sari Onboarding" }).click();
     await sariRow.getByRole("button", { name: "Ubah Peran" }).click();
-    const editor = a.p.locator('tr:visible:has-text("Sari Onboarding") fieldset') as Scope;
+    const editor = a.p.getByRole("dialog", { name: "Ubah Peran" }) as Scope;
+    await editor.getByRole("group", { name: "Peran Sari Onboarding" }).waitFor();
+    // Escape and Batal close it and give the focus back to the row's "..." button.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page is typed by hand above; this needs its keyboard and routes
+    const pg = a.p as any;
+    const back = () => pg.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Aksi untuk Sari Onboarding");
+    const reopen = async () => {
+      await a.p.waitForTimeout(600); // a second press at the same place within 450 ms is no press (components/ui/layer-press.ts)
+      await sariRow.getByRole("button", { name: "Aksi untuk Sari Onboarding" }).click();
+      await sariRow.getByRole("button", { name: "Ubah Peran" }).click();
+      await editor.waitFor();
+    };
+    await pg.keyboard.press("Escape");
+    await editor.waitFor({ state: "hidden" });
+    flow.push(["Ubah Peran: Escape gives the focus back to the row's menu button", await back()]);
+    await reopen();
+    await editor.getByRole("button", { name: "Batal" }).click();
+    await editor.waitFor({ state: "hidden" });
+    flow.push(["Ubah Peran: Batal gives the focus back to the row's menu button", await back()]);
+    // The code is asked for above this dialog, and what was chosen stays.
+    await reopen();
+    await pg.route("**/vendor/api/console/staff-roles", (r: { fulfill(o: object): Promise<void> }) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ ok: false, code: "ERR_FORBIDDEN", reason: "totp_not_verified" }) }));
+    await editor.getByLabel("Dukungan", { exact: true }).check();
+    await editor.getByRole("button", { name: "Simpan Peran" }).click();
+    await a.p.waitForTimeout(600);
+    await editor.getByRole("group", { name: "Simpan Peran" }).getByRole("button", { name: "Simpan Peran" }).click();
+    const code = a.p.locator('dialog[open] [name="code"]');
+    await code.waitFor();
+    flow.push(["the code prompt stands above the dialog of the row", await pg.evaluate(() => {
+      const r = document.querySelector('dialog[open] [name="code"]')!.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("dialog")?.getAttribute("aria-labelledby") === "kode-lagi";
+    })]);
+    await pg.keyboard.press("Escape");
+    await code.waitFor({ state: "hidden" });
+    flow.push(["closed without a code, the dialog of the row keeps what was chosen", await pg.getByRole("dialog", { name: "Ubah Peran" }).getByLabel("Dukungan", { exact: true }).isChecked()]);
+    await pg.unroute("**/vendor/api/console/staff-roles");
+    await pg.getByRole("dialog", { name: "Ubah Peran" }).getByLabel("Dukungan", { exact: true }).uncheck();
     await editor.getByRole("button", { name: "Simpan Peran" }).click();
     await a.p.getByRole("alert").getByText("Peran belum diubah.").waitFor();
     flow.push(["Ubah Peran refuses an unchanged list without asking", (await a.p.getByRole("group", { name: "Simpan Peran" }).count()) === 0]);
@@ -246,7 +282,7 @@ async function run() {
     await measure(a.p, "tim-peran-390", "tim-peran-390");
     await a.p.setViewportSize({ width: 1440, height: 900 });
     await editor.getByRole("button", { name: "Simpan Peran" }).click();
-    const ask = a.p.locator('tr:visible:has-text("Sari Onboarding") [role=group][aria-label="Simpan Peran"]') as Scope;
+    const ask = editor.getByRole("group", { name: "Simpan Peran" }) as Scope;
     const question = await ask.innerText();
     await ask.getByRole("button", { name: "Simpan Peran" }).click();
     await a.p.waitForURL(/\/vendor\/tim\?ok=peran$/);

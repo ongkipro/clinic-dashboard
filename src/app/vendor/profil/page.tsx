@@ -8,16 +8,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { PintuKhususScene } from "../_lib/scene";
+import { SectionCard } from "../../../components/dashboard/section-card";
+import { FormColumns, FormRow, FormSection } from "../../../components/templates/form-page";
+import { buttonVariants } from "../../../components/ui/button";
 import { LinkTabs } from "../../../components/ui/link-tabs";
+import { Notice } from "../../../components/ui/notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { formatPhone } from "../../../lib/phone";
 import { blockerLabel } from "../../../modules/vendor/checklist/labels";
 import { readVendorProfile } from "../../../modules/vendor/console/console";
 import { consoleGate, vendorPool } from "../_lib/server";
-import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
+import { ConsoleShell, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam } from "../_lib/shell";
 import { EvidenceList, IpAllowlistEditor, IpEnforcementForm, ProfileForm, ResidencyForm, StorageForm } from "./profile-forms";
 import { SETTINGS_HREF } from "../tagihan/pengaturan/labels";
-import s from "../_lib/console.module.css";
 
 export const metadata: Metadata = { title: "Profil Perusahaan" };
 
@@ -50,6 +53,11 @@ const blocker = (b: string) => {
   if (kind === "storage_undeclared" && STORAGE_KIND[key]) return `Lokasi ${STORAGE_KIND[key].toLowerCase()} belum diisi`;
   return BLOCKER[b] ?? blockerLabel(`vendor:${b}`);
 };
+// What blocks the opening, under the part of this page where it is put right.
+const partOf = (b: string) => (b.startsWith("placeholder:") ? "Identitas" : /^(storage_undeclared:|residency_)/.test(b) ? "Lokasi Data" : "Lainnya");
+const PAGE = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4";
+const PRIMARY = `${buttonVariants()} no-underline`;
+const OUTLINE = `${buttonVariants({ variant: "outline" })} no-underline`;
 // The tabs; the first one has no ?bagian=.
 const TABS = [
   { key: "identitas", label: "Identitas" },
@@ -109,14 +117,9 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
   if (!res.ok) {
     if (res.reason === "role_not_held") return denied();
     return shell(
-      <div className={s.page}>
+      <div className={PAGE}>
         {head}
-        <div className={s.box} role="alert" data-state="error">
-          <p className={s.boxText}>Profil perusahaan belum bisa dimuat.</p>
-          <Link prefetch={false} href={HREF} className={s.plain}>
-            Coba Lagi
-          </Link>
-        </div>
+        <Notice tone="danger" data-state="error" action={<Link prefetch={false} href={HREF} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Coba Lagi</Link>}>Profil perusahaan belum bisa dimuat.</Notice>
       </div>,
     );
   }
@@ -132,10 +135,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
       ? "Tidak diperlukan (semua data di Indonesia)"
       : "Belum ditetapkan";
   const fact = (label: string, value: React.ReactNode) => (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
+    <FormRow key={label} label={label}><span className="text-sm [overflow-wrap:anywhere]">{value}</span></FormRow>
   );
 
   // The checksum of evidence waiting for this person's decision never leaves the server: the decider picks the document himself.
@@ -149,14 +149,7 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
   const approved = items.filter((e) => e.state === "approved" && e.current && !e.expired).length;
 
   const identity = (
-    <section className={s.section} aria-labelledby="identitas">
-      <div className={s.sectionHead}>
-        <h2 id="identitas" className={s.sectionTitle}>Identitas</h2>
-        <Link prefetch={false} href={tabHref("identitas", "profil")} className={s.primary}>
-          Ubah Identitas
-        </Link>
-      </div>
-      <dl className={s.facts}>
+    <FormSection id="identitas" title="Identitas" action={<Link prefetch={false} href={tabHref("identitas", "profil")} className={PRIMARY}>Ubah Identitas</Link>}>
         {fact("Badan usaha", mark("legal_name", profile.legalName))}
         {fact("NIB", mark("nib", profile.nib))}
         {fact("PSE", mark("pse_number", profile.pseNumber))}
@@ -166,49 +159,39 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
         {fact("Kebijakan privasi", mark("privacy_url", profile.privacyUrl))}
         {fact("Email dukungan", mark("support_email", profile.supportEmail))}
         {fact("Telepon dukungan", mark("support_phone", formatPhone(profile.supportPhone)))}
-        {fact("Status PKP", <>{profile.isPkp ? `PKP sejak ${date(profile.pkpEffectiveFrom)}` : "Non-PKP"}. Diatur di halaman <Link prefetch={false} href={SETTINGS_HREF} className={s.inlineLink}>Pajak & Rekening</Link></>)}
-      </dl>
-    </section>
+        {fact("Status PKP", <>{profile.isPkp ? `PKP sejak ${date(profile.pkpEffectiveFrom)}` : "Non-PKP"}. Diatur di halaman <Link prefetch={false} href={SETTINGS_HREF} className="font-medium text-primary underline underline-offset-2">Pajak & Rekening</Link></>)}
+    </FormSection>
   );
   const compliance = (
-    <section className={s.section} aria-labelledby="kepatuhan">
-      <h2 id="kepatuhan" className={s.sectionTitle}>Bukti kepatuhan</h2>
-      <p className={s.boxMuted}>
-        Bukti berlaku setelah disetujui Pemilik Platform lain. Data pasien nyata baru bisa dibuka setelah contoh perjanjian pengolahan data disetujui.
-      </p>
+    <SectionCard id="kepatuhan" title="Bukti kepatuhan" description="Bukti berlaku setelah disetujui Pemilik Platform lain. Data pasien nyata baru bisa dibuka setelah contoh perjanjian pengolahan data disetujui.">
       <EvidenceList items={items} />
-    </section>
+    </SectionCard>
   );
   const storage = (
-    <section className={s.section} aria-labelledby="lokasi">
-      <div className={s.sectionHead}>
-        <h2 id="lokasi" className={s.sectionTitle}>Lokasi penyimpanan data</h2>
-        <div className={s.actions}>
-          <Link prefetch={false} href={tabHref("lokasi", "pendapat")} className={s.plain}>
-            Catat Pendapat Hukum
-          </Link>
-          <Link prefetch={false} href={tabHref("lokasi", "lokasi")} className={s.primary}>
-            Ubah Lokasi
-          </Link>
+    <FormSection
+      id="lokasi"
+      title="Lokasi penyimpanan data"
+      action={(
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link prefetch={false} href={tabHref("lokasi", "pendapat")} className={OUTLINE}>Catat Pendapat Hukum</Link>
+          <Link prefetch={false} href={tabHref("lokasi", "lokasi")} className={PRIMARY}>Ubah Lokasi</Link>
         </div>
-      </div>
-      {profile.storageLocations.length === 0 && <ListEmpty title="Belum ada lokasi penyimpanan tercatat." />}
-      <dl className={s.facts}>
-        {profile.storageLocations.map((loc) => (
-          <div key={`${loc.kind}-${loc.provider}-${loc.region}`}>
-            <dt>{STORAGE_KIND[loc.kind] ?? loc.kind}</dt>
-            <dd>{`${loc.provider} · ${loc.region} (${COUNTRY[loc.country] ?? loc.country})`}</dd>
-          </div>
-        ))}
-        {fact("Pendapat hukum lokasi data", opinion)}
-      </dl>
-    </section>
+      )}
+    >
+      {profile.storageLocations.length === 0 && <p className="m-0 text-sm text-muted-foreground">Belum ada lokasi penyimpanan tercatat.</p>}
+      {profile.storageLocations.map((loc) => (
+        <FormRow key={`${loc.kind}-${loc.provider}-${loc.region}`} label={STORAGE_KIND[loc.kind] ?? loc.kind}>
+          <span className="text-sm [overflow-wrap:anywhere]">{`${loc.provider} · ${loc.region} (${COUNTRY[loc.country] ?? loc.country})`}</span>
+        </FormRow>
+      ))}
+      {fact("Pendapat hukum lokasi data", opinion)}
+    </FormSection>
   );
   const network = (
-    <div className={s.stack}>
+    <>
       <IpEnforcementForm on={ipEnforced} count={allowlistCount} />
       <IpAllowlistEditor on={ipEnforced} ranges={allowlist ?? []} />
-    </div>
+    </>
   );
   const body = {
     identitas: edit === "profil" ? (
@@ -227,40 +210,39 @@ export default async function ProfilPage({ searchParams }: { searchParams: Promi
     jaringan: network,
   }[tab];
 
+  const blocked = ["Identitas", "Lokasi Data", "Lainnya"].map((part) => ({ part, items: goLiveBlockers.filter((b) => partOf(b) === part) })).filter((g) => g.items.length > 0);
+  // Two separate answers: vendor_go_live_blockers() never looks at the evidence, so its green line must not stand for it.
+  const opening = (
+    <FormSection id="gerbang" title="Syarat mulai beroperasi" foot={<Link prefetch={false} href="/vendor/onboarding" className={OUTLINE}>Buka Penyiapan</Link>}>
+      <FormRow label="Profil dan lokasi data">
+        <StatusBadge tone={goLiveBlockers.length === 0 ? "success" : "warning"}>
+          {goLiveBlockers.length === 0 ? "Lengkap" : `${goLiveBlockers.length} belum lengkap`}
+        </StatusBadge>
+      </FormRow>
+      {blocked.length > 0 && (
+        <div role="group" aria-label="Yang masih menghalangi klinik mulai beroperasi" className="grid min-w-0 gap-4">
+          {blocked.map((g) => (
+            <div key={g.part} className="grid min-w-0 gap-1.5">
+              <h3 className="m-0 text-xs font-medium text-muted-foreground">{g.part}</h3>
+              <ul className="m-0 grid min-w-0 list-disc gap-1 pl-5 text-sm marker:text-warning">
+                {g.items.map((b) => <li key={b} className="[overflow-wrap:anywhere]">{blocker(b)}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <FormRow label="Bukti kepatuhan">
+        <StatusBadge tone={items.length > 0 && approved === items.length ? "success" : "warning"}>{`${approved} dari ${items.length} disetujui`}</StatusBadge>
+      </FormRow>
+    </FormSection>
+  );
+
   return shell(
-    <div className={s.page}>
+    <div className={PAGE}>
       {head}
-      {done && <p className={s.notice} role="status">{done}</p>}
+      {done && <Notice tone="success">{done}</Notice>}
       <LinkTabs as="nav" label="Bagian profil perusahaan" items={TABS.map((x) => ({ label: x.label, href: tabHref(x.key), active: x.key === tab }))} />
-      <div className={s.columns}>
-      <div className={s.stack}>{body}</div>
-      <div className={s.side}>
-      <section className={s.section} aria-labelledby="gerbang">
-        <h2 id="gerbang" className={s.sectionTitle}>Syarat mulai beroperasi</h2>
-        {/* Two separate answers: vendor_go_live_blockers() never looks at the evidence, so its green line must not stand for it. */}
-        <dl className={s.facts}>
-          {fact("Profil dan lokasi data", (
-            <StatusBadge tone={goLiveBlockers.length === 0 ? "success" : "warning"}>
-              {goLiveBlockers.length === 0 ? "Lengkap" : `${goLiveBlockers.length} belum lengkap`}
-            </StatusBadge>
-          ))}
-          {fact("Bukti kepatuhan", (
-            <StatusBadge tone={items.length > 0 && approved === items.length ? "success" : "warning"}>{`${approved} dari ${items.length} disetujui`}</StatusBadge>
-          ))}
-        </dl>
-        {goLiveBlockers.length > 0 && (
-          <ul className={s.facts} aria-label="Yang masih menghalangi klinik mulai beroperasi">
-            {goLiveBlockers.map((b) => (
-              <li key={b} className={s.blockerRow}>
-                {blocker(b)}
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link prefetch={false} href="/vendor/onboarding" className={s.plain}>Buka Penyiapan</Link>
-      </section>
-      </div>
-      </div>
+      <FormColumns side={opening}>{body}</FormColumns>
     </div>,
   );
 }

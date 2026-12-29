@@ -22,7 +22,9 @@ describe("Tenant list", () => {
 
   it("links a health problem to Kesehatan Sistem only for a role that may open it, and never a healthy tenant", () => {
     expect(links(renderToStaticMarkup(TenantList({ rows })))).toBe(0);
-    expect(links(renderToStaticMarkup(TenantList({ rows, healthLink: true })))).toBe(2); // table and cards, the one problem
+    const html = renderToStaticMarkup(TenantList({ rows, healthLink: true }));
+    // the one problem, once in the table and once in the rows of a narrow page (the last list; DataTable's own list is never shown here)
+    expect([links(html.slice(0, html.indexOf("</table>"))), links(html.slice(html.lastIndexOf('<ul aria-label="Daftar klinik"')))]).toEqual([1, 1]);
   });
 
   it("says why, never only that something is wrong, and tells two clinics of one name apart", () => {
@@ -142,8 +144,10 @@ describe("locked checklist", () => {
 describe("Tim Vendor rows", () => {
   const member = (id: string, state: "active" | "suspended" | "exited") => ({ id, name: `Staf ${id}`, email: `${id}@vendor-sintetis.test`, state, totp: true, roles: ["support" as const],
     since: "2026-01-01T00:00:00Z", last_seen: null, reviewed_at: null, reviewed_by: null, review_due: state === "active", seen: "Belum pernah", reviewed: "Belum pernah", unused: true });
-  const html = renderToStaticMarkup(createElement(TeamView, { me: "a", invitations: [], staff: [member("a", "active"), member("b", "active"), member("c", "suspended"), member("d", "exited")] }));
-  const times = (x: string) => html.split(x).length - 1; // each row stands in the table and in the narrow list
+  const html = renderToStaticMarkup(createElement(TeamView, { title: "Tim", lead: "Orang KlinikMu.", me: "a", invitations: [], staff: [member("a", "active"), member("b", "active"), member("c", "suspended"), member("d", "exited")] }));
+  // each row stands in the table and in the rows of a narrow page (the last list; DataTable's own list is never shown here)
+  const shown = html.slice(0, html.indexOf("</table>")) + html.slice(html.lastIndexOf('<ul aria-label="Anggota tim"'));
+  const times = (x: string) => shown.split(x).length - 1;
 
   it("offers a menu only for another member who has not left, with the one state change that fits", () => {
     expect([times('aria-label="Aksi untuk Staf b"'), times('aria-label="Aksi untuk Staf c"')]).toEqual([2, 2]);

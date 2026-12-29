@@ -110,7 +110,7 @@ const GET_FORMS: Record<string, string[]> = {
   ],
   "src/app/vendor/pemulihan/ajukan/page.tsx": ["klinik"],
   "src/app/vendor/tenant/tenant-list.tsx": ["<Search> cari status"], // the vendor's list of clinics: a clinic's name or code, and a state code; no patient
-  "src/app/vendor/audit/page.tsx": ["<FormDateRangePicker> <Link> hasil lihat orang peran tenant"],
+  "src/app/vendor/audit/page.tsx": ["<FilterFields> <FormDateRangePicker> hasil lihat orang peran tenant"],
   "src/components/templates/templates.tsx": ["{k} {p.search.name}"], // ListPage's search
 };
 

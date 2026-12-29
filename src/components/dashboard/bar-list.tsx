@@ -4,6 +4,7 @@
 // card three or more items stand two beside each other (read by row), so a value never stands far from its label.
 import { cn } from "cn";
 import Link from "next/link";
+import { Meter } from "./meter";
 import { SUBJECT_CLASS, type Subject } from "../../styles/subject";
 
 export type BarItem = { key: string; label: string; value: string; amount: number | null; note?: string; href?: string };
@@ -23,7 +24,7 @@ export function BarList({ label, items, aging, subject = "main" }: { label: stri
           <li key={i.key} data-bar={i.key} className="grid min-w-0 max-w-[35em] content-start gap-1.5">
             {i.href ? <Link href={i.href} className={cn(line, "relative min-h-0! text-primary no-underline after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] hover:underline max-md:after:-inset-y-3 pointer-coarse:after:-inset-y-3")}>{text}</Link> : <span className={cn(line, "text-foreground")}>{text}</span>}
             <span aria-hidden="true" className="figure-bar block h-2 overflow-hidden rounded-full bg-(--c-soft)">
-              {max > 0 && (i.amount ?? 0) > 0 && <span className={cn("block h-full rounded-full bg-(--c)", aging && AGE[n])} style={{ width: `${Math.max(2, ((i.amount ?? 0) * 100) / max)}%` }} />}
+              {max > 0 && (i.amount ?? 0) > 0 && <Meter percent={((i.amount ?? 0) * 100) / max} className={cn("fill-(--c)", aging && AGE[n])} />}
             </span>
             {i.note && <span className="text-xs text-muted-foreground">{i.note}</span>}
           </li>

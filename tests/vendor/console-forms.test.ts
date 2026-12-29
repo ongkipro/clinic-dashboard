@@ -89,6 +89,9 @@ function stubDownloadDom() {
   return { createdLinks, revokedUrls, capturedBlobs };
 }
 
+/** The words of a Notice (components/ui/notice.tsx), without its sign. */
+const said = (html: string, role: "alert" | "status") => new RegExp(`<div role="${role}"[^>]*>(.*?)</div></div>|$`).exec(html)![1]?.replace(/<svg.*?<\/svg>|<[^>]+>/g, "");
+
 describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
   beforeEach(() => {
     hookState.slots = [];
@@ -133,7 +136,7 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
     expect(createdLinks).toMatchObject([{ href: "blob:audit-export-1", download: "catatan-aktivitas.csv", clicked: true }]);
     expect(revokedUrls).toEqual(["blob:audit-export-1"]);
     expect(await capturedBlobs[0].text()).toBe("id,at\r\n1,2026-11-26T00:00:00Z\r\n");
-    expect(html).toContain('role="status">Berkas catatan-aktivitas.csv diunduh.</p>');
+    expect(said(html, "status")).toBe("Berkas catatan-aktivitas.csv diunduh.");
     expect(html).not.toContain('role="alert"');
   });
 
@@ -148,7 +151,7 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
     const html = htmlOf(renderTree(AuditExportForm, applied));
 
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(html).toContain('role="alert">Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.</p>');
+    expect(said(html, "alert")).toBe("Tanggal mulai tidak boleh lebih akhir dari tanggal selesai.");
     expect(html).not.toContain('role="status"');
   });
 
@@ -169,9 +172,7 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
     const html = htmlOf(renderTree(AuditExportForm, { tenantId: T1 }));
 
     expect(createdLinks).toHaveLength(0);
-    expect(html).toContain(
-      'role="alert">Perlu kode autentikator untuk ini. Tekan tombolnya lagi, lalu masukkan kodenya.</p>',
-    );
+    expect(said(html, "alert")).toBe("Perlu kode autentikator untuk ini. Tekan tombolnya lagi, lalu masukkan kodenya.");
     expect(html).not.toContain('role="status"');
   });
 
@@ -195,7 +196,7 @@ describe("T-129 + HYG-024: AuditExportForm HTTP-boundary submissions", () => {
     const html = htmlOf(renderTree(AuditExportForm, { tenantId: T1 }));
 
     expect(createdLinks).toHaveLength(0);
-    expect(html).toContain('role="alert">Koneksi terputus. Coba Lagi.</p>');
+    expect(said(html, "alert")).toBe("Koneksi terputus. Coba Lagi.");
     expect(html).not.toContain('role="status"');
   });
 });
@@ -255,7 +256,7 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     });
     expect(hookState.refresh).toHaveBeenCalledTimes(1);
     expect(findAll(afterTree, (el) => el.props.id === "tpl-body")[0].props.value).toBe("");
-    expect(html).toContain('role="status">Dokumen v2 disimpan dan diaktifkan.</p>');
+    expect(html).toMatch(/role="status"[^>]*>(?:(?!<\/div>).)*<div[^>]*>Dokumen v2 disimpan dan diaktifkan\.<\/div>/);
     expect(html).not.toContain('role="alert"');
   });
 
@@ -293,9 +294,7 @@ describe("T-129 + HYG-024: TemplateSaveForm HTTP-boundary submissions (via real 
     const html = htmlOf(renderTree(TemplateSaveForm, {}));
 
     expect(hookState.refresh).not.toHaveBeenCalled();
-    expect(html).toContain(
-      'role="alert">Perlu kode autentikator untuk ini. Tekan tombolnya lagi, lalu masukkan kodenya.</p>',
-    );
+    expect(html).toMatch(/role="alert"[^>]*>(?:(?!<\/div>).)*<div[^>]*>Perlu kode autentikator untuk ini\. Tekan tombolnya lagi, lalu masukkan kodenya\.<\/div>/);
     expect(html).not.toContain('role="status"');
   });
 });

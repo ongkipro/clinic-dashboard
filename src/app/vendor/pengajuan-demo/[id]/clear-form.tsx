@@ -1,42 +1,30 @@
 "use client";
-// Hapus Data Pemohon (ACCESS-14, 0228): the applicant asked for it. Two steps: the button opens the
-// question, the second one clears. The database checks the role, the step-up and the state shown here, and logs it.
+// Hapus Data Pemohon (ACCESS-14, 0228): the applicant asked for it. Two steps, as every irreversible action (_lib/confirm-button.tsx). The database
+// checks the role, the step-up and the state shown here, and logs it.
 import { useState } from "react";
+import { FormSection } from "../../../../components/templates/form-page";
+import { Notice } from "../../../../components/ui/notice";
 import { type DemoState, KEEP_MONTHS } from "../../../../modules/vendor/demo/labels";
+import { ConfirmButton } from "../../_lib/confirm-button";
 import { post } from "../../_lib/post";
-import s from "../../_lib/console.module.css";
 
 export function ClearForm({ id, state }: { id: string; state: DemoState }) {
-  const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <section className={s.section} aria-labelledby="pengajuan-hapus">
-      <h2 id="pengajuan-hapus" className={s.sectionTitle}>
-        Hapus data pemohon
-      </h2>
-      <p className={s.help}>
-        {`Untuk pemohon yang meminta datanya dihapus. Kabari dulu orangnya. Selain itu, data disimpan ${KEEP_MONTHS} bulan.`}
-      </p>
-      {error && (
-        <p className={s.alert} role="alert">
-          {error}
-        </p>
-      )}
-      {asked && <p role="status" className={s.boxText}>Nama, klinik, nomor, email, dan semua catatan dihapus. Ini tidak dapat dibatalkan.</p>}
-      <div className={s.actions}>
-        {asked && (
-          <button type="button" className={s.plain} onClick={() => setAsked(false)}>
-            Batal
-          </button>
-        )}
-        <button
-          type="button"
-          className={asked ? s.primary : s.plain}
-          aria-disabled={busy || undefined}
-          onClick={async () => {
-            if (busy) return;
-            if (!asked) return setAsked(true);
+    <FormSection
+      id="pengajuan-hapus"
+      title="Hapus data pemohon"
+      description={`Untuk pemohon yang meminta datanya dihapus. Kabari dulu orangnya. Selain itu, data disimpan ${KEEP_MONTHS} bulan.`}
+      stacked
+    >
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div>
+        <ConfirmButton
+          label="Hapus Data Pemohon"
+          question="Nama, klinik, nomor, email, dan semua catatan dihapus. Ini tidak dapat dibatalkan."
+          busy={busy}
+          onConfirm={async () => {
             setBusy(true);
             setError(undefined);
             const r = await post("demo-application-clear", { id, expected: state });
@@ -44,10 +32,8 @@ export function ClearForm({ id, state }: { id: string; state: DemoState }) {
             if (!r.ok) return setError(r.message);
             window.location.reload();
           }}
-        >
-          {asked ? "Ya, Hapus Data" : "Hapus Data Pemohon"}
-        </button>
+        />
       </div>
-    </section>
+    </FormSection>
   );
 }

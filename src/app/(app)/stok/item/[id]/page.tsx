@@ -13,7 +13,7 @@ import { DetailPage } from "../../../../../components/templates/templates";
 import { Disclosure } from "../../../../../components/ui/disclosure";
 import { LoadingList, SuccessNotice } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
-import { Facts } from "../../../katalog/page-parts";
+import { Facts } from "../../../../../components/templates/facts";
 import { loadItem } from "../../data";
 import { ApprovalLink, branchQ, link, muted, NotOkState, RecallRecipients, Two, UntilBadge, wideRole } from "../../frame";
 import { COSMETIC_INJECTED } from "../../../../../modules/inventory/cosmetic-number";
