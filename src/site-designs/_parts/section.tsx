@@ -34,19 +34,24 @@ export function Section({ id, title, more, tone = "plain", children }: SectionPr
 
 const CRUMB = "inline-flex min-h-[44px] items-center text-[var(--label-2)] no-underline transition-colors hover:text-tint-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]";
 
-/** The head of an inner page on the ground colour; `trail` is the way back on a page about one thing. */
+/** The way back on a page about one thing. */
+export function Trail({ trail, name }: { trail: Link[]; name?: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className="mb-3">
+      <ol className="m-0 flex list-none flex-wrap items-center gap-x-2 p-0 text-[0.875rem] text-[var(--label-2)]">
+        {trail.map((l) => <li key={l.href} className="flex items-center gap-2"><a href={l.href} className={CRUMB}>{l.label}</a><span aria-hidden="true">/</span></li>)}
+        <li className="min-w-0"><span aria-current="page" className="font-medium text-[var(--label)] [overflow-wrap:anywhere]">{name}</span></li>
+      </ol>
+    </nav>
+  );
+}
+
+/** The head of an inner page on the ground colour. */
 export function PageHead({ trail, name, children }: { trail?: Link[]; name?: string; children: ReactNode }) {
   return (
     <div className="bg-[var(--site-ground)]">
       <div className={`${WRAP} ${trail ? "pt-4 pb-10 min-[700px]:pt-6 min-[700px]:pb-12" : "py-10 min-[700px]:py-12"}`}>
-        {trail ? (
-          <nav aria-label="Breadcrumb" className="mb-3">
-            <ol className="m-0 flex list-none flex-wrap items-center gap-x-2 p-0 text-[0.875rem] text-[var(--label-2)]">
-              {trail.map((l) => <li key={l.href} className="flex items-center gap-2"><a href={l.href} className={CRUMB}>{l.label}</a><span aria-hidden="true">/</span></li>)}
-              <li className="min-w-0"><span aria-current="page" className="font-medium text-[var(--label)] [overflow-wrap:anywhere]">{name}</span></li>
-            </ol>
-          </nav>
-        ) : null}
+        {trail ? <Trail trail={trail} name={name} /> : null}
         {children}
       </div>
     </div>
@@ -144,7 +149,7 @@ export function OpenToday({ text, className }: OpenTodayProps) {
 }
 
 export type WeekHoursProps = {
-  branch: BranchView;
+  branch: Pick<BranchView, "name" | "week" | "zone">;
   zone?: boolean; // false where the heading names the time zone
 };
 
@@ -188,7 +193,7 @@ export type ChangesProps = {
 export function Changes({ branch }: ChangesProps) {
   if (branch.changes.length === 0) return null;
   return (
-    <div className="rounded-[var(--site-r-card)] bg-[var(--warning-soft)] p-5 text-[var(--warning)]">
+    <div className="rounded-[var(--site-r-card)] bg-[var(--warning-soft)] p-[min(1.25rem,4.5vw)] text-[var(--warning)]">
       <h3 className="text-[var(--warning)]">Penyesuaian Jadwal Operasional</h3>
       <ul className="mt-3 space-y-2 text-[0.9375rem] leading-relaxed">
         {branch.changes.map((item) => (

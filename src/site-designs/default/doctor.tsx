@@ -1,8 +1,9 @@
 import type { DoctorPage } from "../_contract";
+import { AskToo, MainWay, Places } from "../_parts/actions";
 import { Portrait } from "../_parts/cards";
 import { SiteFrame } from "../_parts/frame";
-import { EmptyNote, PageHead, Section } from "../_parts/section";
-import { longTitle, siteButton, WITH_BAR } from "../_parts/style";
+import { PageHead, Section } from "../_parts/section";
+import { longTitle } from "../_parts/style";
 
 /** Default doctor profile page of the public clinic site. */
 export function Doctor(model: DoctorPage) {
@@ -26,20 +27,10 @@ export function Doctor(model: DoctorPage) {
               {doctor.practice}
             </p>
           ) : null}
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <a href={doctor.book} className={siteButton("default", WITH_BAR)}>
-              Buat Janji
-            </a>
-            {model.site.whatsapp ? (
-              <a
-                href={model.site.whatsapp.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={siteButton("outline", WITH_BAR)}
-              >
-                {model.site.whatsapp.label}
-              </a>
-            ) : null}
+          <div className="mt-6 flex flex-wrap items-center gap-3 empty:hidden">
+            <MainWay site={model.site} book={doctor.book} />
+            <AskToo site={model.site} book={doctor.book} />
+            <Places site={model.site} branches={model.branches} />
           </div>
         </div>
       </div>
@@ -48,18 +39,14 @@ export function Doctor(model: DoctorPage) {
 
   return (
     <SiteFrame site={model.site} cover={head}>
-      <Section id="jadwal-praktik" title="Jadwal Praktik" tone="plain">
-        {doctor.schedule ? (
-          <p className="max-w-[68ch] whitespace-pre-line text-[1rem] leading-relaxed text-[var(--label)]">
-            {doctor.schedule}
-          </p>
-        ) : (
-          <EmptyNote>Jadwal praktik belum tersedia. Hubungi klinik untuk menanyakannya.</EmptyNote>
-        )}
-      </Section>
+      {doctor.schedule ? (
+        <Section id="jadwal-praktik" title="Jadwal Praktik" tone="plain">
+          <p className="max-w-[68ch] whitespace-pre-line text-[1rem] leading-relaxed text-[var(--label)]">{doctor.schedule}</p>
+        </Section>
+      ) : null}
 
       {doctor.focus.length > 0 ? (
-        <Section id="fokus-layanan" title="Fokus Layanan" tone="ground">
+        <Section id="fokus-layanan" title="Fokus Layanan" tone={doctor.schedule ? "ground" : "plain"}>
           <ul className="m-0 max-w-[68ch] list-disc space-y-2 pl-5 text-[1rem] leading-relaxed text-[var(--label)]">
             {doctor.focus.map((item) => (
               <li key={item} className="[overflow-wrap:anywhere]">
@@ -74,7 +61,7 @@ export function Doctor(model: DoctorPage) {
         <Section
           id="nomor-sip"
           title="Nomor SIP Aktif"
-          tone={doctor.focus.length > 0 ? "plain" : "ground"}
+          tone={Boolean(doctor.schedule) === doctor.focus.length > 0 ? "plain" : "ground"}
         >
           <dl className="m-0 max-w-[68ch] divide-y divide-[var(--separator)] border-y border-[var(--separator)]">
             {doctor.sip.map((item) => (

@@ -94,7 +94,7 @@ export function Rekam() {
             <p className={`${BODY} mt-4 max-w-[60ch]`}>Foto klinis dua kunjungan dibuka berdampingan, supaya dokter dan pasien membicarakan foto yang sama. Log Audit mencatat siapa yang membuka foto dan kapan.</p>
             <h3 className={`${H3} mt-8`}>Yang tetap menjadi tugas dokter</h3>
             <p className={`${BODY} mt-1.5 max-w-[60ch]`}>KlinikMu mencatat dan mengingatkan. Diagnosis dan pilihan perawatan tidak diambil alih.</p>
-            <div className="mt-6"><Waits>Hubungan ke SATUSEHAT belum aktif dan menunggu akses resmi untuk klinik.</Waits></div>
+            <div className="mt-6"><Waits>KlinikMu belum mengirim data ke SATUSEHAT. Sambungannya belum selesai dibuat, dan klinik juga memerlukan akses resmi.</Waits></div>
           </div>
           <div className="min-w-0 @min-[56em]:order-first">
             <Exhibit name="Perbandingan dua kunjungan">

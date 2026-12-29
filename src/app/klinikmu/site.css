@@ -23,6 +23,8 @@ a.km-room:focus-visible .km-light { opacity: 1; }
 .km-house { --wall: color-mix(in oklab, var(--tint) 82%, var(--surface)); }
 .km-roof { height: 14px; margin-inline: -10px; border-radius: 7px 7px 2px 2px; background: var(--wall); }
 .km-rooms { display: grid; gap: 4px; padding: 0 4px 4px; background: var(--wall); }
+/* One room per row (large text on a phone): the names alone, or six drawings push the page away. The width at which House takes two columns. */
+@container (width < 17em) { .km-house .km-room > svg { display: none; } }
 .km-pavement { height: 6px; margin-inline: -16px; border-radius: 3px; background: var(--tint-done); }
 
 /* The lamps go on once, room after room, when the page opens. */

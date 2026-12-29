@@ -66,7 +66,7 @@ export function ProductsAgain({ token, branches, today, last }: { token: string;
           </div>
         </>
       )}
-      <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Obat dan krim racikan tidak ada di daftar ini karena perlu dokter. Kulit sedang bereaksi terhadap produknya? Jangan dipakai dulu, tulis ke klinik.</p>
+      <p className="m-0 text-[0.94rem] text-[var(--label-2)]">Obat dan krim racikan tidak ada di daftar ini karena perlu dokter. Kulit sedang bereaksi terhadap produknya? Jangan dipakai dulu, <a href="#h-pesan" className="font-semibold text-tint-ink underline underline-offset-2">tulis ke klinik</a>.</p>
       <Say {...said} />
       <Button type="submit" variant="secondary" className={button} aria-disabled={busy}>{busy ? "Mengirim…" : "Kirim Permintaan"}</Button>
     </form>

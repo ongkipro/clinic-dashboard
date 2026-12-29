@@ -37,9 +37,8 @@ export function PixelConsentBanner({
         Izin pengukuran iklan
       </h2>
       <p className="m-0 text-[0.875rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
-        {clinicName} ingin memakai pengukuran iklan pihak ketiga hanya di halaman beranda dan detail cabang. Halaman
-        daftar cabang, perawatan, dokter, keluhan, dan booking tidak pernah memakai pengukuran ini. Anda dapat menolak
-        tanpa kehilangan fitur apa pun.
+        {clinicName} ingin memakai pengukuran iklan pihak ketiga, hanya di beranda dan halaman tiap cabang. Anda dapat
+        menolak tanpa kehilangan fitur apa pun.
       </p>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3">

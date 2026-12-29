@@ -44,7 +44,7 @@ function input(rich: boolean): SiteInput {
     slug: `dokter-${i + 1}`, name, title: i === 0 ? "Dokter Spesialis Dermatologi" : null, photoUrl: i % 2 ? `/api/v1/public/doctor-photo/klinik/dokter-${i + 1}?v=${"b".repeat(24)}` : null,
     branchSlugs: [branches[i % 5].slug], focusAreas: i === 0 ? ["Jerawat"] : [], scheduleSummary: i === 0 ? "Senin sampai Rabu" : null, sipNumbers: [{ branchName: branches[i % 5].name, sip: `SIP ${i + 1}` }],
   })) as unknown as SiteInput["doctors"];
-  return { dto, look: normalizeLook({}), licences: rich ? { "cabang-1": "Izin 123/2026" } : {}, doctors, links: siteLinks(), now: new Date("2026-12-25T03:00:00Z") };
+  return { dto, look: normalizeLook({}), licences: rich ? { "cabang-1": "Izin 123/2026" } : {}, doctors, links: siteLinks(), bookingOpen: true, now: new Date("2026-12-25T03:00:00Z") };
 }
 const ASKS: PageAsk[] = [{ page: "home" }, { page: "treatments" }, { page: "treatment", slug: "perawatan-1" }, { page: "treatment", slug: "perawatan-2" }, { page: "treatment", slug: "perawatan-4" }, { page: "doctors" },
   { page: "doctor", slug: "dokter-1" }, { page: "doctor", slug: "dokter-2" }, { page: "branches" }, { page: "branch", slug: "cabang-1" }];

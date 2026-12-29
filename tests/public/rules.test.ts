@@ -90,7 +90,7 @@ describe("T-124 public treatment rules (PR-65, Permenkes 1787/2010)", () => {
       page: res.page,
       card: toTreatmentCard(res.page),
       meta: toTreatmentMeta(res.page, "Klinik Contoh"),
-      ld: toTreatmentJsonLd(res.page, "Klinik Contoh", "https://booking.example/klinik-contoh/perawatan/facial-oksigen"),
+      ld: toTreatmentJsonLd(res.page, "https://booking.example/klinik-contoh/perawatan/facial-oksigen"),
     });
     expect(json).not.toContain("HEMAT50");
     expect(json).not.toContain("225000");
@@ -126,7 +126,7 @@ describe("T-124 public treatment rules (PR-65, Permenkes 1787/2010)", () => {
 
       const card = toTreatmentCard(res.page);
       const meta = toTreatmentMeta(res.page, "Klinik Contoh");
-      const ld = toTreatmentJsonLd(res.page, "Klinik Contoh", "https://booking.example/klinik-contoh/perawatan/facial-oksigen");
+      const ld = toTreatmentJsonLd(res.page, "https://booking.example/klinik-contoh/perawatan/facial-oksigen");
       const serialized = JSON.stringify({ page: res.page, card, meta, ld });
 
       expect(card.tariffText).toBe(CONSULTATION_PRICE);

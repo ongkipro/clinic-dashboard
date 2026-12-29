@@ -96,7 +96,7 @@ describe("to Pembelian", () => {
     expect(await at(r.requestId)).toMatchObject({ state: "asked", links: [{ po_id: poId, state: "draft" }] });
     await w.as(w.PUR, (db) => sendPurchaseOrder(db, key(), poId));
     expect(await at(r.requestId)).toMatchObject({ state: "done", lines: [{ given: 20 }] });
-    expect(JSON.stringify(await at(r.requestId))).not.toMatch(/price|1000/);
+    expect(JSON.stringify(await at(r.requestId))).not.toMatch(/price|:"?1000\b/); // the price as a value: an id may hold the same digits
   });
 });
 

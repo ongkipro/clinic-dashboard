@@ -3,6 +3,7 @@
 import { cache } from "react";
 import { appPool } from "../../../modules/org/context/store";
 import { resolvePublicDoctorsBySlug, resolvePublicSiteBySlug, type ResolvedPublicSite } from "../../../modules/public-site";
+import { onlineBookingOpen } from "../../../modules/public-site/booking/open";
 import { siteLinks } from "../../../modules/public-site/links";
 import { buildPage, type PageAsk, type SiteInput } from "../../../modules/public-site/pages";
 import type { PageModel, PageOf } from "../../../site-designs/_contract";
@@ -12,10 +13,13 @@ export type PublishedSite = Extract<ResolvedPublicSite, { state: "published" }>;
 export const loadPublicSite = cache(async (slug: string): Promise<ResolvedPublicSite> => resolvePublicSiteBySlug(slug, await appPool()));
 const loadDoctors = cache(async (slug: string) => resolvePublicDoctorsBySlug(slug, await appPool()));
 
+const loadBookingOpen = cache(async (slug: string) => onlineBookingOpen(slug, await appPool()));
+
 // `doctors: false` for pages that show none (booking, the policies, metadata): one read less.
 export async function siteInput(site: PublishedSite, doctors = true): Promise<SiteInput> {
   const { dto, look, licences } = site;
-  return { dto, look, licences, doctors: doctors && dto.sections.doctors ? await loadDoctors(dto.slug) : [], links: siteLinks(), now: new Date() };
+  return { dto, look, licences, doctors: doctors && dto.sections.doctors ? await loadDoctors(dto.slug) : [], links: siteLinks(), now: new Date(),
+    bookingOpen: await loadBookingOpen(dto.slug) };
 }
 
 export type LoadedPage<K extends PageModel["page"]> = { site: PublishedSite; input: SiteInput; model: PageOf<K> };

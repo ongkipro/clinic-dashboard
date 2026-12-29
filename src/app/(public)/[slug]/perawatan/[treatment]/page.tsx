@@ -2,10 +2,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { sharedCity } from "../../../../../modules/public-site/pages";
-import { treatmentLd } from "../../../../../modules/public-site/structured";
+import { treatmentLd, pageWords } from "../../../../../modules/public-site/structured";
 import { loadPage } from "../../_load";
-import { DrawnPage, NEUTRAL_NOT_FOUND_META, pageMeta, urlOf, words } from "../../_shared";
+import { DrawnPage, NEUTRAL_NOT_FOUND_META, pageMeta, urlOf } from "../../_shared";
 
 // Drawn on every request (nonce, live closures). The 404 of what is not public comes from the proxy (sitePageShown): this page is streamed as a 200.
 export const instant = false;
@@ -17,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!page) return NEUTRAL_NOT_FOUND_META;
   const { dto } = page.site;
   const item = dto.treatments.find((t) => t.slug === treatment)!;
-  return pageMeta(dto, `/perawatan/${item.slug}`, words(dto).treatment(item, sharedCity(dto.branches.filter((b) => item.branchSlugs.includes(b.slug)))), item.heroPhoto);
+  return pageMeta(dto, `/perawatan/${item.slug}`, pageWords(page.input).treatment(item), item.heroPhoto);
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string; treatment: string }> }) {

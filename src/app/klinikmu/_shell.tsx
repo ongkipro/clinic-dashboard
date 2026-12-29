@@ -3,8 +3,9 @@
 // (measured in its own em, so 200 % text counts) the other links move into Menu, a native disclosure.
 // Maker: KlinikMu is developed by TEMAN; the contracting party, NIB and contact come from Profil Vendor and stay hidden while they are placeholders.
 import { logFailure } from "../../lib/log";
-import { Flower2, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import type { ReactNode } from "react";
+import appSvg from "../../lib/icons/app.svg";
 import { formatPhone } from "../../lib/phone";
 import { appPool } from "../../modules/org/context/store";
 import { vendorIdentity } from "../../modules/vendor/profile/profile";
@@ -58,12 +59,12 @@ const MORE: { label: string; href: SitePath }[] = [
   { label: "Kontak", href: LINKS.kontak },
 ];
 
+// No box around the logo (owner, 29 December 2026): the keyboard sees a thick line under the name instead.
+const LOGO_FOCUS = "decoration-[var(--tint)] decoration-[3px] underline-offset-[6px] group-focus-visible/logo:underline";
+
+/** The same drawing as the icon of the browser tab and of the app. */
 function BrandMark() {
-  return (
-    <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-field)] bg-[var(--tint)] text-[var(--on-tint)]">
-      <Flower2 className="size-4" />
-    </span>
-  );
+  return <img src={appSvg.src} width={32} height={32} alt="" className="block size-8 shrink-0" />;
 }
 
 export function SiteShell({ active, identity, wide = false, children }: { active: SitePath; identity: SiteIdentity; wide?: boolean; children: ReactNode }) {
@@ -109,22 +110,22 @@ export function SiteShell({ active, identity, wide = false, children }: { active
             <a
               href={LINKS.home}
               aria-current={active === "/" ? "page" : undefined}
-              className="mr-auto inline-flex min-h-11 items-center gap-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline"
+              className="group/logo mr-auto inline-flex min-h-11 items-center gap-2 text-[1.125rem] @min-[30em]:text-[1.25rem] font-bold tracking-tight text-[var(--label)] no-underline outline-none"
             >
               <BrandMark />
-              KlinikMu
+              <span className={LOGO_FOCUS}>KlinikMu</span>
             </a>
             <nav aria-label="Navigasi KlinikMu" className="hidden items-center @min-[60em]:flex">
               {TOP.map((i) => item(i.label, i.href))}
               {masuk && item("Masuk", masuk)}
             </nav>
-            <a
+            {/* Not on its own page: there it would lead nowhere. */}
+            {active !== LINKS.demo && <a
               href={LINKS.demo}
-              aria-current={active === LINKS.demo ? "page" : undefined}
               className="inline-flex min-h-11 items-center rounded-[var(--radius-field)] bg-[var(--tint-soft)] px-3 text-[1rem] @min-[30em]:px-4 font-semibold text-[var(--tint-ink)] no-underline hover:bg-[var(--tint-select-hover)] active:bg-[var(--tint-select-active)]"
             >
               Ajukan Demo
-            </a>
+            </a>}
             {/* Without room for the row: the same links and the rest of the site in a native disclosure, so the menu needs no JavaScript. */}
             <MenuBox className="group @min-[60em]:hidden">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-field)] px-2 font-medium text-[var(--label-2)] hover:bg-[var(--surface-2)] active:bg-[var(--pressed)] group-open:bg-[var(--surface-2)] group-open:text-[var(--label)] [&::-webkit-details-marker]:hidden">
@@ -137,7 +138,7 @@ export function SiteShell({ active, identity, wide = false, children }: { active
                 className="absolute inset-x-0 top-full z-10 grid max-h-[75dvh] grid-cols-[repeat(auto-fit,minmax(9em,1fr))] overflow-y-auto border-y border-[var(--border)] bg-[var(--surface)] px-1 py-2 shadow-md"
               >
                 {[...TOP, ...MORE].map((i) => item(i.label, i.href, true))}
-                {masuk && item("Masuk", masuk, true)}
+                {masuk && <div className="col-span-full mt-1 grid border-t border-[var(--border)] pt-1">{item("Masuk", masuk, true)}</div>}
               </nav>
             </MenuBox>
           </div>

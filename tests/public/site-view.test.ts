@@ -62,7 +62,7 @@ describe("published policy page", () => {
 
 describe("site frame", () => {
   const frame = (kind: "booking" | "legal") => renderToStaticMarkup(el(SiteFrame, {
-    site: fixedSiteInfo({ dto: site(RULE), look: normalizeLook(null), licences: {}, doctors: [], links: siteLinks(), now: new Date() }, kind), children: "isi" }));
+    site: fixedSiteInfo({ dto: site(RULE), look: normalizeLook(null), licences: {}, doctors: [], links: siteLinks(), bookingOpen: true, now: new Date() }, kind), children: "isi" }));
   it("offers the menu except while booking; the clinic's name stays the way home and the policies stay", () => {
     expect(frame("legal")).toContain('aria-label="Navigasi situs klinik"');
     expect(frame("booking")).not.toContain('aria-label="Navigasi situs klinik"');

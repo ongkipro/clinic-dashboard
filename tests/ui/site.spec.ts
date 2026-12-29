@@ -41,6 +41,8 @@ type Meta = {
   ogUrl: string;
   ogLocale: string;
   ogSite: string;
+  ogImage: string;
+  twitterImage: string;
   robots: string;
   referrer: string;
   lang: string;
@@ -94,14 +96,14 @@ const PAGES: readonly { path: string; key: string; h1: string; noWhatsApp: boole
 // Pages that speak of what waits for an outside account say so in the same breath.
 const WAITS: Record<string, RegExp> = {
   fitur: /WhatsApp otomatis[^.]*menunggu akun WhatsApp resmi/,
-  jadwal: /Booking online baru bisa dibuka setelah akun WhatsApp resmi terhubung/,
-  rekam: /SATUSEHAT belum aktif/,
-  kasir: /Pembayaran online otomatis menunggu akun penyedia pembayaran/,
+  jadwal: /Booking online baru bisa dibuka setelah akun WhatsApp resmi KlinikMu terhubung/,
+  rekam: /belum mengirim data ke SATUSEHAT\. Sambungannya belum selesai dibuat/,
+  kasir: /belum bisa membayar online\. Sambungan ke penyedia pembayaran belum selesai dibuat/,
   pesan: /WhatsApp belum bisa dikirim dari KlinikMu/,
-  situs: /belum bisa dibuka sebelum akun WhatsApp resmi terhubung/,
-  tanya: /Belum\. Hubungan ke SATUSEHAT/,
+  situs: /belum bisa dibuka sebelum akun WhatsApp resmi KlinikMu terhubung/,
+  tanya: /Belum\. Sambungan ke SATUSEHAT belum selesai dibuat/,
 };
-const JSON_LD: Record<string, string[]> = { beranda: ["Organization", "WebSite"], tentang: ["BreadcrumbList", "AboutPage", "Organization"], tanya: ["BreadcrumbList", "FAQPage"], kontak: ["BreadcrumbList", "ContactPage"], privasi: [], ajukan: [] };
+const JSON_LD: Record<string, string[]> = { beranda: ["Organization", "WebSite", "SoftwareApplication"], tentang: ["BreadcrumbList", "AboutPage", "Organization"], tanya: ["BreadcrumbList", "FAQPage"], kontak: ["BreadcrumbList", "ContactPage"], privasi: [], ajukan: [] };
 
 // Claims gated out by DEC-219 (RES2 claim table), amounts in Rp and the store words AGENTS.md bans, on every page. "Pembelian" is the app's name of a role.
 const BANNED = /server di indonesia|disimpan di indonesia|data center indonesia|permenkes|\bpse\b|terdaftar di kominfo|testimoni|dipercaya oleh|klien kami|\d+\s*\+?\s*klinik (?:telah|sudah|menggunakan)|\brp\s?\d|keranjang|checkout|pesanan|pembeli(?!an)|pengiriman|cadangan|backup|iso ?27001|sertifika|uptime|99[,.]9|jakarta|lokasi data|pusat data/i;
@@ -185,6 +187,7 @@ async function run() {
   flow.push(["robots_disallow_outside_production", robots.status === 200 && robots.body === "User-agent: *\nDisallow: /\n" && String(robots.headers["content-type"]).startsWith("text/plain")]);
   const sitemap = await raw(SITE, host.site, "/sitemap.xml");
   const locs = [...sitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  flow.push(["sitemap_dates_only_the_privacy_policy", (sitemap.body.match(/<lastmod>/g) ?? []).length === 1 && sitemap.body.includes("/kebijakan-privasi</loc><lastmod>2026-12-25</lastmod>")]);
   flow.push(["sitemap_lists_every_page", sitemap.status === 200 && JSON.stringify(locs) === JSON.stringify(PAGES.map((p) => `${SITE}${p.path}`))]);
   const appSitemap = await raw(SITE, host.app, "/sitemap.xml");
   flow.push(["app_host_has_no_site_sitemap", appSitemap.status === 404 && appSitemap.body.includes("<urlset") === false]);
@@ -210,6 +213,8 @@ async function run() {
           ogUrl: attr('meta[property="og:url"]', "content"),
           ogLocale: attr('meta[property="og:locale"]', "content"),
           ogSite: attr('meta[property="og:site_name"]', "content"),
+          ogImage: attr('meta[property="og:image"]', "content"),
+          twitterImage: attr('meta[name="twitter:image"]', "content"),
           robots: attr('meta[name="robots"]', "content"),
           referrer: attr('meta[name="referrer"]', "content"),
           lang: document.documentElement.lang,
@@ -252,6 +257,7 @@ async function run() {
       if (shot) await page.screenshot({ path: `${OUT}/${shot}`, fullPage: true });
     }
 
+    const shares = new Set<string>();
     for (const p of PAGES) {
       await page.setViewportSize({ width: 1440, height: 900 });
       const res = await page.goto(`${SITE}${p.path}`, { waitUntil: "networkidle" });
@@ -267,6 +273,10 @@ async function run() {
       const canon = m.canonical ? new URL(m.canonical) : undefined;
       flow.push([`${p.key}_canonical_on_site_host`, canon?.origin === SITE && canon.pathname === p.path]);
       flow.push([`${p.key}_og`, m.ogUrl !== "" && new URL(m.ogUrl).origin === SITE && m.ogLocale === "id_ID" && m.ogSite === "KlinikMu"]);
+      // The share picture is fetched as a preview robot does: from SITE_HOST, without a page around it.
+      const share = m.ogImage.startsWith(`${SITE}/_next/static/`) ? await raw(SITE, host.site, m.ogImage.slice(SITE.length)) : undefined;
+      flow.push([`${p.key}_share_picture_on_site_host`, share?.status === 200 && share.headers["content-type"] === "image/png" && m.twitterImage === m.ogImage]);
+      shares.add(m.ogImage);
       flow.push([`${p.key}_noindex_outside_production`, /noindex/.test(m.robots) && /nofollow/.test(m.robots)]);
       flow.push([`${p.key}_no_referrer_lang_id`, m.referrer === "no-referrer" && m.lang === "id"]);
       const all = `${m.text}\n${m.closed}`;
@@ -292,6 +302,12 @@ async function run() {
         const ld = JSON.parse(m.ld[0] ?? "{}") as { "@graph"?: Record<string, unknown>[] };
         const org = ld["@graph"]?.find((n) => n["@type"] === "Organization");
         const site = ld["@graph"]?.find((n) => n["@type"] === "WebSite");
+        const app = ld["@graph"]?.find((n) => n["@type"] === "SoftwareApplication");
+        flow.push(["beranda_jsonld_app_without_price_or_rating", app?.name === "KlinikMu" && app.operatingSystem === "Web" && !/"(offers|price|aggregateRating|review)/i.test(m.ld[0])]);
+        const logo = String(org?.logo ?? "");
+        flow.push(["beranda_jsonld_logo_on_site_host", logo.startsWith(`${SITE}/_next/static/`) && (await raw(SITE, host.site, logo.slice(SITE.length))).status === 200]);
+        // The pictures of Ringkasan Owner begin at whole cards: the row of alerts above them ended in the middle of a word.
+        flow.push(["beranda_picture_names_no_cut_row", await page.evaluate(() => !document.querySelector("figure img")?.getAttribute("alt")?.includes("persetujuan"))]);
         flow.push([
           "beranda_jsonld_org_and_website",
           m.ld.length === 1 &&
@@ -307,7 +323,8 @@ async function run() {
           "beranda_keyboard_first_stop_visible",
           await page.evaluate(() => {
             const a = document.activeElement as HTMLElement | null;
-            return a?.textContent === "KlinikMu" && getComputedStyle(a).outlineStyle !== "none";
+            const name = a?.querySelector("span"); // no box around the logo, a line under its name
+            return a?.textContent === "KlinikMu" && getComputedStyle(a).outlineStyle === "none" && !!name && getComputedStyle(name).textDecorationLine === "underline";
           }),
         ]);
       }
@@ -357,6 +374,7 @@ async function run() {
         await page.emulateMedia({ media: null });
       }
     }
+    flow.push(["every_page_has_its_own_share_picture", shares.size === PAGES.length]);
     // On a phone the pages the header has no room for are in its Menu (a native disclosure).
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(`${SITE}/`, { waitUntil: "networkidle" });

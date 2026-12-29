@@ -36,8 +36,8 @@ export function EditorialSection({
       }
     >
       <div className={`${WRAP} py-[calc(var(--site-gap)/2)]`}>
-        <div className="mb-8 grid gap-4 pb-5 min-[900px]:mb-10 min-[900px]:grid-cols-12 min-[900px]:items-end">
-          <div className="flex min-w-0 items-baseline gap-4 min-[900px]:col-span-8">
+        <div className="mb-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 pb-5 min-[900px]:mb-10">
+          <div className="flex min-w-0 items-baseline gap-4">
             {indexLabel ? (
               <span aria-hidden="true" className={`${styles.numeral} shrink-0 text-[0.9375rem]`}>
                 {indexLabel}
@@ -46,11 +46,9 @@ export function EditorialSection({
             <h2 id={id}>{title}</h2>
           </div>
           {more ? (
-            <div className="min-[900px]:col-span-4 min-[900px]:justify-self-end">
-              <a href={more.href} className={`${TEXT_LINK} text-[0.9375rem]`}>
-                {more.label}
-              </a>
-            </div>
+            <a href={more.href} className={`${TEXT_LINK} shrink-0 text-[0.9375rem]`}>
+              {more.label}
+            </a>
           ) : null}
         </div>
         {children}
@@ -82,6 +80,11 @@ export function CoverArtwork() {
   );
 }
 
+// The title takes the columns that duration, price and picture leave, so a row never ends in an empty third.
+const TITLE_SPAN: Record<number, string> = {
+  5: "min-[900px]:col-span-5", 6: "min-[900px]:col-span-6", 7: "min-[900px]:col-span-7", 8: "min-[900px]:col-span-8", 10: "min-[900px]:col-span-10", 12: "min-[900px]:col-span-12",
+};
+
 export type TreatmentIndexListProps = {
   treatments: TreatmentView[];
   hidePrice?: boolean;
@@ -104,6 +107,8 @@ export function TreatmentIndexList({
       {treatments.map((treatment, idx) => {
         const number = formatIndex(startIndex + idx);
         const hasPhoto = Boolean(treatment.photo);
+        const priceSpan = hidePrice ? 0 : hasPhoto ? 3 : 4;
+        const titleSpan = 12 - (treatment.duration ? 2 : 0) - priceSpan - (hasPhoto ? 2 : 0);
 
         return (
           <li key={treatment.slug} className="border-b border-[var(--separator)]">
@@ -112,11 +117,7 @@ export function TreatmentIndexList({
               className={`${styles.tocLink} group/row grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 py-5 text-[var(--label)] no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] min-[900px]:grid-cols-12 min-[900px]:items-baseline min-[900px]:gap-x-6 min-[900px]:py-6`}
             >
               {/* Numeral and title column */}
-              <div
-                className={`min-w-0 ${
-                  hasPhoto ? "min-[900px]:col-span-5" : "min-[900px]:col-span-6"
-                }`}
-              >
+              <div className={`min-w-0 ${hasPhoto ? "" : "max-[899px]:col-span-2"} ${TITLE_SPAN[titleSpan]}`}>
                 <div className="flex items-baseline gap-3 min-[900px]:gap-4">
                   <span aria-hidden="true" className={`${styles.numeral} shrink-0 text-[0.875rem]`}>
                     {number}
@@ -132,7 +133,7 @@ export function TreatmentIndexList({
                     </Heading>
                   </div>
                 </div>
-                <p className="mt-2 pl-7 text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere] min-[900px]:pl-8">
+                <p className="mt-2 max-w-[68ch] pl-7 text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere] min-[900px]:pl-8">
                   {treatment.purpose}
                 </p>
               </div>
@@ -151,66 +152,17 @@ export function TreatmentIndexList({
                 </div>
               ) : null}
 
-              {/* Duration and price columns */}
-              <div
-                className={`col-span-2 flex flex-wrap items-baseline gap-x-6 gap-y-1 pl-7 text-[0.9375rem] min-[900px]:col-span-2 min-[900px]:block min-[900px]:pl-0 ${
-                  treatment.duration ? "" : "max-[899px]:hidden"
-                }`}
-              >
-                {treatment.duration ? (
-                  <span className="whitespace-nowrap text-[var(--label-2)]">
-                    {treatment.duration}
-                  </span>
-                ) : null}
-                {!hidePrice ? (
-                  <span
-                    className={`min-[900px]:hidden ${
-                      treatment.priced
-                        ? "tabular-nums font-medium text-[var(--label)]"
-                        : "text-[var(--label-2)]"
-                    } [overflow-wrap:anywhere]`}
-                  >
-                    {treatment.price}
-                  </span>
-                ) : null}
-              </div>
-
-              {!hidePrice ? (
-                <div
-                  className={`hidden min-w-0 text-[0.9375rem] min-[900px]:block min-[900px]:text-right ${
-                    hasPhoto ? "min-[900px]:col-span-3" : "min-[900px]:col-span-4"
-                  }`}
-                >
-                  <span
-                    className={`${
-                      treatment.priced
-                        ? "tabular-nums font-medium text-[var(--label)]"
-                        : "text-[var(--label-2)]"
-                    } [overflow-wrap:anywhere]`}
-                  >
-                    {treatment.price}
-                  </span>
-                </div>
-              ) : (
-                <div
-                  className={
-                    hasPhoto ? "hidden min-[900px]:col-span-3 min-[900px]:block" : "hidden min-[900px]:col-span-4 min-[900px]:block"
-                  }
-                />
-              )}
-
-              {/* Mobile price when duration is absent */}
-              {!hidePrice && !treatment.duration ? (
-                <div className="col-span-2 pl-7 text-[0.9375rem] min-[900px]:hidden">
-                  <span
-                    className={`${
-                      treatment.priced
-                        ? "tabular-nums font-medium text-[var(--label)]"
-                        : "text-[var(--label-2)]"
-                    } [overflow-wrap:anywhere]`}
-                  >
-                    {treatment.price}
-                  </span>
+              {/* Duration and price: one line under the text on a phone, a column each from 900 px */}
+              {treatment.duration || !hidePrice ? (
+                <div className="col-span-2 flex flex-wrap items-baseline gap-x-6 gap-y-1 pl-7 text-[0.9375rem] min-[900px]:contents">
+                  {treatment.duration ? (
+                    <span className={`whitespace-nowrap text-[var(--label-2)] min-[900px]:col-span-2 ${hidePrice && !hasPhoto ? "min-[900px]:text-right" : ""}`}>{treatment.duration}</span>
+                  ) : null}
+                  {!hidePrice ? (
+                    <span className={`min-w-0 min-[900px]:text-right ${hasPhoto ? "min-[900px]:col-span-3" : "min-[900px]:col-span-4"} ${treatment.priced ? "tabular-nums font-medium text-[var(--label)]" : "text-[var(--label-2)]"} [overflow-wrap:anywhere]`}>
+                      {treatment.price}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -234,52 +186,6 @@ export function TreatmentIndexList({
         );
       })}
     </ol>
-  );
-}
-
-export type SimpleTreatmentItem = {
-  slug: string;
-  name: string;
-  href: string;
-  price: string | null;
-};
-
-export type SimpleTreatmentIndexListProps = {
-  treatments: SimpleTreatmentItem[];
-  hidePrice?: boolean;
-};
-
-/** Compact table-of-contents list for branch pages (name and optional price). No numbers: the section heading above it has one. */
-export function SimpleTreatmentIndexList({
-  treatments,
-  hidePrice = false,
-}: SimpleTreatmentIndexListProps) {
-  if (treatments.length === 0) return null;
-
-  return (
-    <ul className="m-0 list-none border-t border-[var(--separator)] p-0">
-      {treatments.map((treatment) => (
-        <li key={treatment.slug} className="border-b border-[var(--separator)]">
-          <a
-            href={treatment.href}
-            className={`${styles.tocLink} group/row grid min-h-[44px] gap-x-6 gap-y-2 py-5 text-[var(--label)] no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] min-[700px]:grid-cols-12 min-[700px]:items-baseline`}
-          >
-            <div className="min-w-0 min-[700px]:col-span-8">
-              <h3
-                className={`${styles.display} m-0 text-[length:var(--site-h3)] text-[var(--label)] transition-colors group-hover/row:text-tint-ink`}
-              >
-                {treatment.name}
-              </h3>
-            </div>
-            {!hidePrice && treatment.price ? (
-              <div className="text-[0.9375rem] tabular-nums text-[var(--label-2)] [overflow-wrap:anywhere] min-[700px]:col-span-4 min-[700px]:text-right">
-                {treatment.price}
-              </div>
-            ) : null}
-          </a>
-        </li>
-      ))}
-    </ul>
   );
 }
 

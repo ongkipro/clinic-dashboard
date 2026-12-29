@@ -1,9 +1,10 @@
 import type { HomePage } from "../_contract";
+import { AskToo, MainWay } from "../_parts/actions";
 import { BranchRow, DoctorGrid, OneBranch, TreatmentCard } from "../_parts/cards";
 import { Cover } from "../_parts/cover";
 import { SiteFrame } from "../_parts/frame";
-import { EmptyNote, HowToBook, Section } from "../_parts/section";
-import { siteButton, TEXT_LINK, WITH_BAR } from "../_parts/style";
+import { HowToBook, Section } from "../_parts/section";
+import { siteButton } from "../_parts/style";
 
 /** Default home page of the public clinic site. */
 export function Home(model: HomePage) {
@@ -18,11 +19,14 @@ export function Home(model: HomePage) {
       picture={model.cover}
       scene="resepsi"
       facts={(tone) => {
-        if (model.branches.length === 0) return null;
+        const place = singleBranch ? singleBranch.address : model.site.city; // where it is, before anything else is read
+        const said = place ? <p className={`mt-1 max-w-[52ch] text-[0.9375rem] leading-relaxed [overflow-wrap:anywhere] ${tone === "tint" ? "text-white/90" : "text-[var(--label-2)]"}`}>{place}</p> : null;
+        if (model.branches.length === 0) return said;
         if (singleBranch) {
           const name = singleBranch.name === model.site.brand ? null : singleBranch.name; // the title says it already
-          if (!name && !singleBranch.today) return null;
+          if (!name && !singleBranch.today) return said;
           return (
+            <>
             <p
               className={`text-[0.9375rem] leading-relaxed ${
                 tone === "tint" ? "text-white/90" : "text-[var(--label-2)]"
@@ -34,10 +38,14 @@ export function Home(model: HomePage) {
               {name && singleBranch.today ? " · " : null}
               {singleBranch.today}
             </p>
+            {said}
+            </>
           );
         }
         return (
-          <ul className="flex flex-wrap gap-2">
+          <>
+          {said}
+          <ul className={`flex flex-wrap gap-2 ${said ? "mt-3" : ""}`}>
             {model.branches.map((branch) => (
               <li key={branch.slug}>
                 <a
@@ -53,18 +61,12 @@ export function Home(model: HomePage) {
               </li>
             ))}
           </ul>
+          </>
         );
       }}
       actions={(tone) => (
         <>
-          {model.site.book ? (
-            <a
-              href={model.site.book}
-              className={siteButton(tone === "tint" ? "inverse" : "default", WITH_BAR)}
-            >
-              Buat Janji
-            </a>
-          ) : null}
+          <MainWay site={model.site} tone={tone} />
           {model.treatmentsHref ? (
             <a
               href={model.treatmentsHref}
@@ -73,6 +75,7 @@ export function Home(model: HomePage) {
               Lihat Perawatan
             </a>
           ) : null}
+          <AskToo site={model.site} tone={tone} as="link" className="px-2" />
         </>
       )}
     />
@@ -84,7 +87,7 @@ export function Home(model: HomePage) {
         const tone = index % 2 === 1 ? "ground" : "plain"; // the cover stands on ground
 
         if (sectionId === "perawatan") {
-          const more = model.treatmentsHref && model.treatments.length > 0
+          const more = model.treatmentsHref
             ? {
                 href: model.treatmentsHref,
                 label:
@@ -105,24 +108,7 @@ export function Home(model: HomePage) {
                   {model.priceNote}
                 </p>
               ) : null}
-              {model.treatments.length === 0 ? (
-                <EmptyNote>
-                  Daftar perawatan sedang disiapkan.
-                  {model.site.whatsapp ? (
-                    <>
-                      {" "}
-                      <a
-                        href={model.site.whatsapp.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={TEXT_LINK}
-                      >
-                        {model.site.whatsapp.label}
-                      </a>
-                    </>
-                  ) : null}
-                </EmptyNote>
-              ) : model.treatments.length === 1 ? (
+              {model.treatments.length === 1 ? (
                 <TreatmentCard treatment={model.treatments[0]} wide hidePrice={hideCardPrice} />
               ) : (
                 <div className={gridClass}>
@@ -181,13 +167,7 @@ export function Home(model: HomePage) {
         return (
           <Section key={sectionId} id="cara" title="Cara Buat Janji" tone={tone}>
             <HowToBook steps={model.steps} />
-            {model.site.book ? (
-              <div className="mt-8">
-                <a href={model.site.book} className={siteButton("default", WITH_BAR)}>
-                  Buat Janji
-                </a>
-              </div>
-            ) : null}
+            <div className="mt-8"><MainWay site={model.site} /></div>
           </Section>
         );
       })}

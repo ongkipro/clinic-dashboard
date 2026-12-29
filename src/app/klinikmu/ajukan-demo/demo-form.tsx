@@ -36,9 +36,10 @@ function errorMessage(e: NonNullable<FormError>): string {
   return "Ada gangguan di sistem kami, jadi belum pasti pengajuan Anda sampai. Kirim lagi: pengajuan yang sama hanya tercatat sekali.";
 }
 
+// scroll-mt: a refused field that takes focus never stops under the header, which stays in view.
 const INPUT =
-  "min-h-11 w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1rem] text-[var(--label)] aria-[invalid=true]:border-[var(--danger)]";
-const SELECT = "min-h-11 rounded-[var(--radius-field)] text-[length:1rem] shadow-none";
+  "scroll-mt-28 min-h-11 w-full min-w-0 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[1rem] text-[var(--label)] aria-[invalid=true]:border-[var(--danger)]";
+const SELECT = "scroll-mt-28 min-h-11 rounded-[var(--radius-field)] text-[length:1rem] shadow-none";
 const HELP = "m-0 text-[0.9375rem] leading-snug text-[var(--label-2)]";
 // The database's plain-address rule (drizzle/0185 site_demo_applications_email_check), in either case: the browser stops the same
 // addresses the endpoint would refuse. Written for the `v` flag the browser compiles `pattern` with (`-` escaped in a class).
@@ -118,7 +119,7 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
       ref={alertRef}
       role="alert"
       tabIndex={-1}
-      className="m-0 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-4 py-3 text-[1rem] leading-relaxed text-[var(--danger)]"
+      className="m-0 scroll-mt-28 rounded-[var(--radius-field)] bg-[var(--danger-soft)] px-4 py-3 text-[1rem] leading-relaxed text-[var(--danger)]"
     >
       {errorMessage(error)}
     </p>
@@ -141,7 +142,7 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
       {!at && alert}
 
       <Field id="pengajuan-nama" alert={at === "nama" && alert} label="Nama Anda">
-        <input {...control("nama")} required minLength={2} maxLength={120} autoComplete="name" placeholder="Masukkan nama lengkap" className={INPUT} />
+        <input {...control("nama")} required minLength={2} maxLength={120} autoComplete="name" placeholder="Nama lengkap" className={INPUT} />
       </Field>
       <Field id="pengajuan-peran" alert={at === "peran" && alert} label="Peran Anda di klinik">
         <NativeSelect {...control("peran")} required defaultValue="" className={SELECT}>
@@ -156,11 +157,11 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
         </NativeSelect>
       </Field>
       <Field id="pengajuan-klinik" alert={at === "klinik" && alert} label="Nama klinik">
-        <input {...control("klinik")} required minLength={2} maxLength={120} autoComplete="organization" placeholder="Contoh: Klinik Cantik Sejahtera" className={INPUT} />
+        <input {...control("klinik")} required minLength={2} maxLength={120} autoComplete="organization" placeholder="Nama klinik" className={INPUT} />
       </Field>
       <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-5">
         <Field id="pengajuan-kota" alert={at === "kota" && alert} label="Kota">
-          <input {...control("kota")} required minLength={2} maxLength={80} autoComplete="address-level2" placeholder="Contoh: Jakarta" className={INPUT} />
+          <input {...control("kota")} required minLength={2} maxLength={80} autoComplete="address-level2" placeholder="Nama kota" className={INPUT} />
         </Field>
         <Field id="pengajuan-cabang" alert={at === "cabang" && alert} label="Jumlah cabang">
           <NativeSelect {...control("cabang")} required defaultValue="" className={SELECT}>
@@ -175,22 +176,22 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
           </NativeSelect>
         </Field>
       </div>
-      <Field id="pengajuan-whatsapp" alert={at === "whatsapp" && alert} label="Nomor WhatsApp" help="Nomor seluler Indonesia yang aktif di WhatsApp.">
-        <input {...control("whatsapp", true)} type="tel" inputMode="tel" required maxLength={24} autoComplete="tel" placeholder="Contoh: 0812 3456 7890" className={INPUT} />
+      <Field id="pengajuan-whatsapp" alert={at === "whatsapp" && alert} label="Nomor WhatsApp" help="Nomor seluler Indonesia yang aktif di WhatsApp, misalnya 0812 3456 7890.">
+        <input {...control("whatsapp", true)} type="tel" inputMode="tel" required maxLength={24} autoComplete="tel" placeholder="08…" className={INPUT} />
       </Field>
-      <Field id="pengajuan-email" alert={at === "email" && alert} label="Email" optional>
+      <Field id="pengajuan-email" alert={at === "email" && alert} label="Email" optional help="Misalnya nama@klinik.id.">
         <input
-          {...control("email")}
+          {...control("email", true)}
           type="email"
           maxLength={254}
           pattern={EMAIL_PATTERN}
           autoComplete="email"
-          placeholder="Contoh: nama@klinik.id"
+          placeholder="Alamat email"
           className={INPUT}
         />
       </Field>
       <Field id="pengajuan-sistem" alert={at === "sistem" && alert} label="Sistem yang dipakai sekarang" optional help="Misalnya aplikasi lain, spreadsheet atau catatan manual.">
-        <input {...control("sistem", true)} maxLength={120} placeholder="Tulis aplikasi atau cara mencatat" className={INPUT} />
+        <input {...control("sistem", true)} maxLength={120} placeholder="Nama sistem" className={INPUT} />
       </Field>
       <Field id="pengajuan-catatan" alert={at === "catatan" && alert} label="Catatan" optional help="Hal yang ingin Anda lihat saat demo, paling banyak 1.000 huruf.">
         <textarea {...control("catatan", true)} maxLength={1000} rows={4} placeholder="Contoh: jadwal dan kasir untuk dua cabang" className={`${INPUT} py-2 leading-relaxed`} />

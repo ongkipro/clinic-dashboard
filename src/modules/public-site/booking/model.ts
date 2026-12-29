@@ -7,6 +7,7 @@
 // 5. publicState() returns one frozen NEUTRAL object for every closed/unpublished/unknown tenant.
 
 import type { LINK_CHANNELS } from "../../crm/sources/labels";
+import { formatPhone } from "../../../lib/phone";
 import { normalizeSourceHint, waNumber, zoneLabel } from "../links";
 
 // Addresses and the words shared with the pages of the site live in the module.
@@ -171,6 +172,12 @@ export const NEUTRAL = Object.freeze({
 export type PublicState = { kind: "open"; brand: string; whatsapp: string | null } | typeof NEUTRAL;
 export function publicState(t: TenantPublic): PublicState {
   return t && t.state === "live" && t.sitePublished ? { kind: "open", brand: t.brand, whatsapp: t.whatsapp } : NEUTRAL;
+}
+
+/** The clinic's number as a telephone link, for a clinic whose number is no WhatsApp number (whatsappLink gives null then). */
+export function phoneLink(raw: string | null | undefined): { href: string; label: string } | null {
+  const d = (raw ?? "").replace(/[^+\d]/g, "");
+  return /^\+?\d{6,15}$/.test(d) ? { href: `tel:${d}`, label: `Telepon ${formatPhone(d)}` } : null;
 }
 
 export const STEPS = ["Layanan", "Cabang & Waktu", "Data Diri", "Kode OTP"] as const;
