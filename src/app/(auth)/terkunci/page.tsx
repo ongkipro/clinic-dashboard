@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Suspense } from "react";
 import { idleSource } from "../../../auth/idle";
 import { getAuth } from "../../../auth/instance";
 import { hasIdleLock, IDLE_LOCK_MS } from "../../../auth/policy";
@@ -42,34 +41,21 @@ async function LockLead() {
   return min ? `Tidak ada aktivitas selama ${min} menit, jadi layar dikunci. ${TAIL}` : GENERIC;
 }
 
-// Whose lock this screen was drawn for: somebody else may have signed in in another tab since (actions.ts).
-async function Whose() {
-  const h = await headers();
-  const gate = await getAuth().then((auth) => auth.checkSession(h, { activity: false })).catch(() => null); // the form's own call reports it
-  return gate && gate.gate !== "anonymous" && <input type="hidden" name="akun" value={gate.userId} />;
-}
-
 export default async function TerkunciPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const asked = clinicPage((await searchParams).ke); // the page that was opened while the session was locked
-  await whileLocked(getAuth, asked);
+  // Whose lock this is goes with the form: somebody else may have signed in in another tab since (actions.ts), and a password sent without it is not
+  // tried. Nothing here streams in later: a press before it came was refused, and the account line moved the button down under the pointer.
+  const account = await whileLocked(getAuth, asked);
   return (
     <ClinicFrame
       scene={<PintuKhususScene className="block h-auto w-full" />}
       title="Layar terkunci"
-      lead={
-        <Suspense fallback={GENERIC}>
-          <LockLead />
-        </Suspense>
-      }
+      lead={<LockLead />}
     >
-      <Suspense>
-        <AccountCue auth={getAuth} />
-      </Suspense>
+      <AccountCue auth={getAuth} />
       <UnlockForm>
         <input type="hidden" name="ke" value={asked} />
-        <Suspense>
-          <Whose />
-        </Suspense>
+        {account && <input type="hidden" name="akun" value={account} />}
       </UnlockForm>
       <SignOutLink prompt="Bukan Anda?" label="Keluar dan masuk sebagai pengguna lain" />
     </ClinicFrame>
