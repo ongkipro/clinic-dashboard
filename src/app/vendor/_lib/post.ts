@@ -34,7 +34,7 @@ const COPY: Record<string, string> = {
   status_has_other_meaning: "Status ini sudah disetujui dengan arti lain.",
   invoice_closed: "Tagihan ini sudah dibebaskan, jadi tidak ada PPh yang dipotong. Tolak bukti potongnya.",
   review_held: "Tagihan bulan ini masih tertahan karena keputusan pajak belum lengkap. Tinjauan bisa ditutup setelah itu.",
-  review_checking: "Pembayaran ini masih dicek otomatis ke AutoLaris. Tutup tinjauannya setelah pengecekan selesai.",
+  review_checking: "Pembayaran ini masih dicek tiap jam ke AutoLaris. Tinjauannya bisa ditutup 24 jam setelah batas bayarnya lewat, atau lebih cepat bila sudah terbayar.",
   review_holds_bill: "Klinik belum bisa membayar tagihan ini lewat QRIS atau VA karena pembayaran ini belum berakhir. Pastikan ke AutoLaris dananya tidak masuk, lalu minta klinik membayar lewat transfer bank dan catat transfernya, atau ajukan pembebasan. Tinjauan bisa ditutup setelah tagihannya selesai.",
   review_moved: "Tinjauan ini sudah berubah. Muat ulang halaman lalu periksa lagi.",
   slip_own: "Bukti potong ini Anda kirim sendiri dari klinik. Orang Keuangan lain yang harus memeriksanya.",

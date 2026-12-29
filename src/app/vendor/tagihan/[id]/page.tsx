@@ -152,7 +152,7 @@ export default async function TagihanDetailPage({ params, searchParams }: { para
                 {a.channel_cost !== null && a.channel_cost > 0 && <p className={s.boxMuted}>{`Biaya penyedia ${rupiah(a.channel_cost)}, ditanggung KlinikMu.`}</p>}
                 {a.observations.length > 0 && (
                   <ul className={s.cardsAlways} aria-label="Jawaban AutoLaris">
-                    {a.observations.map((o, k) => <li key={k} className={s.boxMuted}>{`${when(o.at)} · ${ADVICE[o.interpreted] ?? o.interpreted}${o.rc ? ` · kode AutoLaris ${o.rc}` : ""}${o.status ? ` · status ${o.status}` : ""}`}</li>)}
+                    {a.observations.map((o, k) => <li key={k} className={s.boxMuted}>{`${when(o.at)} · ${ADVICE[o.interpreted] ?? o.interpreted}${o.rc ? ` · kode AutoLaris ${o.rc}` : ""}${o.status ? ` · status ${o.status}` : ""}${o.amount ? ` · nominal ${o.amount}` : ""}`}</li>)}
                   </ul>
                 )}
                 {a.notes.map((n, k) => <p key={k} className={s.boxMuted}>{`Referensi dukungan ${n.evidence_ref} (${when(n.at)}): ${n.reason}`}</p>)}

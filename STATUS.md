@@ -23,11 +23,14 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
 - Branch `ui-a15` (28 December, merged as PR 57; the parts about money and about who sees an amount, and both migrations, reviewed by an outside AI model and approved after repairs): the repairs of a whole UI/UX review (79 findings);
   every date, period, month and time is picked instead of typed, a period in one field; an imported DP not yet attached no longer shows its amount to front office; and Ringkasan Owner with a year of data at 100 visits a day
   answers in 0.70 to 0.85 s (p95, was 4.7 s; `0657`, `0658`, `DEC-378`). 300 visits a day are not measured.
-- Branch `wave-29` (28 December, PR 58): the database itself no longer tells front office the amount of an imported DP, three wrong tries and only a manager or the owner attaches it, and a debt names the bill it came
+- Branch `wave-29` (28 December, merged as PR 58): the database itself no longer tells front office the amount of an imported DP, three wrong tries and only a manager or the owner attaches it, and a debt names the bill it came
   from (`0659`, `DEC-379`); a billing review of the vendor can be closed and opens again when its matter returns, and a missing Keuangan counts under Tim (`0660`, `DEC-380`); Sisa Bahan returns and discards in one submit (`DEC-381`).
-  Its screens were not looked at in a browser yet. Before online payment of vendor bills goes live: a late "paid" answer for a `failed` attempt records nothing, and no job asks AutoLaris yet.
-- Branch `wave-30` (28 December, on top of `wave-29`; no migration, no right changed): repairs from a picture review of the screens, in the shared tracks, sheets, dates and header, the clinic pages, the clinic sites and the vendor console
+  Its screens were not looked at in a browser yet. Before online payment of vendor bills goes live: no job asks AutoLaris yet (the late "paid" answer for a `failed` attempt is repaired in `wave-31-late-paid`).
+- Branch `wave-30` (28 December, merged as PR 59; no migration, no right changed): repairs from a picture review of the screens, in the shared tracks, sheets, dates and header, the clinic pages, the clinic sites and the vendor console
   (`DEC-382`). It touches nearly every screen, so it is merged only after every browser spec.
+- Branch `wave-31-late-paid` (28 December, on top of `wave-30`, not committed; R3, outside review of 28 December: changes required, two findings repaired; second reading: one more, repaired; **third reading pending**): a vendor bill payment that AutoLaris reports as paid after the attempt failed or expired is booked, AutoLaris is asked daily
+  until expiry + 30 days (a proposal, AutoLaris must confirm it), and a payment still open a day after its expiry gets one review (`0661`, `DEC-383`). Single test files only; no browser spec, build or full suite was run.
+  Next: the third reading, then the browser specs `vendor-tagihan` and `tagihan-server`. Still open before the live port: a job for `runAdvice` with its heartbeat.
 - **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
   and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
   `stg-klinik.klinikmu.id`, which has no DNS record. No image of before `0184` can be put back on this database.

@@ -5,7 +5,7 @@ export const INVOICE: Record<string, { label: string; tone: "warning" | "success
 };
 export const ATTEMPT: Record<string, string> = {
   creating: "Sedang dibuat", pending: "Menunggu pembayaran", unknown: "Menunggu kepastian dari AutoLaris", paid: "Terbayar", expired: "Kedaluwarsa",
-  failed: "Gagal dibuat",
+  failed: "Gagal",
 };
 export const CREDIT: Record<string, string> = { waiver: "Pembebasan", credit: "Kredit", overpayment: "Kelebihan bayar", exit_remainder: "Sisa periode", withholding: "Dipotong PPh 23" };
 export const CHANNEL: Record<string, string> = { QRIS: "QRIS", VABNI: "VA Bank BNI", VAMANDIRI: "VA Bank Mandiri", VABCA: "VA Bank BCA", VABRI: "VA Bank BRI", VAPERMATA: "VA Bank Permata" };

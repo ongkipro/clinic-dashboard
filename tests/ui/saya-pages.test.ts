@@ -199,6 +199,22 @@ describe("Tagihan Server", () => {
     for (const x of ["Transfer ke Bank Uji", "1234 5678 90", "atas nama PT KlinikMu Uji", "Transfer Rp1.000.000 tanggal 5 Des 2026 sedang dicocokkan KlinikMu."]) expect(t.replaceAll("\u00a0", " ")).toContain(x);
     expect(t).not.toMatch(/biaya channel|[Vv]endor|Hubungi KlinikMu/);
   });
+  it("0661: a payment whose deadline passed without an answer names the way on: a transfer, or KlinikMu; one that still runs does not", async () => {
+    as("finance");
+    const page = await import("../../src/app/(app)/saya/tagihan-server/page");
+    const open = (state: string, expires_at: string) => ({ attempts: [{ id: "00000000-0000-4000-8000-0000000000e3", reff_id: "SF1", channel: "VABNI", amount: 1_000_000, state, expires_at, admin: null, total: null, instruction: null }] });
+    const account = { bank_account: { bank: "Bank Uji", number: "1234567890", holder: "PT KlinikMu Uji" } };
+    for (const state of ["pending", "unknown"]) {
+      io.rows = () => view(account, open(state, "2020-01-01T00:00:00Z"));
+      expect(text(await render(page, {})), state).toContain("Bila belum membayar, pakai transfer bank di halaman ini. Bila sudah membayar, hubungi KlinikMu.");
+      io.rows = () => view({}, open(state, "2020-01-01T00:00:00Z"));
+      expect(text(await render(page, {})), state).toContain("pembayaran baru belum bisa dibuat. Hubungi KlinikMu.");
+      io.rows = () => view(account, open(state, "2999-01-01T00:00:00Z"));
+      expect(text(await render(page, {})), state).not.toContain("sudah lewat");
+    }
+    io.rows = () => view(account, open("expired", "2020-01-01T00:00:00Z"));
+    expect(text(await render(page, {}))).not.toContain("Batas bayar pembayaran sebelumnya");
+  });
   it("0331: a paid bill names the real way it was paid", async () => {
     as("finance");
     const page = await import("../../src/app/(app)/saya/tagihan-server/page");

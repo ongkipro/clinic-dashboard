@@ -107,8 +107,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (659 files, `0000`–`0660`, some numbers unused, on 2026-12-28), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0660_vendor_review_close.sql` is
+All of `drizzle/` from `0000_uuid_v7.sql` (660 files, `0000`–`0661`, some numbers unused, on 2026-12-28), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0661_late_paid.sql` is
 the last today).
 
 How they are applied, and what was measured on 2026-12-27 (local throwaway databases, synthetic data, nothing deployed):

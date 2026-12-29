@@ -113,7 +113,8 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
   const list = port ? await channels(port) : [];
   // the channel that costs KlinikMu least comes first: a flat VA fee before the QRIS percentage once the bill is large (V5)
   const offered = (amount: number) => [...list].sort((a, b) => cost(a, amount) - cost(b, amount)).map((c) => c.channel_code);
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+  const now = new Date().getTime();
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
   const unpaid = d.invoices.filter((i) => i.state === "issued" && i.outstanding > 0);
   return (
     <ListPage as="section" title={TITLE} subtitle={COVERS} state={{ kind: "rows" }}>
@@ -126,6 +127,8 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         {d.invoices.map((i) => {
           const st = INVOICE[i.state] ?? INVOICE.issued;
           const open = i.attempts.find((a) => ["creating", "pending", "unknown"].includes(a.state));
+          // the deadline of the provider does not end an attempt, only its answer does (DEC-114): the way on is a transfer or KlinikMu (0661)
+          const late = open !== undefined && Date.parse(open.expires_at) < now;
           return (
             <li key={i.id} className={panel}>
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -199,7 +202,9 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
               {i.state === "issued" && i.payable > 0 && payable && !open && (
                 <BayarForm ctx={d.ctx} invoice={i.id} number={i.number} channels={offered(i.payable)} />
               )}
-              {i.state === "issued" && open && open.state === "unknown" && <p className={muted}>Pembayaran sebelumnya menunggu kepastian dari AutoLaris; pembayaran baru belum bisa dibuat.</p>}
+              {i.state === "issued" && late && <p className={muted}>{`Batas bayar pembayaran sebelumnya sudah lewat, tetapi hasilnya masih menunggu kepastian dari AutoLaris; pembayaran baru belum bisa dibuat. ${
+                d.bank_account ? "Bila belum membayar, pakai transfer bank di halaman ini. Bila sudah membayar, hubungi KlinikMu." : "Hubungi KlinikMu."}`}</p>}
+              {i.state === "issued" && !late && open?.state === "unknown" && <p className={muted}>Pembayaran sebelumnya menunggu kepastian dari AutoLaris; pembayaran baru belum bisa dibuat.</p>}
             </li>
           );
         })}

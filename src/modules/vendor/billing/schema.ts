@@ -114,7 +114,7 @@ export const vendorPaymentAttempts = pgTable(
     unique("vendor_payment_attempts_key").on(t.tenantId, t.commandKey),
     uniqueIndex("vendor_payment_attempts_trx_key").on(t.providerTrxId).where(sql`${t.providerTrxId} is not null`),
     uniqueIndex("vendor_payment_attempts_one_open").on(t.invoiceId).where(sql`${t.state} in ('creating','pending','unknown')`),
-    index("vendor_payment_attempts_advice_idx").on(t.adviceNextAt).where(sql`${t.providerTrxId} is not null and ${t.state} in ('pending','unknown','expired')`),
+    index("vendor_payment_attempts_advice_idx").on(t.adviceNextAt).where(sql`${t.providerTrxId} is not null and ${t.state} in ('pending','unknown','expired','failed')`),
     foreignKey({ name: "vendor_payment_attempts_invoice_fk", columns: [t.tenantId, t.invoiceId], foreignColumns: [vendorInvoices.tenantId, vendorInvoices.id] }).onDelete("restrict"),
     foreignKey({ name: "vendor_payment_attempts_by_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     check("vendor_payment_attempts_check", sql`${t.reffId} ~ '^SF[0-9]{10,}A[0-9]{1,}$' and length(${t.reffId}) <= 30 and ${KEY(t.commandKey)} and ${t.channelCode} ~ '^[A-Z0-9_]{2,20}$'
@@ -325,8 +325,8 @@ export const vendorReminders = pgTable(
   ],
 );
 
-// Review items for vendor finance: an unconfirmed Advice settlement / expiry, an amount mismatch, an unknown attempt, an undetermined vendor
-// tax status blocking issuance. Once per subject and kind; open or closed is the last step in vendor_billing_review_events.
+// Review items for vendor finance: an unconfirmed Advice settlement / expiry, an amount mismatch, an unknown attempt, an attempt still
+// open 24 hours after its expiry (0661), an undetermined vendor tax status blocking issuance. Once per subject and kind; open or closed is the last step in vendor_billing_review_events.
 export const vendorBillingReviews = pgTable(
   "vendor_billing_reviews",
   {
@@ -340,7 +340,7 @@ export const vendorBillingReviews = pgTable(
   (t) => [
     unique("vendor_billing_reviews_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("vendor_billing_reviews_key").on(t.tenantId, t.kind, sql`coalesce(${t.subjectId}::text, ${t.period})`),
-    check("vendor_billing_reviews_check", sql`${t.kind} in ('advice_unconfirmed','amount_mismatch','attempt_unknown','tax_status_unknown','total_mismatch')
+    check("vendor_billing_reviews_check", sql`${t.kind} in ('advice_unconfirmed','amount_mismatch','attempt_unknown','tax_status_unknown','total_mismatch','attempt_overdue')
       and (${t.subjectId} is not null) <> (${t.period} is not null) and (${t.period} is null or ${MONTH(t.period)})`),
   ],
 );
