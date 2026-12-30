@@ -1,11 +1,13 @@
 "use client";
 // Client forms for Situs Klinik admin (UX-50, PR-64, PR-65; T-123). React resets a form after every action, which would throw away what was
 // typed when the server refuses: the two long forms stop that reset (no picker in them listens for it, HYG-AUDIT-96).
+import { cn } from "cn";
+import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { FormColumns, FormFoot, FormRow, FormSection } from "../../../components/templates/form-page";
-import { Button } from "../../../components/ui/button";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import { FormInput } from "../../../components/ui/form-input";
@@ -18,7 +20,7 @@ import type { AdminServiceWebRow, SiteSettingsRow } from "../../../modules/publi
 import { ConfirmSubmit } from "../kasir/confirm";
 import { extension } from "../pemeriksaan/_media/encode";
 import { suggestSlug } from "./dokter/labels";
-import { TreatmentPhotoPick } from "./media-form";
+import { SitePhoto, storedPhoto, TreatmentPhotoPick } from "./media-form";
 import {
   approveWebReviewAction,
   publishSiteAction,
@@ -61,9 +63,6 @@ export function SiteSettingsForm({
   return (
     <form ref={form} action={action} onReset={keepTyped} aria-label="Identitas situs" className="grid min-w-0">
       <ContextFields ctx={ctx} />
-      {/* F2-16: site_save_settings overwrites hero_photo with what is posted: carry the stored value through unchanged so a text
-          edit never erases it. The photo itself is set by Unggah Foto Utama (media-form.tsx, HYG-AUDIT-10). */}
-      <input type="hidden" name="heroPhoto" value={site?.heroPhoto ?? ""} />
 
       <FormSection title="Identitas" description="Nama, alamat dan halaman yang dilihat calon pasien."
         foot={(
@@ -159,6 +158,9 @@ export function PublishControls({
                       ask="Turunkan situs? Halaman publik klinik dan booking online tidak bisa dibuka sampai situs diterbitkan lagi." />}
               </form>
             )}
+            {live && offline === null && address && (
+              <a href={address} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}><ExternalLink aria-hidden="true" />Buka Situs</a>
+            )}
             {!blocked && (
               <form action={pubAction} className="grid min-w-0">
                 <ContextFields ctx={ctx} />
@@ -173,12 +175,6 @@ export function PublishControls({
 }
 
 const Words = ({ list }: { list?: string[] }) => list && list.length > 0 && <ul className="m-0 list-disc pl-5 font-normal">{list.map((v) => <li key={v}>{v}</li>)}</ul>;
-/** The file of a stored photo; the preview route shows it to who may work on the site, also before it is published. */
-const storedPhoto = (ref: string | null | undefined) => ref?.split("/").at(-1) ?? null;
-const SitePhoto = ({ file, alt }: { file: string; alt: string }) => (
-  // eslint-disable-next-line @next/next/no-img-element -- a file of the clinic behind the session, no loader
-  <img src={`/situs/pratinjau/berkas/${file}`} alt={alt || "Foto perawatan"} className="aspect-[3/2] w-full max-w-[20rem] rounded-[var(--radius-field)] object-cover" />
-);
 
 export function ServiceWebForm({ ctx, service, tariffAllowed }: { ctx: RenderedContext; service: AdminServiceWebRow; tariffAllowed: boolean }) {
   const [state, action] = useActionState<SitusActionState, FormData>(saveWebFieldAction, {});
@@ -257,7 +253,7 @@ export function ServiceWebForm({ ctx, service, tariffAllowed }: { ctx: RenderedC
 
       <FormNotice answer={state}><Words list={state.violations} /></FormNotice>
       <FormFoot>
-        <Button variant="ghost" asChild><Link href="/situs?bagian=perawatan">Batal</Link></Button>
+        <Button variant="outline" asChild><Link href="/situs?bagian=perawatan">Batal</Link></Button>
         <SubmitButton>Simpan Teks Perawatan</SubmitButton>
       </FormFoot>
     </form>
@@ -277,6 +273,7 @@ export function ServiceReview({ ctx, service, webField: wf, reviewed, primary, w
     ["Jumlah sesi", wf.sessions ? `${wf.sessions} sesi` : "Tidak diisi"],
     ["Jarak antar sesi", wf.intervalDays ? `${wf.intervalDays} hari` : "Tidak diisi"],
     ["Kontraindikasi di katalog", service.contraindications ?? "Tidak diisi"],
+    ["Petunjuk sebelum tindakan di katalog", service.preparation ?? "Tidak diisi"],
     ["Alamat halaman", `/${wf.publicSlug}`],
     ...(wf.heroPhoto || wf.heroAlt || wf.caption
       ? [["Isi foto untuk pembaca layar", wf.heroAlt ?? "Tidak diisi"], ["Keterangan foto", wf.caption ?? "Tidak diisi"]] as [string, string][]

@@ -60,7 +60,7 @@ export function DecideForm({ ctx, request, visit, prominent, open, label, consen
           ? <>
               <SubmitButton name="decision" value="decline" variant="destructive" pendingLabel="Menolak…">Tolak Permintaan</SubmitButton>
               {/* A mis-tap on Tolak backs out without a reload (UI-13: destructive actions always offer Batal). */}
-              <Button type="button" variant="ghost" onClick={() => setDeclining(false)}>Batal</Button>
+              <Button type="button" variant="outline" onClick={() => setDeclining(false)}>Batal</Button>
             </>
           : <Button type="button" variant="outline" onClick={() => setDeclining(true)}>Tolak</Button>}
       </div>
@@ -123,7 +123,7 @@ function NewRequestFields({ plans, catalog, away, preset, start: first = "additi
           <FormNotice answer={s} />
           {s.id && <Link href={`/permintaan/${s.id}`} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>Lihat permintaan</Link>}
           <FormFoot>
-            <Link href="/permintaan" className={cn(buttonVariants({ variant: "ghost" }), "no-underline")}>Batal</Link>
+            <Link href="/permintaan" className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Batal</Link>
             <SubmitButton pendingLabel="Mengirim…">Kirim Permintaan</SubmitButton>
           </FormFoot>
         </div>
@@ -233,7 +233,7 @@ export function SubstitutionSection({ ctx, rows }: { ctx: RenderedContext; rows:
                     {declining === r.id
                       ? <>
                           <SubmitButton name="decision" value="decline" variant="destructive" pendingLabel="Menolak…">Tolak Tukar Sesi</SubmitButton>
-                          <Button type="button" variant="ghost" onClick={() => setDeclining(null)}>Batal</Button>
+                          <Button type="button" variant="outline" onClick={() => setDeclining(null)}>Batal</Button>
                         </>
                       : <>
                           <SubmitButton name="decision" value="approve" variant="outline" pendingLabel="Menyetujui…">Setujui</SubmitButton>

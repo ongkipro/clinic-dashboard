@@ -27,6 +27,8 @@ import { AddFriend, MoveFriends } from "../bersama/friends";
 import { MoveCourse } from "../rangkaian/rows";
 import { courseText } from "../rangkaian/words";
 import { CopyText } from "../../../../components/ui/copy-text";
+import { ReadyText } from "../../../../components/ui/ready-text";
+import { bookedText, heldText } from "../../../../lib/quick-reply";
 import { MOST_FRIENDS } from "../../../../modules/scheduling/friends/friends";
 import { daysBetween } from "../../../../modules/scheduling/course/pick";
 import { ReplacePanel } from "../replace-panel";
@@ -182,9 +184,15 @@ async function Body({ params, searchParams }: Props) {
       {pay && <div><Link href={`/kasir/paket-saldo/${a.patientId}#dp`} className={cn(buttonVariants(), "no-underline")}><Banknote aria-hidden="true" />Terima DP di Kasir</Link></div>}
     </FormSection>
   );
+  const start = [a.startsAt, ...visitMates.filter((m) => m.state === a.state).map((m) => m.startsAt)].reduce((x, y) => (y.getTime() < x.getTime() ? y : x));
+  const answer = !p.write || act || course.length > 1 || start.getTime() <= a.now.getTime() ? null
+    : a.state === "booked" || a.state === "confirmed" ? bookedText(start.toISOString(), a.branch.name, tz, zone)
+    : a.state === "held" && !lapsed && a.holdUntil && !a.deposit ? heldText(start.toISOString(), a.holdUntil.toISOString(), a.branch.name, tz, zone)
+    : null;
   const contact = (
     <FormSection title="Hubungi pasien" stacked>
       <div className="flex min-w-0 flex-wrap gap-2"><ContactLinks contact={p.contact} patientId={a.patientId} name={a.patientName} />{PAGE_MAKERS.includes(p.role) && <Link href={`/pasien/${a.patientId}?bagian=halaman-pasien#halaman-pasien`} className={outline}><Link2 aria-hidden="true" />Halaman Pasien</Link>}</div>
+      {answer && <ReadyText bare name="Jawaban untuk pasien" text={answer} phone={p.contact.conversation ? null : p.contact.phone} />}
     </FormSection>
   );
   const before = p.before && <BeforeCard id={a.id} b={p.before} day={p.day} late={shortNotice(p.day, p.today, p.before.days) !== null} />;

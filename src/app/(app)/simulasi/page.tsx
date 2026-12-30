@@ -3,12 +3,12 @@
 // Gagal · Kirim Ulang Webhook; Aktifkan Port Simulasi for owner and manager before the port exists. Amounts never
 // enter K1.
 import type { Metadata } from "next";
-import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../auth/policy";
 import { PageTitle } from "../../../components/templates/templates";
+import { Notice } from "../../../components/ui/notice";
 import { LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { withTenantContext } from "../../../db/rls/context";
@@ -50,10 +50,9 @@ async function Body() {
     <section className="grid min-w-0 gap-4">
       <PageTitle title={TITLE} subtitle="Untuk mencoba pembayaran QRIS, VA, dan Link sebelum dipakai pasien." />
       {/* UX-56 banner SIMULASI: under the title, with an icon and words. */}
-      <p role="note" className="m-0 flex items-start gap-2 rounded-[var(--radius-field)] border border-warning/30 bg-[var(--warning-soft)] px-4 py-3 text-sm text-[var(--warning)]">
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span><strong>SIMULASI.</strong> Pembayaran di sini tiruan: tanpa uang sungguhan dan tidak masuk laporan pendapatan.</span>
-      </p>
+      <Notice tone="note">
+        <strong>SIMULASI.</strong> Pembayaran di sini tiruan: tanpa uang sungguhan dan tidak masuk laporan pendapatan.
+      </Notice>
       {!d.port ? (
         <div role="status" className="grid gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 shadow-xs">
           <p className="m-0 text-sm text-muted-foreground">{d.can_enable ? "Simulasi pembayaran belum diaktifkan." : "Simulasi pembayaran belum diaktifkan. Minta Owner atau Manajer mengaktifkannya di halaman ini."}</p>

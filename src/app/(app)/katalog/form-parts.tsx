@@ -95,7 +95,7 @@ export function FormEnd({ answer, note, cancelHref, pending, children }: { answe
     <div className="grid min-w-0 gap-3 border-t border-border pt-4">
       <FormNotice answer={answer} />
       <FormFoot note={<span aria-live="polite">{note}</span>}>
-        <Button asChild variant="ghost"><Link href={cancelHref} className="no-underline">Batal</Link></Button>
+        <Button asChild variant="outline"><Link href={cancelHref} className="no-underline">Batal</Link></Button>
         <SubmitButton aria-disabled={pending}>{children}</SubmitButton>
       </FormFoot>
     </div>

@@ -4,7 +4,7 @@ Multi-tenant SaaS for Indonesian beauty and aesthetic clinics. One platform runs
 
 - **First client:** Numa Klinik (P-20, P-23).
 - **Commercial model:** tenders plus a monthly server fee per clinic from go-live, billed through the vendor's AutoLaris account (P-14).
-- **Status:** M0–M9 built (667 migrations, the last one `0668_vendor_home_three_matters.sql`; 187 of them before the work of December 2026; `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, Hybrid shadcn/ui Admin design `DEC-136` with its form primitives `DEC-135`, in the look of Volum Admin); the M7 exit (T-102 SATUSEHAT sandbox) and the M9 exit stay open — owner walkthroughs J1–J11 and the NFR-1, NFR-2, NFR-4 and NFR-7 probes (`evidence/m9/README.md` in the docs repository). Production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
+- **Status:** M0–M9 built (671 migrations, the last one `0672_report_speed.sql`; 187 of them before the work of December 2026; `DEC-117` hardened, Biznet Gio Jakarta synthetic staging live via Coolify v4 + Cloudflare, Hybrid shadcn/ui Admin design `DEC-136` with its form primitives `DEC-135`, in the look of Volum Admin); the M7 exit (T-102 SATUSEHAT sandbox) and the M9 exit stay open — owner walkthroughs J1–J11 and the NFR-1, NFR-2, NFR-4 and NFR-7 probes (`evidence/m9/README.md` in the docs repository). Production release remains gated (`RELEASE.md` `DRAFT`). See `STATUS.md`.
 - **Domain:** a beauty clinic, not an online shop. There is no cart, checkout or shipping (P-13).
 
 ## Repository map

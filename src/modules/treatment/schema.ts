@@ -124,6 +124,7 @@ export const treatmentExecutionEvents = pgTable(
     unique("treatment_execution_events_tenant_id_id_key").on(t.tenantId, t.id),
     unique("treatment_execution_events_command_key").on(t.tenantId, t.commandKey),
     index("treatment_execution_events_execution_idx").on(t.tenantId, t.executionId, t.at),
+    index("treatment_execution_events_visit_idx").on(t.tenantId, t.visitId), // 0672
     check("treatment_execution_events_check", sql`${t.kind} in (${inList(EXECUTION_EVENTS)}) and ${KEY(t.commandKey)} and ${t.as} in (${ROOM_ROLES})
       and ((${t.kind} = 'stage') = (${t.stage} is not null)) and ((${t.kind} = 'finish') = (${t.outcome} is not null))
       and (${t.stage} is null or ${t.stage} in (${inList(EXECUTION_STAGES)})) and (${t.outcome} is null or ${t.outcome} in (${inList(EXECUTION_OUTCOMES)}))`),

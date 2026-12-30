@@ -17,7 +17,7 @@ export function ServerBill({ bill: b, printedBy, printedAt }: { bill: BillPaper;
   const contact = [b.seller?.email, b.seller?.phone].filter(Boolean).join(" · ");
   return (
     <PrintPreview items={[SAVE_PDF, "Nomor tagihan ditulis di berita transfer.", b.vat_status === "pkp" && !b.tax_invoice && "Faktur pajak menyusul dan nomornya tampil di sini setelah dicatat."]}>
-      <PrintDocument clinic={b.seller?.name ?? "KlinikMu"} registered={{ npwp: b.seller?.npwp ?? null, address: null }} branch={contact || "KlinikMu"} title={billTitle(b)} printedBy={printedBy} printedAt={printedAt}>
+      <PrintDocument clinic={b.seller?.name ?? "KlinikMu"} registered={{ npwp: b.seller?.npwp ?? null, address: null }} branch={contact || "KlinikMu"} ownLogo={false} title={billTitle(b)} printedBy={printedBy} printedAt={printedAt}>
         <table>
           <tbody>
             <tr><th scope="row">Kepada</th><td>{b.buyer.name}{b.buyer.address && <><br />{b.buyer.address}</>}{b.buyer.npwp && <><br />{`NPWP ${b.buyer.npwp}`}</>}</td></tr>

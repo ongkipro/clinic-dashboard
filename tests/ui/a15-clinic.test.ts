@@ -6,7 +6,7 @@ import { renderToReadableStream, renderToStaticMarkup as html } from "react-dom/
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Act = (p: object, f: FormData) => Promise<object>;
-const io = vi.hoisted(() => ({ acts: [] as unknown[], said: [] as unknown[][], expense: null as unknown }));
+const io = vi.hoisted(() => ({ acts: [] as unknown[], said: [] as unknown[][], expense: null as unknown, biayaRows: [] as unknown[] }));
 vi.mock("react", async (o) => {
   const r = await o<typeof import("react")>();
   return { ...r, useActionState: (fn: unknown, init: unknown) => { io.acts.push(fn); return [init, () => {}, false]; } };
@@ -24,9 +24,13 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("../../src/app/(app)/keuangan/biaya/data", () => ({
   READERS: ["owner", "finance", "manager", "auditor"], loadExpense: async () => io.expense,
   today: () => "2026-12-28", filters: (p: object) => ({ from: "2026-12-01", to: "2026-12-28", ...p }),
-  loadBiaya: async () => ({ kind: "ok", ctx: { b: "kemang" }, d: { role: "owner", categories: [], branches: [], rows: [], sums: [] } }),
+  loadBiaya: async () => ({ kind: "ok", ctx: { b: "kemang" }, d: { role: "owner", categories: [], branches: [], rows: io.biayaRows, sums: [] } }),
+}));
+vi.mock("../../src/app/(app)/keuangan/mesin/data", () => ({
+  loadMachinePage: async () => ({ kind: "ok", ctx: { t: "00000000-0000-4000-8000-000000000001", r: "owner", b: "" }, machines: [], branches: [{ id: "00000000-0000-4000-8000-000000000004", name: "Kemang" }], providers: null }),
 }));
 const { default: Expenses } = await import("../../src/app/(app)/keuangan/biaya/@daftar/page");
+const { default: MesinPage } = await import("../../src/app/(app)/keuangan/mesin/page");
 
 const { StageForms } = await import("../../src/app/(app)/lead/forms");
 const { LeadBookForm } = await import("../../src/app/(app)/lead/[id]/janji/form");
@@ -50,11 +54,11 @@ const button = (out: string, name: string) => {
   const b = [...out.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].find((m) => m[2].replace(/<[^>]+>/g, "") === name);
   expect(b, name).toBeTruthy();
   const by = /aria-describedby="([^"]+)"/.exec(b![1])?.[1];
-  const why = by && new RegExp(`id="${by}"[^>]*>([\\s\\S]*?)</p>`).exec(out)?.[1].replace(/<[^>]+>/g, "");
+  const why = by && (new RegExp(`id="${by}"[^>]*>(?:<svg[\\s\\S]*?</svg>)?<div[^>]*>([\\s\\S]*?)</div></div>`).exec(out)?.[1] ?? new RegExp(`id="${by}"[^>]*>([\\s\\S]*?)</p>`).exec(out)?.[1])?.replace(/<[^>]+>/g, "");
   return { off: /aria-disabled="true"/.test(b![1]), dead: /\sdisabled=/.test(b![1]), why };
 };
 
-beforeEach(() => { io.acts = []; io.said = []; });
+beforeEach(() => { io.acts = []; io.said = []; io.biayaRows = []; });
 
 it("no expenses: reset clears even a period alone, and the header branch alone offers no empty reset", async () => {
   const list = async (p: Record<string, string>) => {
@@ -158,4 +162,33 @@ it("the line about typed fields is not drawn over a screen on the wall, and stay
 it("who asked for the approval is not told to call the asker", () => {
   expect(html(h(SubjectSection, { v: null }))).toContain("Hubungi pengaju");
   expect(html(h(SubjectSection, { v: null, own: true }))).not.toContain("Hubungi pengaju");
+});
+
+it("a supplier-debt expense that is paid reads Lewat utang pemasok beside Utang lunas, never Belum Dibayar", async () => {
+  io.biayaRows = [{
+    id: U(15), state: "recorded", amount: 250_000, business_date: "2026-12-20", funding: "unpaid", description: "Servis AC",
+    has_receipt: true, branch: { id: U(4), name: "Kemang" }, category: { id: U(5), name: "Perawatan" }, supplier: null,
+    payable: { invoice_id: U(9), number: "F-2", state: "paid", due_date: "2026-12-30", paid: 250_000, credited: 0 },
+  }];
+  const stream = await renderToReadableStream(Expenses({ searchParams: Promise.resolve({}) }));
+  await stream.allReady;
+  const out = await new Response(stream).text();
+  const tbody = out.slice(out.indexOf("<tbody"), out.indexOf("</tbody>"));
+  expect(tbody).toContain("Lewat utang pemasok");
+  expect(tbody).toContain("Utang lunas");
+  expect(tbody).not.toContain("Belum Dibayar");
+  io.expense = { kind: "ok", role: "owner", ctx, d: { can_reverse: false }, e: { ...io.biayaRows[0] as object, recorded_by: "Ani", recorded_as: "finance" } };
+  const detail = await renderToReadableStream(ExpensePage({ params: Promise.resolve({ id: U(15) }), searchParams: Promise.resolve({}) }));
+  await detail.allReady;
+  const detailOut = await new Response(detail).text();
+  expect(detailOut).toContain("Lewat utang pemasok");
+  expect(detailOut).not.toContain("Belum Dibayar");
+});
+
+it("Mesin EDC & QRIS empty state says Tutup Kasir, not Tutup Kas", async () => {
+  const stream = await renderToReadableStream(MesinPage());
+  await stream.allReady;
+  const out = await new Response(stream).text();
+  expect(out).toContain("Tutup Kasir berjalan seperti biasa");
+  expect(out).not.toContain("Tutup Kas berjalan");
 });

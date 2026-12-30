@@ -3,7 +3,7 @@
 // write form posts its rendered context (HYG-009 B2-1) and a per-mount idempotency key (a retry of the same submit replays; a remount gets a
 // new key). Booking and changing an appointment live in janji-forms.tsx.
 import { cn } from "cn";
-import { CalendarCheck, CalendarPlus, Ellipsis, Plus, Search, SlidersHorizontal, UserMinus } from "lucide-react";
+import { CalendarCheck, CalendarPlus, Ellipsis, Plus, SlidersHorizontal, UserMinus } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -20,13 +20,11 @@ import {
   type FindState, findPatientAction, type JadwalState, waitlistAddAction, waitlistOutcomeAction, waitlistRemoveAction, waitlistTakeAction, waitlistWishAction,
 } from "./actions";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
-import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { SearchInput } from "../../../components/ui/search-input";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { Key } from "../../../components/ui/form-key";
 import { type Wish, Wishes } from "./tunggu/wishes";
-
-const input = FIELD_INPUT;
 
 export const patientLine = (p: Patient) => [p.mrn, `lahir ${p.birthYear}`, p.maskedPhone].filter(Boolean).join(" · ");
 export type Patient = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
@@ -39,8 +37,8 @@ export function FindPatient({ ctx, onPick, onQuery }: { ctx: RenderedContext; on
     <div className="grid min-w-0 gap-2">
       <form action={act} aria-label="Cari pasien" className="flex min-w-0 flex-wrap items-end gap-2">
         <ContextFields ctx={ctx} />
-        <Field label="Cari pasien" className="flex-[1_1_12rem]">{(c) => <input {...c} className={input} name="q" value={q} onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value); }} autoComplete="off" placeholder="Nama, No. RM, atau HP" />}</Field>
-        <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" />Cari</Button>
+        <Field label="Cari pasien" className="flex-[1_1_12rem]">{(c) => <SearchInput {...c} name="q" value={q} onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value); }} autoComplete="off" placeholder="Nama, No. RM, atau HP" />}</Field>
+        <Button type="submit" variant="outline" aria-disabled={pending}>Cari</Button>
         <FormNotice answer={s} className="basis-full" />
       </form>
       {s.matches && (s.matches.length === 0

@@ -1,14 +1,15 @@
 // Piutang detail (UX-14), beside the list from t4 (../layout.tsx is its <main>): the patient with the amounts, the tagihan it came from (Asal utang) beside Terima Pembayaran, the visit's other tagihan, collection history, the reminder
-// schedule (PR-96), then Ajukan Hapus Buku (FO/finance) or Hapus Buku (owner). Kirim Tagihan for a receivable is not built (wave 2).
+// schedule (PR-96), a ready reminder text for roles that collect (copy/WhatsApp only; nothing sent or recorded), then Ajukan Hapus Buku (FO/finance) or Hapus Buku (owner).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../active-zone";
 import { FormSection } from "../../../../components/templates/form-page";
 import { ItemCell } from "../../../../components/templates/person";
 import { PageTitle } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
+import { ReadyText } from "../../../../components/ui/ready-text";
 import { LoadingList } from "../../../../components/ui/states";
+import { mayOpen } from "../../../../lib/may-open";
 import { ScheduleBlock } from "../../kasir/paket-saldo/forms";
 import { Split } from "../../kasir/split";
 import { nameParts } from "../../kasir/tutup/labels";
@@ -32,9 +33,8 @@ const rows = "m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm";
 async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
   const { receivableId } = await params;
   const d = await loadReceivable(receivableId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Piutang" />;
-  const { r } = d;
+  const { r, tz } = d;
   const writer = d.role !== "auditor";
   const name = r.patient.name ?? "Pasien";
   const collects = writer && r.state === "open";
@@ -50,7 +50,7 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
           ["Sisa", rp(r.open)], ["Total", rp(r.amount)], ["Terbayar", rp(r.collected)],
           ...(r.written_off > 0 ? [["Dihapus buku", rp(r.written_off)] as [string, string]] : []),
           ...(r.state === "open" ? [["Umur", `${r.age_days} hari`] as [string, string]] : []),
-          ["Yang menagih", r.collector ? nameParts(r.collector)[0] : "Belum ada"],
+          ...(r.collector ? [["Yang menagih", nameParts(r.collector)[0]] as [string, string]] : []),
         ]}
       />
       <Split
@@ -62,9 +62,15 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
                 <ScheduleBlock ctx={d.ctx} target={{ receivableId: r.id }} data={writer ? d.schedule : { ...d.schedule, can_set: false }} prominent={false} />
               </FormSection>
             )}
+            {d.reminder && (
+              <FormSection title="Teks pengingat" stacked>
+                <ReadyText bare name="Teks pengingat" text={d.reminder.text} phone={d.reminder.phone}
+                  note={d.reminder.phone ? "Teks ini tidak terkirim sendiri." : "Nomor HP pasien belum dicatat. Teks ini tidak terkirim sendiri."} />
+              </FormSection>
+            )}
             {collects && (d.role === "owner" || d.role === "fo_cashier" || d.role === "finance") && (
               <FormSection title="Hapus Buku" description={r.write_off_pending ? undefined : `Untuk piutang yang tidak mungkin tertagih lagi.${d.role === "owner" ? "" : " Owner yang memutuskan."}`} stacked>
-                {r.write_off_pending ? <p className={muted}>Hapus buku sudah diajukan. Owner memutuskannya di <Link href="/persetujuan" className={link}>Persetujuan</Link>. Bila pasien melunasi lebih dulu, pengajuan ini batal sendiri.</p>
+                {r.write_off_pending ? <p className={muted}>Hapus buku sudah diajukan. Owner memutuskannya di {mayOpen(d.role, "/persetujuan") ? <Link href="/persetujuan" className={link}>Persetujuan</Link> : "Persetujuan"}. Bila pasien melunasi lebih dulu, pengajuan ini batal sendiri.</p>
                   : <WriteOffForm ctx={d.ctx} receivable={r.id} open={r.open} owner={d.role === "owner"} />}
               </FormSection>
             )}

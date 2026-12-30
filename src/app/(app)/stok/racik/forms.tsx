@@ -9,6 +9,7 @@ import { Field } from "../../../../components/ui/field";
 import { FormInput } from "../../../../components/ui/form-input";
 import { Key } from "../../../../components/ui/form-key";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { FormCombobox, FormSelect } from "../../../../components/ui/form-select";
 import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
@@ -145,10 +146,12 @@ export function MakeForm({ ctx, formula, quantity, unit, depots, warn, back }: {
         <Field label="Bahan diambil dari" error={s.fields?.depot}>{(c) => <FormSelect {...c} name="depot" required value={depot} onValueChange={setDepot}>{depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</FormSelect>}</Field>
         <Field label={`Benar-benar jadi (${unit})`} error={s.fields?.made}>{(c) => <FormInput {...c} name="made" lock="none" inputMode="decimal" value={made} onChange={(e) => setMade(e.target.value)} />}</Field>
         {warn && (
-          <div className="grid min-w-0 gap-1 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3">
-            <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{warn}</p>
-            <label className={check}><input type="checkbox" name="over_week" className={box} /><span className="min-w-0">Tetap buat sebanyak ini</span></label>
-          </div>
+          <Notice tone="todo">
+            <div className="grid min-w-0 gap-1 font-normal text-foreground">
+              <p className="m-0 text-sm font-medium [overflow-wrap:anywhere]">{warn}</p>
+              <label className={check}><input type="checkbox" name="over_week" className={box} /><span className="min-w-0">Tetap buat sebanyak ini</span></label>
+            </div>
+          </Notice>
         )}
       </FormSection>
       <FormEnd answer={s} back={back}><SubmitButton pendingLabel="Mencatat…"><FlaskConical aria-hidden="true" /> Catat Racikan</SubmitButton></FormEnd>

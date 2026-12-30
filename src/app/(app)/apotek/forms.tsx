@@ -79,7 +79,7 @@ export function MapForm({ ctx, version, row, material, recipe, items }: { ctx: R
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <SubmitButton variant="outline">Simpan</SubmitButton>
-        {!pending && <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Batal</Button>}
+        {!pending && <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>}
       </div>
     </form>
   </>);
@@ -266,7 +266,7 @@ export function CancelForm({ ctx, dispensing }: { ctx: RenderedContext; dispensi
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <SubmitButton variant="destructive" pendingLabel="Membatalkan…">Batalkan</SubmitButton>
-        {!pending && <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Tutup</Button>}
+        {!pending && <Button type="button" variant="outline" onClick={() => setOpen(false)}>Tutup</Button>}
       </div>
     </form>
   </>);

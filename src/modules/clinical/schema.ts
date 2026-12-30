@@ -91,6 +91,7 @@ export const intakeFacts = pgTable(
     unique("intake_facts_tenant_id_id_key").on(t.tenantId, t.id),
     unique("intake_facts_one_per_kind_key").on(t.tenantId, t.intakeId, t.kind),
     index("intake_facts_patient_idx").on(t.tenantId, t.patientId, t.kind),
+    index("intake_facts_visit_idx").on(t.tenantId, t.visitId), // 0672
     check("intake_facts_kind_check", sql`${t.kind} in (${inList(FACT_KINDS)}) and ${t.provenance} in (${inList(FACT_PROVENANCE)})`),
     check("intake_facts_source_check", sql`case when ${t.provenance} = 'staff_reported'
       then ${t.intakeId} is null and ${t.visitId} is not null and ${t.kind} = 'allergy' and ${t.authorRole} is not null and ${t.authorRole} in (${inList(ALLERGY_ROLES)})

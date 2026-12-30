@@ -70,6 +70,14 @@ describe("the text on the service version", () => {
     const days = await save(v1.itemId, { normal_price: 450_000, before_text: TEXT, before_days: 14 });
     expect(days.state).toBe("pending_review"); // the days alone are clinical too
   });
+  it("a text on a first version, and one carried over from a refused version, waits for the review too", async () => {
+    const first = await as(OWN, (db) => publish(db, { kind: "service", code: "SBL-2" }, { ...BASE, before_text: TEXT, before_days: 7 }, "Layanan baru"));
+    expect(first.state).toBe("pending_review");
+    await as(FH, (db) => decideApproval(db, first.approvalId!, false, "Teks belum tepat"));
+    const again = await save(first.itemId, { normal_price: 450_000 }); // says nothing about the text that it carries over
+    expect(again.state).toBe("pending_review");
+    expect((await as(OWN, (db) => itemVersions(db, first.itemId))).filter((v) => v.state === "active")).toEqual([]);
+  });
   it("the days need a text and stay between 1 and 90; a product has neither", async () => {
     const make = (x: Partial<CatalogFields>, kind = "service") => as(OWN, (db) => publish(db, { kind, code: `SBL-X${++n}` } as never, { ...BASE, ...x }, "Uji"));
     for (const bad of [{ before_days: 7 }, { before_text: TEXT, before_days: 0 }, { before_text: TEXT, before_days: 91 }, { before_text: "a".repeat(2001) }]) await expect(make(bad)).rejects.toThrow();

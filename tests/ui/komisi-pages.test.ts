@@ -323,13 +323,17 @@ describe("one batch", () => {
     io.r = { ...draft, preview: [line("Ayu BC", { lowered: 100_000, net_payable: 0 })] };
     expect(await render(await page())).not.toContain('name="pay_on"');
   });
-  it("0278: the pay date stands on the page and says when it has passed; a paid batch leads to each slip; tax gets its columns", async () => {
+  it("0278: the pay date stands on the page and says when it has passed; every state leads to each person's breakdown; tax gets its columns", async () => {
     const b = batch("approved", [line("Ayu BC")]);
     io.r = { ...b, batch: { ...b.batch, pay_on: "2026-01-05" } };
-    expect(text(await render(await page()))).toContain("Tanggal bayar 5 Jan 2026, sudah lewat");
+    const approved = await render(await page());
+    expect(text(approved)).toContain("Tanggal bayar 5 Jan 2026, sudah lewat");
+    expect(approved).toContain(`href="/komisi/batch/${ID}/rincian/Ayu BC"`);
+    io.r = { ...batch("draft", []), preview: [line("Ayu BC")] };
+    expect(await render(await page())).toContain(`href="/komisi/batch/${ID}/rincian/Ayu BC"`);
     io.r = batch("paid", [line("Ayu BC", { withheld: 2_500 })]);
     const html = await render(await page());
-    expect(html).toContain(`href="/komisi/batch/${ID}/slip/Ayu BC"`);
+    expect(html).toContain(`href="/komisi/batch/${ID}/rincian/Ayu BC"`);
     expect(heads(html)).toEqual(["Penerima", "Jenis kontribusi", "Sebelum pajak", "Pajak dipotong", "Diterima"]);
     expect(text(table(html))).toContain("Rp97.500");
   });
@@ -457,5 +461,82 @@ describe("the slip (0278)", () => {
     const mine = await render(await import("../../src/app/(app)/saya/komisi/slip/[batch]/page"));
     expect(mine).toContain('href="/saya/komisi"');
     expect(text(mine)).toContain("Rp350.000");
+  });
+});
+
+describe("per-person batch breakdown (0669)", () => {
+  const page = () => import("../../src/app/(app)/komisi/batch/[id]/rincian/[staf]/page");
+  const breakdown = (over: object = {}) => ({
+    role: "owner",
+    batch: { id: ID, period: "2026-11", state: "paid" },
+    staff: "Ayu BC",
+    line: { gross: 250_000, adjustments: -120_000, carry_forward_in: 0, net_payable: 100_000, carry_forward_out: 20_000, lowered: 50_000, recovered: 50_000 },
+    total: 3,
+    page: 1,
+    rows: [
+      { id: "r1", part: "earned", at: "2026-11-10T03:00:00Z", type: "closing_bc", amount: 200_000, basis: 4_000_000, cause: null, branch: "Kemang", timezone: "Asia/Jakarta", item: "Laser Glow", invoice: { id: "inv1", number: "INV-202611-0001" }, mrn: "RM-001", rule: { kind: "percent", basis_points: 500, fixed_amount: null } },
+      { id: "r2", part: "earned", at: "2026-11-11T03:00:00Z", type: "performer", amount: 50_000, basis: 0, cause: null, branch: "Kemang", timezone: "Asia/Jakarta", item: "Facial Paket", invoice: null, mrn: "RM-002", rule: { kind: "fixed", basis_points: null, fixed_amount: 50_000 } },
+      { id: "r3", part: "debt", at: "2026-11-12T03:00:00Z", type: "closing_bc", amount: -70_000, basis: null, cause: "refund", branch: "Kemang", timezone: "Asia/Jakarta", item: "Laser Lama", invoice: { id: "inv0", number: "INV-202610-0009" }, mrn: "RM-003", rule: null },
+    ],
+    ...over,
+  });
+
+  it("shows percent and fixed rules, bill links, debt note, list-card and Lihat Slip only when paid", async () => {
+    io.role = "owner";
+    io.r = breakdown();
+    const html = await render(await page());
+    const t = text(html);
+    expect(html).toContain('data-slot="list-card"');
+    expect(html).toContain(`href="/komisi/batch/${ID}/slip/${ID}"`);
+    expect(t).toContain("Lihat Slip");
+    expect(t).toContain("Rincian Komisi Ayu BC");
+    expect(t).toContain("Batch November 2026, 3 transaksi.");
+    expect(t).toContain("Rp4.000.000");
+    expect(t).toContain("5%");
+    expect(t).toContain("Tetap");
+    expect(t).toContain("Rp50.000");
+    expect(t).toContain("Tanpa tagihan");
+    expect(html).toContain('href="/kasir/inv1"');
+    expect(t).toContain("Penyesuaian: Refund");
+    expect(t).toContain("masuk utang lama");
+    expect(t).toContain("Koreksi atas komisi yang sudah pernah dibayar masuk utang lama.");
+    expect(t).toContain("paling banyak setengah dari komisi bulan itu");
+    expect(t).toContain("Angka di sini sebelum pajak penghasilan.");
+
+    io.r = breakdown({ batch: { id: ID, period: "2026-11", state: "draft" } });
+    const draft = await render(await page());
+    expect(draft).not.toContain("Lihat Slip");
+    expect(text(draft)).toContain("Angka sementara, masih bisa berubah sampai batch diajukan.");
+  });
+
+  it("a batch from before 0269 shows the parts of the batch page, which add up to the payment, and no old debt with its own limit", async () => {
+    io.role = "owner";
+    const amounts = (t: string) => ["Komisi", "Penyesuaian", "Bawaan bulan lalu", "Dibawa ke bulan berikutnya", "Dibayarkan"].map((l) => {
+      const m = new RegExp(`${l} ([-−]?)Rp([\\d.]+)`).exec(t);
+      return m ? Number(m[2].replace(/\./g, "")) * (m[1] ? -1 : 1) : null;
+    });
+    io.r = breakdown({ line: { ...old, gross: 1_000_000, adjustments: -70_000, carry_forward_in: 1_200_000, carry_forward_out: 270_000, net_payable: 0 } });
+    const t = text(await render(await page()));
+    expect(amounts(t)).toEqual([1_000_000, -70_000, -1_200_000, 270_000, 0]);
+    expect(t).not.toContain("utang lama");
+    io.r = breakdown({ line: { ...old, gross: 1_000_000, adjustments: 0, carry_forward_in: 400_000, carry_forward_out: 0, net_payable: 600_000 } });
+    expect(amounts(text(await render(await page())))).toEqual([1_000_000, null, -400_000, null, 600_000]);
+  });
+
+  it("empty rows keep figures and show the old-debt sentence; non-batch roles are refused", async () => {
+    io.role = "finance";
+    io.r = breakdown({ total: 0, rows: [], line: { gross: 0, adjustments: 0, carry_forward_in: 40_000, net_payable: 0, carry_forward_out: 40_000, lowered: 0, recovered: 0 } });
+    const empty = text(await render(await page()));
+    expect(empty).toContain("Komisi Rp0");
+    expect(empty).toContain("Sisa utang Rp40.000"); // the old debt the sentence below speaks of
+    expect(empty).toContain("Tidak ada transaksi baru untuk orang ini di batch ini. Angkanya dari utang lama.");
+
+    for (const role of ["manager", "bc", "admin_pusat"]) {
+      io.role = role;
+      io.r = breakdown();
+      const refused = text(await render(await page()));
+      expect(refused, role).toContain("Anda tidak memiliki akses ke rincian komisi.");
+      expect(refused, role).not.toContain("Laser Glow");
+    }
   });
 });

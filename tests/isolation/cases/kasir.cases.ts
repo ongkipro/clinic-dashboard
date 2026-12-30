@@ -11,7 +11,7 @@ import { chargeConsultationFee } from "../../../src/modules/cashier/consultation
 import { receiveDeposit, refundDepositForClinic } from "../../../src/modules/cashier/deposits/deposits";
 import {
   cancelChargeOnce, findInvoices, getReceipt, issueKasirInvoice, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirPatientSaleOptions, kasirQueue, kasirSaleAttribution,
-  kasirVisitLines, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid,
+  kasirVisitLines, openBills, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid,
 } from "../../../src/modules/cashier/kasir/kasir";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
@@ -280,8 +280,8 @@ export default defineCases(
   route("/kasir", "filtered", marker, (env) => asMine(env, "fo_cashier", (db) => kasirQueue(db as never, null).then(ok))),
   // Both branches are named: with none the Owner's list opens at the first branch by name, which another case file may have made. B's own branch must be refused to A.
   route("/kasir/terbuka", "filtered", idMarker("number"), async (env) => ok({
-    own: await asMine(env, "owner", (db) => kasirQueue(db as never, env.actor.branchId)),
-    asked: await asMine(env, "owner", (db) => kasirQueue(db as never, env.victim.branchId)).catch((e) => (e instanceof CommandError ? e.code : Promise.reject(e))),
+    own: await asMine(env, "owner", (db) => openBills(db as never, env.actor.branchId, 1)),
+    asked: await asMine(env, "owner", (db) => openBills(db as never, env.victim.branchId, 1)).catch((e) => (e instanceof CommandError ? e.code : Promise.reject(e))),
   })),
   // with it the products' free stock and the patients who wait for goods (GF-1)
   route("/kasir/jual-cepat", "filtered", idMarker("item"), async (env, v) => {

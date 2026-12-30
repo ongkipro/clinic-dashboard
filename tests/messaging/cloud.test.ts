@@ -2,7 +2,7 @@
 // injected recorder; the global fetch is stubbed to fail the test if anything reaches the network. Synthetic numbers and tokens.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSendRequest, CloudApiError, createCloudInboxPort, createCloudOtpPort, GRAPH_ORIGIN } from "../../src/modules/messaging/cloud/cloud";
-import { sendFailureOf } from "../../src/modules/messaging/inbox/port";
+import { codeMessage, sendFailureOf } from "../../src/modules/messaging/inbox/port";
 import { parseWhatsappConfig, WHATSAPP_VARS } from "../../src/modules/messaging/cloud/config";
 import { configuredPublicBookingOtpPort } from "../../src/modules/public-site/booking/db";
 
@@ -67,6 +67,19 @@ describe("request building (recorded shapes)", () => {
     expect(calls[0].init.method).toBe("POST");
     expect((calls[0].init.headers as Record<string, string>).authorization).toBe(`Bearer ${ENV.WHATSAPP_OTP_ACCESS_TOKEN}`);
     expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      messaging_product: "whatsapp", recipient_type: "individual", to: "6281200000001", type: "template",
+      template: { name: "kode_otp", language: { code: "id" }, components: [
+        { type: "body", parameters: [{ type: "text", text: "482913" }] },
+        { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "482913" }] },
+      ] },
+    });
+  });
+  it("codeMessage produces the exact authentication request body (body + copy-code button)", () => {
+    const r = buildSendRequest("v21.0", codeMessage({
+      metaWabaId: "200000000000002", phoneNumberId: "100000000000001", to: "+6281200000001",
+      templateName: "kode_otp", language: "id", code: "482913", accessToken: ENV.WHATSAPP_OTP_ACCESS_TOKEN,
+    }));
+    expect(JSON.parse(String(r.init.body))).toEqual({
       messaging_product: "whatsapp", recipient_type: "individual", to: "6281200000001", type: "template",
       template: { name: "kode_otp", language: { code: "id" }, components: [
         { type: "body", parameters: [{ type: "text", text: "482913" }] },

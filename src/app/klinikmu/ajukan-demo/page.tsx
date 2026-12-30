@@ -65,14 +65,19 @@ export default async function KlinikMuAjukanDemo({ searchParams }: { searchParam
             <div className="max-w-full min-w-0">
               <h1 className="m-0 text-[clamp(1.375rem,7vw,1.75rem)] font-bold leading-tight tracking-tight">Terima kasih, pengajuan Anda sudah kami terima</h1>
               <p className="m-0 mt-3 leading-relaxed text-[var(--label-2)]">
-                Anda tidak perlu mengirim ulang. Bila ada yang perlu ditambahkan, sampaikan saat tim kami menghubungi Anda.
+                Kami menghubungi nomor WhatsApp yang Anda tulis di formulir. Bila nomor itu mungkin salah, kirim formulirnya sekali lagi dengan nomor yang benar.
               </p>
               <div className="mt-6">
                 <Steps title="Yang terjadi berikutnya" />
               </div>
-              <a href={LINKS.home} className={`${SECONDARY} mt-6`}>
-                Kembali ke Beranda
-              </a>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a href={LINKS.demo} className={SECONDARY}>
+                  Isi Formulir Lagi
+                </a>
+                <a href={LINKS.home} className={SECONDARY}>
+                  Kembali ke Beranda
+                </a>
+              </div>
             </div>
           </div>
         </div>
@@ -91,7 +96,7 @@ export default async function KlinikMuAjukanDemo({ searchParams }: { searchParam
         Ceritakan sedikit tentang klinik Anda. Mengirim formulir ini belum membuat akun, kontrak, atau tagihan. Tim KlinikMu menghubungi Anda lewat WhatsApp atau email untuk mengatur jadwal demo.
       </p>
       <div className="mt-8 grid min-w-0 grid-cols-1 items-start gap-8 min-[1000px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] min-[1000px]:gap-12">
-        <DemoForm siteKey={siteKey} initial={initial} />
+        <DemoForm siteKey={siteKey} initial={initial} scene={<BeresScene />} />
         <aside className="grid min-w-0 gap-6 min-[1000px]:sticky min-[1000px]:top-28">
           {/* The drawing hides itself where the column is narrow in its own em (200 % text); its frame goes with it. */}
           <div className="@container max-[999px]:hidden"><div className="hidden rounded-[var(--radius-group)] bg-[var(--surface-2)] px-6 pt-4 @min-[21rem]:block"><div className="@container">

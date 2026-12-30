@@ -1,6 +1,7 @@
 // FF-5: how long a patient waits already, for whom, why she stands there, and about how long it still takes. No service and no health word.
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { CopyText } from "../../../components/ui/copy-text";
+import { Notice } from "../../../components/ui/notice";
 import { estimateText, lateText, orderText, type Person, tone, type Wait, waited } from "../../../modules/visits/waiting/estimate";
 
 // How long she still waits is said only where it can be told: "belum bisa diperkirakan" on nearly every row told nothing.
@@ -25,14 +26,16 @@ export function LateNow({ people, clinic, children }: { people: Person[]; clinic
   const late = people.filter((p) => p.late > 0);
   if (late.length === 0) return null;
   return (
-    <section aria-label="Petugas terlambat" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
-      {late.map((p) => (
-        <div key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="m-0 min-w-0 font-medium [overflow-wrap:anywhere]">{`${p.name} terlambat ${waited(p.late)}`}</p>
-          <CopyText text={lateText(clinic, p)} name={`pesan keterlambatan ${p.name}`} label="Salin Pesan" size="sm" />
-        </div>
-      ))}
-      {children}
-    </section>
+    <Notice tone="todo" role="region" aria-label="Petugas terlambat">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 font-normal text-foreground">
+        {late.map((p) => (
+          <div key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="m-0 min-w-0 font-medium [overflow-wrap:anywhere]">{`${p.name} terlambat ${waited(p.late)}`}</p>
+            <CopyText text={lateText(clinic, p)} name={`pesan keterlambatan ${p.name}`} label="Salin Pesan" size="sm" />
+          </div>
+        ))}
+        {children}
+      </div>
+    </Notice>
   );
 }

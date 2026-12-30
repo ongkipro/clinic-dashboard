@@ -1,15 +1,16 @@
 // The one frame of every way in, on both hosts (ACCOUNT-FLOWS.md 7): sign-in, code, authenticator, invitation, recovery, help. The drawing is
 // decoration and comes from the page: on the console always from vendor/_lib/scene.tsx (tests/vendor/scene-csp.test.ts).
-import { Flower2, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import type { CSSProperties } from "react";
 import { clinicInitials } from "../../components/templates/person";
+import appSvg from "../../lib/icons/app.svg";
 import { PRODUCT } from "../../lib/product";
 import s from "./entry.module.css";
 
 export type EntrySurface = "app" | "vendor";
 const WORDS = {
-  app: { Icon: Flower2, sub: null, line: "Selamat datang di klinik Anda.", more: "Jadwal, pasien, kasir, dan stok dalam satu tempat." },
-  vendor: { Icon: Shield, sub: "Konsol Pengelola", line: `Untuk tim ${PRODUCT}.`, more: "Klinik, tagihan, dan dukungan dalam satu tempat." },
+  app: { sub: null, line: "Selamat datang di klinik Anda.", more: "Jadwal, pasien, kasir, dan stok dalam satu tempat." },
+  vendor: { sub: "Konsol Pengelola", line: `Untuk tim ${PRODUCT}.`, more: "Klinik, tagihan, dan dukungan dalam satu tempat." },
 } as const;
 
 /** `title` and `lead` stand above the children; a step whose title changes in the browser leaves them out and renders EntryHead itself.
@@ -17,7 +18,7 @@ const WORDS = {
  *  `aside` replaces the two lines under the drawing (from 1024 px). `footer`: the quiet links under a hairline. `wide`: for reading. */
 export type EntryClinic = { name: string; accent: string | null; logo: string | null };
 export function EntryFrame({ surface = "app", clinic: given, scene, title, lead, aside, footer, wide, children }: { surface?: EntrySurface; clinic?: EntryClinic | null; scene: React.ReactNode; title?: string; lead?: React.ReactNode; aside?: React.ReactNode; footer?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
-  const { Icon, sub, line, more } = WORDS[surface];
+  const { sub, line, more } = WORDS[surface];
   const clinic = surface === "app" ? given : null;
   return (
     <main className={s.frame} style={clinic?.accent ? ({ "--tint": clinic.accent } as CSSProperties) : undefined}>
@@ -26,10 +27,13 @@ export function EntryFrame({ surface = "app", clinic: given, scene, title, lead,
           {clinic?.logo ? (
             // eslint-disable-next-line @next/next/no-img-element -- a small picture behind the clinic's key; the image optimiser would keep a copy
             <img className={s.markLogo} src={clinic.logo} alt="" />
-          ) : (
+          ) : clinic || surface === "vendor" ? (
             <span className={s.markIcon} aria-hidden="true">
-              {clinic ? clinicInitials(clinic.name) : <Icon strokeWidth={2} />}
+              {clinic ? clinicInitials(clinic.name) : <Shield strokeWidth={2} />}
             </span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element -- a fixed small drawing; the image optimiser has nothing to do here
+            <img src={appSvg.src} width={32} height={32} alt="" className={s.markApp} />
           )}
           <span className={s.markName}>
             {clinic?.name ?? PRODUCT}

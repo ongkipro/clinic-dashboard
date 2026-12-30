@@ -3,6 +3,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageTitle } from "../../../../../../components/templates/templates";
+import { Notice } from "../../../../../../components/ui/notice";
 import { BlockedState, LoadingList } from "../../../../../../components/ui/states";
 import { loadPo } from "../../../data";
 import { Main, NotOkState, wideRole } from "../../../frame";
@@ -28,11 +29,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       {!lines.ok ? <BlockedState reason={lines.reason} unblock={lines.unblock} /> : (
         <>
           {approval.needed && (live === "approved" || live === "pending") && (
-            <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-foreground">
+            <Notice tone="note">
               {live === "approved" ? "PO ini sudah disetujui Owner. Bila Anda menyimpan perubahan, persetujuannya tidak berlaku lagi dan perlu diminta ulang." : "PO ini sedang menunggu Owner. Bila Anda menyimpan perubahan, permintaannya batal dan perlu diminta ulang."}
-            </p>
+            </Notice>
           )}
-          {d.facts.signature?.current && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-foreground">Surat pesanan ini sudah ditandatangani Apoteker. Bila Anda menyimpan perubahan, tanda tangannya tidak berlaku lagi.</p>}
+          {d.facts.signature?.current && <Notice tone="note">Surat pesanan ini sudah ditandatangani Apoteker. Bila Anda menyimpan perubahan, tanda tangannya tidak berlaku lagi.</Notice>}
           <PoForm ctx={d.ctx} back={`/pembelian/po/${po.id}`} branch={wideRole(d.p.role) ? po.branch_id : null} po={{ id: po.id, supplier: po.supplier_id, expected: po.expected_date, note: po.note, version: d.facts.version }} lines={lines.lines} items={items} packs={d.packs} last={d.last} />
         </>
       )}

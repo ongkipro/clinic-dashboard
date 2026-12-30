@@ -1,9 +1,9 @@
 "use client";
 // Tambah Produk (MW-12): one more sunscreen on the bill of the visit. The search asks the server without leaving the bill, so what was typed stays.
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { Button } from "../../../components/ui/button";
-import { FormInput } from "../../../components/ui/form-input";
+import { SearchInput } from "../../../components/ui/search-input";
 import { FIELD_HINT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import type { CounterItem } from "../../../modules/cashier/kasir/kasir";
 import { ProductPicture } from "../../../components/photo";
@@ -29,9 +29,9 @@ export function ProductAdd({ branch, onAdd }: { branch: string | null; /** what 
     <div role="group" aria-labelledby={`${id}-l`} className="grid min-w-0 gap-2 border-t border-border pt-4">
       <label id={`${id}-l`} htmlFor={id} className={FIELD_LABEL}>Tambah produk</label>
       <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <FormInput id={id} type="search" value={q} maxLength={80} placeholder="Nama atau kode" onChange={(e) => setQ(e.target.value)} aria-describedby={`${id}-h`}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); find(); } }} className="min-w-0 flex-[1_1_9rem] min-[700px]:max-w-80" />
-        <Button type="button" variant="outline" aria-disabled={pending} onClick={find}><Search aria-hidden="true" /> Cari</Button>
+        <SearchInput id={id} value={q} maxLength={80} placeholder="Nama atau kode" onChange={(e) => setQ(e.target.value)} aria-describedby={`${id}-h`}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); find(); } }} wrapperClassName="flex-[1_1_9rem] min-[700px]:max-w-80" />
+        <Button type="button" variant="outline" aria-disabled={pending} onClick={find}>Cari</Button>
       </div>
       <p id={`${id}-h`} role="status" className={FIELD_HINT}>{r.error ?? (said || (r.hits?.length === 0 ? `Tidak ada produk untuk "${r.q}". Obat dengan resep ditagih dari resepnya.` : "Produk yang ikut dibeli pasien masuk tagihan yang sama."))}</p>
       {r.hits && r.hits.length > 0 && (

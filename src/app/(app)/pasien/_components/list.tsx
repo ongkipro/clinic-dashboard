@@ -17,6 +17,7 @@ import { Field } from "../../../../components/ui/field";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, SECTION_H2 } from "../../../../components/ui/form-styles";
+import { SearchInput } from "../../../../components/ui/search-input";
 import { EmptyState, FilteredEmptyState } from "../../../../components/ui/states";
 import { StateTile } from "../../../../components/ui/state-tile";
 import { StatusBadge } from "../../../../components/ui/status-badge";
@@ -115,8 +116,8 @@ export function PatientList({ ctx, branches, segments, head, start }: { ctx: Ren
       <form ref={form} action={act} aria-label="Cari pasien" className={FILTER_FORM} key={`f-${n}-${cleared}`}>
         <ContextFields ctx={ctx} />
         <div className="flex min-w-0 gap-2 max-[699px]:w-full min-[700px]:max-w-96 min-[700px]:flex-[1_1_20rem]">
-          <input name="q" type="search" aria-label="Cari nama, No. RM atau nomor HP" placeholder="Nama, No. RM, atau HP" defaultValue={query} autoComplete="off"
-            className="h-8 max-md:h-[44px] pointer-coarse:h-[44px] w-full min-w-0 flex-1 rounded-md border border-input bg-background px-[12px] text-ellipsis text-base text-foreground shadow-xs outline-none placeholder:text-muted-foreground hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm" />
+          <SearchInput name="q" aria-label="Cari nama, No. RM atau nomor HP" placeholder="Nama, No. RM, atau HP" defaultValue={query} autoComplete="off"
+            wrapperClassName="w-full flex-1" className="h-8 min-h-8 max-md:h-[44px] max-md:min-h-[44px] pointer-coarse:h-[44px] pointer-coarse:min-h-[44px] text-ellipsis md:text-sm" />
           <SubmitButton size="sm" variant="outline" pendingLabel="Mencari…" aria-disabled={pending}>Cari</SubmitButton>
         </div>
         <FilterFields>
@@ -228,7 +229,7 @@ function DeleteSegment({ ctx, id, name }: { ctx: RenderedContext; id: string; na
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="id" value={id} />
       <span className="text-sm">Hapus segmen ini?</span>
       <Button type="submit" variant="destructive" size="sm" aria-disabled={pending}>Hapus</Button>
-      <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirm(false)}>Batal</Button>
+      <Button type="button" variant="outline" size="sm" autoFocus onClick={() => setConfirm(false)}>Batal</Button>
     </form>
   );
 }

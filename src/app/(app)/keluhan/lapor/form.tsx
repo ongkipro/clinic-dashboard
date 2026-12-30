@@ -109,7 +109,7 @@ export function LaporForm({ ctx, from, source, patient, branches, visits, here, 
       </FormColumns>
       <RefusalAlert state={s} />
       <FormFoot>
-        <Button asChild variant="ghost"><Link href={back.href}>Batal</Link></Button>
+        <Button asChild variant="outline"><Link href={back.href}>Batal</Link></Button>
         <Button type="submit" aria-disabled={pending}>{pending ? "Mengirim…" : "Laporkan Keluhan"}</Button>
       </FormFoot>
     </form>

@@ -46,7 +46,7 @@ function Row({ m, edit, tz, typed, onType }: { m: ShiftMachine; edit: boolean; t
       {Number(m.others) !== 0 && <p className={`${muted} tabular-nums`}>{`Shift lain hari ini di mesin yang sama: ${rp(m.others)}. Bila slipnya untuk satu hari penuh, kurangi dengan jumlah itu.`}</p>}
       {edit && (
         <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-start gap-3 print:hidden">
-          <Field label={m.slip ? `Total slip baru ${m.name}` : `Total slip ${m.name}`}>{(c) => <FormInput {...c} lock="rupiah" name={`slip:${m.id}`} value={slip} onChange={(e) => onType({ ...typed, slip: e.target.value })} placeholder={`Contoh: ${thousands(Math.max(Number(m.amount), 0) || 1250000)}`} className="tabular-nums" />}</Field>
+          <Field label={m.slip ? `Total slip baru ${m.name}` : `Total slip ${m.name}`}>{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`slip:${m.id}`} value={slip} onChange={(e) => onType({ ...typed, slip: e.target.value })} placeholder={`Contoh: ${thousands(Math.max(Number(m.amount), 0) || 1250000)}`} className="tabular-nums" />}</Field>
           {differs && <Field label="Alasan berbeda" help={<span className="tabular-nums">{`Selisih ${signed(typedAmount(slip) - Number(m.amount))}`}</span>}>{(c) => <FormInput {...c} name={`why:${m.id}`} value={typed.why ?? ""} onChange={(e) => onType({ ...typed, why: e.target.value })} required minLength={3} maxLength={300} placeholder="Contoh: satu transaksi digesek dua kali" />}</Field>}
         </div>
       )}

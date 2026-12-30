@@ -22,7 +22,7 @@ import { findMatches, type Match } from "../../../modules/patients/patients";
 import {
   appointmentDetail, calendar, cancelAppointmentShown, cancelByClinicShown, confirmAttendance, DEPOSIT_RESULTS, markNoShow, noteUnanswered, permitsExpired, permitsNotValid, rescheduleByClinic, rescheduleShown,
 } from "../../../modules/scheduling/appointments/appointments";
-import { book, type BookingChannel, slots } from "../../../modules/scheduling/booking/booking";
+import { book, type BookingChannel, noneWhy, slots } from "../../../modules/scheduling/booking/booking";
 import { bookTogether, cancelTogether, companions, lastWith, type LastWith, MOST, moveTogether, together } from "../../../modules/scheduling/together/together";
 import { bookCourse, courseSources, proposeCourse, type Source } from "../../../modules/scheduling/course/course";
 import { MOST_SESSIONS } from "../../../modules/scheduling/course/pick";
@@ -34,6 +34,7 @@ import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { DP_DRAWER_SHORT } from "../kasir/labels";
 import { CHANNEL, dateLabel, localDate, time, ZONE } from "./labels";
 import { parseAffectedFrom } from "./janji-text";
+import { noneText } from "./none-why";
 
 // `fields`: the message of each input that must be filled first (input name -> message).
 export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; fields?: Record<string, string>; n?: number };
@@ -42,7 +43,7 @@ export type FindState = { error?: string; matches?: Match[]; more?: boolean; q?:
 // `free`: everybody who can do it then, the one with the fewest appointments that day first (FF-1).
 export type SlotPerson = { id: string; name: string; permit: "expired" | "not_valid" | null };
 export type Slot = { start: string; label: string; free: SlotPerson[] };
-export type SlotState = { error?: string; slots?: Slot[]; date?: string; asked?: string; next?: { date: string; label: string }[]; n?: number };
+export type SlotState = { error?: string; slots?: Slot[]; date?: string; asked?: string; next?: { date: string; label: string }[]; why?: ReturnType<typeof noneText>; n?: number };
 
 // Several services in one visit (FF-3): a start with each part in its order; `free` as in Slot. `days`: the services need days between them.
 export type FitPart = { i: number; start: string; label: string; free: SlotPerson[] };
@@ -226,6 +227,17 @@ export async function slotsAction(prev: SlotState, f: FormData): Promise<SlotSta
           await db.query("rollback to savepoint jadwal_names");
         }
       }
+      let why: ReturnType<typeof noneText> = null;
+      if (s.length === 0) {
+        await db.query("savepoint jadwal_none_why");
+        try {
+          const w = await noneWhy(db, { branchId: branch, versionId: version, date, staffId: staff || null, moving: moving || undefined });
+          why = w ? noneText(w, { role: c.ctx.actingRole, branch, date, staff: Boolean(staff) }) : null;
+          await db.query("release savepoint jadwal_none_why");
+        } catch {
+          await db.query("rollback to savepoint jadwal_none_why");
+        }
+      }
       const permit = await permits(db, branch, date, s.length > 0);
       const next: { date: string; label: string }[] = [];
       for (let i = 1; s.length === 0 && i <= 7 && next.length < 3; i++) {
@@ -233,7 +245,7 @@ export async function slotsAction(prev: SlotState, f: FormData): Promise<SlotSta
         if ((await ask(d)).length > 0) next.push({ date: d, label: dayFmt.format(new Date(`${d}T00:00:00Z`)) });
       }
       return done(prev, {
-        date, next, asked,
+        date, next, asked, ...(why ? { why } : {}),
         slots: s.map((x) => ({ start: x.startsAt.toISOString(), label: clock.format(x.startsAt), free: x.free.map((id) => ({ id, name: names.get(id) ?? "", permit: permit(id) })) })),
       });
     });

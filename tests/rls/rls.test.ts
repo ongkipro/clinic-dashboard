@@ -1080,6 +1080,7 @@ describe("functions (TEN-16)", () => {
     "staff_employment_set(text,uuid,text,date)",
     "commission_batches_list()",
     "commission_batch_get(uuid)",
+    "commission_batch_items(uuid,uuid,integer)",
     "commission_batch_export(uuid)",
     "commission_mine(text)",
     "commission_rules_list()",
@@ -1198,6 +1199,7 @@ describe("functions (TEN-16)", () => {
     "payment_receive(text,uuid,jsonb)",
     "invoice_void_request(uuid,text)",
     "kasir_queue(uuid)",
+    "kasir_open_bills(uuid,integer)",
     "kasir_invoice_get(uuid)",
     "kasir_visit_lines(uuid)",
     "kasir_counter_items(uuid,text)",
@@ -1307,7 +1309,8 @@ describe("functions (TEN-16)", () => {
     "patient_old_system(uuid)", // PF-3 (0514): readers of the profile; note and treatments for those who treat
     // T-125 (PR-66, UX-50, UX-51, DEC-130; migration 0138): doctor listing consent & immediate purge
     // (bound grant/withdraw/list behind tenant_actor_lock / approval_actor + unbound public_doctors_by_slug / public_doctor_detail / public_doctor_photo).
-    "doctor_listing_grant(uuid,text,text,text,text,text[],boolean,bytea,text,boolean,text)",
+    "doctor_listing_grant(uuid,text,text,text,text,text[],boolean,bytea,text,boolean,text,boolean)",
+    "doctor_listing_hours(uuid)",
     "doctor_listing_list()",
     "doctor_listing_withdraw(uuid,text)",
     "public_doctor_detail(text,text)",
@@ -1363,6 +1366,7 @@ describe("functions (TEN-16)", () => {
     "site_unpublish()",
     // HYG-AUDIT-10 (0173): public hero photo / logo upload (behind _site_actor) and the unbound booking-host read.
     "site_media_put(text,text,text,integer,bytea)",
+    "site_media_remove(text,text)",
     "public_site_media_get(text,text)",
     // 0636: the photo of a staff member or product. Writers behind tenant_actor_lock (photo_actor), readers approval_actor first; the scan refuses an unbound connection (tests/org/photos.test.ts).
     "photo_set(text,uuid,text,text,integer,bytea)",
@@ -1416,6 +1420,7 @@ describe("functions (TEN-16)", () => {
     "appointment_call_note(uuid,integer)", // 0385: Besok, a call nobody answered
     "appointment_call_list(uuid,date)",
     "booking_slots(uuid,uuid,date,uuid)",
+    "booking_none_why(uuid,uuid,date,uuid,uuid)",
     "booking_openings(uuid,uuid,date,date,uuid,uuid[],time without time zone,time without time zone)", // 0481: Papan Jadwal, the same nine readers and branch rule as booking_slots
     "schedule_board(uuid,date)",
     "appointments_per_day(uuid,date,date,text,uuid)",

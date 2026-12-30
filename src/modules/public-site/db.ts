@@ -50,6 +50,7 @@ export type AdminServiceWebRow = {
   activeVersion: number;
   onlineBookable: boolean;
   contraindications: string | null;
+  preparation?: string | null;
   durationMin: number | null;
   webField: {
     publicSlug: string;

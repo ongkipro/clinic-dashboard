@@ -363,6 +363,26 @@ button.branch:is(:active, [data-state="open"], [aria-busy="true"]) {
   font-weight: 600;
   flex: none;
 }
+/* The menu holds both marks: the logo beside the name, the square icon (or the letters) on the rail. */
+.wideMark {
+  display: contents;
+}
+.railMark {
+  display: none;
+}
+/* :where keeps this as weak as .brandMark, so that the rail below wins: there the letters stand on their tile also when the clinic has a wide logo */
+.brandMark:where(:has(> img, .wideMark img)) {
+  width: auto;
+  max-width: 5rem;
+  border-radius: 0;
+  background: none;
+}
+.brandMark img {
+  display: block;
+  max-width: 100%;
+  max-height: min(2rem, 44px);
+  object-fit: contain;
+}
 .brandText,
 .footMeta {
   min-width: 0;
@@ -1023,6 +1043,24 @@ dialog.palette:not([open]) {
     height: 32px;
     font-size: min(0.75rem, 14px);
   }
+  .wideMark {
+    display: none;
+  }
+  .railMark {
+    display: contents;
+  }
+  .brandMark:has(.railMark) {
+    width: 32px;
+    max-width: 32px;
+    border-radius: var(--radius-field);
+    background: linear-gradient(150deg, var(--s-main) 40%, var(--s-care));
+  }
+  .brandMark:has(.railMark img) {
+    background: none;
+  }
+  .railMark img {
+    border-radius: var(--radius-field); /* the icon file is a full square; here it stands among round-cornered tiles */
+  }
   .sideHead {
     justify-items: center;
     padding: var(--space-2) 0;
@@ -1121,6 +1159,17 @@ dialog.palette:not([open]) {
   .brandMark,
   .branchMark {
     border: 1px solid CanvasText;
+  }
+  .brandMark:where(:has(> img, .wideMark img)) {
+    border: 0;
+  }
+  @container (max-width: 100px) {
+    .brandMark:has(.railMark) {
+      border: 1px solid CanvasText;
+    }
+    .brandMark:has(.railMark img) {
+      border: 0;
+    }
   }
 }
 @media print {

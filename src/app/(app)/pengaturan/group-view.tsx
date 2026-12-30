@@ -59,6 +59,7 @@ function explain(key: string, v: Value, clinic: string): string | null {
 // Cross-links from a value row to where it is used or related, shown only to roles that page admits
 // (antrean/data.ts BOARD; otomasi/data.ts PAGE_ROLES; the Uang group's changers and drafters).
 const LINKS: Record<string, { href: string; label: string; roles: readonly string[] }> = {
+  "SET-1": { href: "/situs", label: "Unggah logo di Situs Klinik", roles: ["owner", "admin_pusat"] },
   "SET-40": { href: "/antrean", label: "Buka Antrean", roles: ["owner", "admin_pusat", "manager", "fo_cashier"] },
   "SET-18": { href: "/otomasi", label: "Lihat juga di Otomasi", roles: ["owner", "admin_pusat", "marketing", "facility_head", "manager", "central_cs"] },
   "SET-19": { href: "/otomasi", label: "Lihat juga di Otomasi", roles: ["owner", "admin_pusat", "marketing", "facility_head", "manager", "central_cs"] },

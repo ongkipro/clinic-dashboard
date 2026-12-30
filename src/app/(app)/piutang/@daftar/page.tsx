@@ -1,30 +1,25 @@
 // Piutang & Refund (UX-14, 19:116; T-078): three views — Piutang (aging per SET-41 buckets, state; beside the open receivable from t4,
 // ../layout.tsx), Refund (incl. the clinic DP refunds, read-only) and Siap Dijadikan Piutang (open visits with a delivered unpaid remainder).
 import { Undo2 } from "lucide-react";
-import Link from "next/link";
 import { Suspense } from "react";
 import { activeZone } from "../../active-zone";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { Pager } from "../../../../components/templates/data-table";
-import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
-import { ListPage, Row, RowList } from "../../../../components/templates/templates";
-import { buttonVariants } from "../../../../components/ui/button";
+import { WorkRow } from "../../../../components/templates/rows";
+import { ListPage, RowList } from "../../../../components/templates/templates";
 import type { LinkTabItem } from "../../../../components/ui/link-tabs";
 import { SecondTrack } from "../../../../components/templates/own-tabs";
-import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { ReceivableRow as Receivable } from "../../../../modules/cashier/receivables/receivables";
-import { nameParts } from "../../kasir/tutup/labels";
 import { refundDeadline } from "../../../../modules/cashier/refunds/deadline";
 import { ListCard, NoMatch } from "../../kasir/frame";
 import { loadPiutang, loadRefunds } from "../data";
 import { ConvertForm } from "../forms";
-import { date, NotOkState, Person, RECEIVABLE_STATE, rp } from "../frame";
+import { NotOkState, rp } from "../frame";
 import { BUCKETS, bucketHref, PiutangFigures } from "../figures";
+import { ReceivableList } from "../receivable-list";
 import { RefundSearch } from "../refund-search";
 import { RefundTable } from "../refund-table";
 
 const VIEWS = [["piutang", "Piutang"], ["refund", "Refund"], ["siap", "Siap Dijadikan Piutang"]] as const;
-const noWrap = (v: string) => <span className="whitespace-nowrap">{v}</span>;
 // AU-money-14: the refunds by state, what still has to be done first, 50 a page, and a search over all of them.
 const STATUS = [["", "Semua", null], ["siap", "Siap Dibayar", "approved"], ["menunggu", "Menunggu Persetujuan", "requested"], ["dibayar", "Selesai", "paid"], ["tidak-jadi", "Tidak Jadi", "failed"]] as const;
 async function Refunds({ sp, tabs }: { sp: Record<string, string | string[] | undefined>; tabs: LinkTabItem[] }) {
@@ -66,7 +61,6 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const tabs = VIEWS.map(([v, l]) => ({ label: l, href: `/piutang?lihat=${v}`, active: v === view }));
   if (view === "refund") return <Refunds sp={sp} tabs={tabs} />;
   const d = await loadPiutang();
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Piutang & Refund" />;
   const writer = d.role !== "auditor";
   if (view === "siap") {
@@ -90,8 +84,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const open = all.filter((r) => r.state === "open");
   const base = settled ? all.filter((r) => r.state !== "open") : open;
   const rows = !settled && umur ? base.filter((r) => r.bucket === umur) : base;
-  const who = (r: Receivable) => (r.collector ? nameParts(r.collector)[0] : "Belum ada");
-  const badge = (r: Receivable) => <StatusBadge tone={RECEIVABLE_STATE[r.state][1]}>{RECEIVABLE_STATE[r.state][0]}</StatusBadge>;
+  const label = settled ? "Piutang selesai" : "Piutang belum lunas";
   return (
     <ListPage pane noun="piutang" as="section" title="Piutang & Refund" subtitle="Tagihan yang belum dilunasi pasien." tabs={tabs} figures={open.length > 0 && <PiutangFigures rows={all} />}
       toolbar={(
@@ -103,25 +96,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       state={all.length === 0 ? { kind: "empty", message: "Belum ada piutang." } : rows.length === 0 && !umur ? { kind: "empty", message: settled ? "Belum ada piutang yang lunas atau dihapus." : "Tidak ada piutang yang belum lunas." }
         : rows.length === 0 ? { kind: "filtered-empty", message: "Tidak ada piutang yang cocok dengan filter.", clearHref: "/piutang" } : { kind: "rows" }}>
-      <TableOrRows label={settled ? "Piutang selesai" : "Piutang belum lunas"} from="40em" rows={rows} rowKey={(r) => r.id} columns={[
-        { id: "pasien", label: "Pasien", cell: (r) => <Person p={r.patient} href={`/piutang/${r.id}`} /> },
-        ...(settled ? [
-          { id: "dibuat", label: "Dibuat", cell: (r: Receivable) => noWrap(date(r.created_at, tz)) },
-          { id: "total", label: "Total", numeric: true, cell: (r: Receivable) => noWrap(rp(r.amount)) },
-          { id: "status", label: "Status", cell: badge },
-        ] : [
-          { id: "umur", label: "Umur", numeric: true, cell: (r: Receivable) => noWrap(`${r.age_days} hari`) },
-          { id: "penagih", label: "Yang menagih", cell: who, off: (r: Receivable) => !r.collector },
-          { id: "sisa", label: "Sisa", numeric: true, cell: (r: Receivable) => <span className="whitespace-nowrap font-medium">{rp(r.open)}</span> },
-          ...(writer ? [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Receivable) => (
-            <Link href={`/piutang/${r.id}`} prefetch={false} aria-label={`Terima Pembayaran ${r.patient?.name ?? "Pasien"}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}><span>Terima<span className="@min-[28rem]:@max-[42rem]:hidden"> Pembayaran</span></span></Link>
-          ) }] : []),
-        ]),
-      ]} row={(r) => (
-        <Row key={r.id} href={`/piutang/${r.id}`} title={r.patient?.name ?? "Pasien"} badge={settled ? badge(r) : undefined}
-          trailing={<span className="text-sm font-medium tabular-nums">{rp(settled ? r.amount : r.open)}</span>}
-          subtitle={[r.patient?.mrn, ...(settled ? [`Dibuat ${date(r.created_at, tz)}`] : [`${r.age_days} hari`, r.collector ? `Penagih ${who(r)}` : "Belum ada yang menagih"])].filter(Boolean).join(" · ")} />
-      )} />
+      <ReceivableList list={{ label, count: rows.length }} rows={rows} settled={settled} writer={writer} searchable={d.role !== "auditor"} filtered={settled || Boolean(umur)} />
     </ListPage>
   );
 }

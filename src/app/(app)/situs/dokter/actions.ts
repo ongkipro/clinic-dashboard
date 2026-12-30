@@ -38,6 +38,7 @@ const REASON: Record<string, string> = {
   too_many_focus_areas: "Fokus layanan paling banyak 12 baris.",
   invalid_focus_area: "Setiap fokus layanan harus 2 sampai 100 huruf.",
   invalid_photo_asset: "Foto tidak dapat dipakai. Pilih gambar JPEG, PNG, atau WebP lain.",
+  photo_missing: "Foto yang tersimpan sudah tidak ada. Pilih foto dokter lagi, atau matikan Tampilkan foto.",
   public_site_required_for_photo: "Foto baru bisa disimpan setelah Situs Klinik diatur. Simpan dulu tanpa foto.",
   acknowledgement: "Tulis bukti persetujuan dokter (3 sampai 120 huruf).",
   forbidden_promotional_copy: "Teks tidak boleh berisi promosi, harga, testimoni, atau kata superlatif (Permenkes 1787/2010).",
@@ -78,16 +79,23 @@ async function prepareConsent(f: FormData, staffId: string, asDoctor: boolean): 
   if (acknowledgementRef !== null && (acknowledgementRef.length < 3 || acknowledgementRef.length > 120)) return { error: REASON.acknowledgement };
   const showPhoto = str(f, "showPhoto") === "on";
   const file = f.get("photo");
+  const hasFile = file instanceof Blob && file.size > 0;
   let photoBytes: Buffer | null = null;
   let photoMediaType: "image/jpeg" | "image/png" | "image/webp" | null = null;
+  let keepPhoto = false;
   if (showPhoto) {
-    if (!(file instanceof Blob) || file.size === 0) return { error: "Pilih foto dokter, atau matikan Tampilkan foto." };
-    if (file.size > MAX_DOCTOR_PHOTO_BYTES) return { error: "Ukuran foto maksimal 512 KB." };
-    photoBytes = Buffer.from(await file.arrayBuffer());
-    try {
-      ({ contentType: photoMediaType, picture: photoBytes } = checkPublicImage(photoBytes));
-    } catch {
-      return { error: REASON.invalid_photo_asset };
+    if (hasFile) {
+      if (file.size > MAX_DOCTOR_PHOTO_BYTES) return { error: "Ukuran foto maksimal 512 KB." };
+      photoBytes = Buffer.from(await file.arrayBuffer());
+      try {
+        ({ contentType: photoMediaType, picture: photoBytes } = checkPublicImage(photoBytes));
+      } catch {
+        return { error: REASON.invalid_photo_asset };
+      }
+    } else if (str(f, "keepPhoto") === "ya" && replaces) {
+      keepPhoto = true;
+    } else {
+      return { error: "Pilih foto dokter, atau matikan Tampilkan foto." };
     }
   }
   const input = {
@@ -100,6 +108,7 @@ async function prepareConsent(f: FormData, staffId: string, asDoctor: boolean): 
     showPhoto,
     photoBytes,
     photoMediaType,
+    keepPhoto,
     showTitleAndSip: str(f, "showTitleAndSip") === "on",
     acknowledgementRef,
   };

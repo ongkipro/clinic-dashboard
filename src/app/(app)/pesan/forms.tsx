@@ -1,7 +1,7 @@
 "use client";
 // Pesan forms (UX-17; T-090). Every write form posts its rendered context (HYG-009 B2-1) and, where the command is keyed, a fresh idempotency
 // key (remounted when n moves on; kept after an unknown outcome). The database decides authority, the 24 h window and consent (DEC-102).
-import { Plus, RefreshCw, RotateCw, Send, TriangleAlert, UserPlus } from "lucide-react";
+import { Plus, RefreshCw, RotateCw, Send, UserPlus } from "lucide-react";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
@@ -16,6 +16,8 @@ import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
+import { SearchInput } from "../../../components/ui/search-input";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import { PersonCell } from "../../../components/templates/person";
@@ -40,10 +42,12 @@ function SendAnswer({ answer }: { answer: PesanState }) {
   const n = useAnswerCount(answer);
   if (!answer.unanswered) return <FormNotice answer={answer} />;
   return (
-    <div key={n} role="alert" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
-      <p className="m-0 flex min-w-0 items-start gap-2"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{answer.error}</span></p>
-      <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}><RotateCw aria-hidden="true" />Muat Ulang</Button>
-    </div>
+    <Notice key={n} tone="todo" role="alert">
+      <div className="grid min-w-0 justify-items-start gap-2 font-normal text-foreground">
+        <p className="m-0 min-w-0 font-medium [overflow-wrap:anywhere]">{answer.error}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}><RotateCw aria-hidden="true" />Muat Ulang</Button>
+      </div>
+    </Notice>
   );
 }
 
@@ -142,7 +146,7 @@ export function Composer({ ctx, conversation, windowOpen, windowText, templates,
         </>
       ) : (
         <>
-          <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning">Pesan terakhir pasien sudah lewat 24 jam, jadi WhatsApp hanya menerima templat. Pilih templat.</p>
+          <Notice tone="todo" role="status">Pesan terakhir pasien sudah lewat 24 jam, jadi WhatsApp hanya menerima templat. Pilih templat.</Notice>
           {template}
         </>
       )}
@@ -224,7 +228,7 @@ export function MatchPatient({ ctx, conversation }: { ctx: RenderedContext; conv
         <ContextFields ctx={ctx} />
         <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Cocokkan dengan pasien</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={`${id}-q`} name="q" type="search" defaultValue={f.q ?? ""} minLength={2} maxLength={80} autoComplete="off" placeholder="Nama, No. RM, HP" className={`${input} flex-[1_1_10rem]`} />
+          <SearchInput id={`${id}-q`} name="q" defaultValue={f.q ?? ""} minLength={2} maxLength={80} autoComplete="off" placeholder="Nama, No. RM, HP" wrapperClassName="flex-[1_1_10rem]" />
           <Button type="submit" variant="outline" aria-disabled={finding}>Cari</Button>
         </div>
       </form>

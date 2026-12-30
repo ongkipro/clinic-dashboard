@@ -2,7 +2,6 @@
 // Libur, Ruang, Alat, Layanan Tersedia and Izin (SET-46), each with its own Simpan, and Riwayat for the Owner. Owner and Admin Pusat
 // change every section; the manager changes Jam, Libur and Ruang & Alat of their own branch and reads
 // the rest. The UX-2 blocked copy shows while the branch has no SATUSEHAT organisation ID.
-import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -16,6 +15,7 @@ import type { Role } from "../../../../../auth/policy";
 import { Announcement, Announcer } from "../../../../../components/ui/announcer";
 import { BELOW, menuFor } from "../../../../../components/shell/nav";
 import { LinkTabs } from "../../../../../components/ui/link-tabs";
+import { Notice } from "../../../../../components/ui/notice";
 import { LoadingList } from "../../../../../components/ui/states";
 import { Button } from "../../../../../components/ui/button";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
@@ -257,19 +257,18 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
       <PengaturanFrame role={p.role as Role} active="data-cabang" body={BODY[tab]}>
         {/* One notice (icon + words) naming what is missing and where it is filled; the UX-2 copy stays verbatim. */}
         {gaps.length > 0 && !b.closedAt && (
-          <div role="note" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-4 gap-y-1">
+          <Notice tone="todo">
+            <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-1 font-normal text-foreground">
               <p className="m-0 min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
-                <span className="font-semibold text-[var(--warning)]">{b.satusehatOrgId ? "Data izin belum lengkap" : "Cabang belum punya kredensial SATUSEHAT"}</span>
+                <span className="font-semibold">{b.satusehatOrgId ? "Data izin belum lengkap" : "Cabang belum punya kredensial SATUSEHAT"}</span>
                 {`. Belum diisi: ${gaps.join(", ")}. Wajib sebelum layanan klinis berjalan.${p.full ? "" : " Diisi oleh Owner atau Admin Pusat."}`}
               </p>
               {p.full && tab !== "izin" && <Link href={href("izin")} className="-my-2 inline-flex min-h-[var(--target)] items-center py-2 font-semibold text-primary hover:underline">Lengkapi di bagian Izin</Link>}
             </div>
-          </div>
+          </Notice>
         )}
         {p.full && b.responsibleStaffId && (!chosen || chosen.unfit) && <ResponsibleNote name={chosen?.name ?? null} href={tab === "izin" ? null : href("izin")} />}
-        <LinkTabs as="nav" label="Bagian cabang" items={tabs.map((t) => ({ label: t.label, href: href(t.id), active: t.id === tab }))} />
+        <LinkTabs as="nav" label="Bagian cabang" fold={false} items={tabs.map((t) => ({ label: t.label, href: href(t.id), active: t.id === tab }))} />
         {!p.full && READ_ONLY.has(tab) && <p className={muted}>Bagian ini hanya bisa diubah oleh Owner atau Admin Pusat.</p>}
         {tab !== "izin" && tab !== "riwayat" && <CopyBranchForm ctx={p.ctx} branch={b.id} sources={p.copy} owner={p.role === "owner"} />}
         <Announcer>{cardsOf(tab, p)}</Announcer>

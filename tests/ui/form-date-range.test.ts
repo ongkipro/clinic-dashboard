@@ -33,7 +33,7 @@ vi.mock("react", async (orig) => {
 
 import { FormDateRangePicker, type FormDateRangePickerProps, formatPeriodId, parseUserRangeInput, pressDay } from "../../src/components/ui/form-date-range";
 import { CalendarPanel, FormDatePicker } from "../../src/components/ui/form-date";
-import { FormMonthPicker } from "../../src/components/ui/form-month";
+import { FormMonthPicker, MonthPanel } from "../../src/components/ui/form-month";
 import { FormSegmented } from "../../src/components/ui/form-segmented";
 import { FormSelect } from "../../src/components/ui/form-select";
 import { FormTimePicker } from "../../src/components/ui/form-time";
@@ -248,7 +248,9 @@ it("month picker stops year arrows at bounds, announces year changes, roves Tab 
   h.phone = true;
   const drawMonth = (extra?: Partial<Parameters<typeof FormMonthPicker>[0]>) => {
     h.at = 0;
-    return all(FormMonthPicker({ min: "2027-01", max: "2027-12", defaultValue: "2027-06", ...extra }));
+    // the months are a component of their own (Jadwal opens the same one): drawn here with what the field gives it
+    const panel = all(FormMonthPicker({ min: "2027-01", max: "2027-12", defaultValue: "2027-06", ...extra })).find((e) => e.type === MonthPanel)!;
+    return all(MonthPanel(panel.props as Parameters<typeof MonthPanel>[0]));
   };
   const els = drawMonth();
   const prev = els.find((e) => e.props["aria-label"] === "Tahun sebelumnya")!;

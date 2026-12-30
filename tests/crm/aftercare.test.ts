@@ -15,8 +15,9 @@ import type { KekRing } from "../../src/lib/keys/envelope";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { publish } from "../../src/modules/catalog/catalog";
 import { aftercarePage, hashOf, sendAftercareOtp, verifyAftercareOtp } from "../../src/modules/crm/aftercare/aftercare";
+import { createCloudInboxPort } from "../../src/modules/messaging/cloud/cloud";
 import { RECORDED_TEMPLATES } from "../../src/modules/messaging/inbox/fixtures";
-import { syncTemplates } from "../../src/modules/messaging/inbox/inbox";
+import { inboxThread, sendInboxMessage, syncTemplates } from "../../src/modules/messaging/inbox/inbox";
 import { mockInboxPort } from "../../src/modules/messaging/inbox/mock";
 import type { RemoteTemplate } from "../../src/modules/messaging/inbox/port";
 import { enqueueOutbound, runOutboundDispatch } from "../../src/modules/messaging/outbound/outbound";
@@ -307,6 +308,50 @@ describe("T-096 OTP rules (TD-26, RATE-1)", () => {
     expect(token2).not.toBe(token);
     expect((await aftercarePage(worker, token, null)).state).toBe("not_found");
     expect((await aftercarePage(worker, token2, null)).state).toBe("ready");
+  });
+
+  it("Cloud send includes Meta's copy-code button with the same 6-digit code, and verify accepts it", async () => {
+    const { token } = await sentLink("Pasien Kode Cloud");
+    const calls: { url: string; init: RequestInit }[] = [];
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ messaging_product: "whatsapp", messages: [{ id: "wamid.HBgNNjI4NTgxMDAwMDAwMRUCABEYEjAwMDAwMDAwMDAwMDAwMDAwMAA=" }] }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    expect(await sendAftercareOtp(worker, token, "203.0.113.12", { port: createCloudInboxPort({ graphVersion: "v21.0" }, f) })).toEqual({ ok: true });
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(String(calls[0].init.body));
+    const otp = body.template.components[0].parameters[0].text as string;
+    expect(otp).toMatch(/^[0-9]{6}$/);
+    expect(body.template.components).toEqual([
+      { type: "body", parameters: [{ type: "text", text: otp }] },
+      { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: otp }] },
+    ]);
+    expect((await verifyAftercareOtp(worker, token, otp)).ok).toBe(true);
+  });
+
+  it("inboxThread hides authentication templates like kode_otp while keeping perawatan_anda", async () => {
+    const { v } = await sentLink("Pasien Templat Pesan");
+    const convId = (await outOf(v)).conversation_id as string;
+    const thread = await as(FO, (db) => inboxThread(db, convId));
+    const names = thread.templates.map((t) => t.name);
+    expect(names).toContain("perawatan_anda");
+    expect(names).not.toContain("kode_otp");
+    // a request made by hand is refused too, nothing is stored and nothing leaves
+    const port = mockInboxPort();
+    const send = async (name: string, params: string[]) => {
+      const templateId = (await h.admin.query(`select t.id from wa_templates t join conversations c on c.tenant_id = t.tenant_id and c.waba_id = t.waba_id where c.id = $1 and t.name = $2`, [convId, name])).rows[0].id as string;
+      return sendInboxMessage((fn) => as(FO, fn), key(), convId, { kind: "template", templateId, params }, { port });
+    };
+    const stored = async () => (await h.admin.query(`select count(*)::int n from messages where conversation_id = $1`, [convId])).rows[0].n as number;
+    const before = await stored();
+    await expect(send("kode_otp", ["482913"])).rejects.toMatchObject({ code: "ERR_VERSION_CONFLICT", reason: "code_template" });
+    expect([await stored(), port.sent]).toEqual([before, []]);
+    // and by the database itself (0672), whoever calls it
+    const code = (await h.admin.query(`select t.id from wa_templates t join conversations c on c.tenant_id = t.tenant_id and c.waba_id = t.waba_id where c.id = $1 and t.name = 'kode_otp'`, [convId])).rows[0].id as string;
+    await expect(as(FO, (db) => db.query(`select inbox_send_queue($1, $2, $3::jsonb)`, [key(), convId, JSON.stringify({ kind: "template", template_id: code })]))).rejects.toMatchObject({ code: "55000", message: "ERR_VERSION_CONFLICT: code_template" });
+    expect(await stored()).toBe(before);
+    expect((await send("perawatan_anda", ["Ibu", "Kemang", "tautan"])).status).toBe("sent");
   });
 });
 

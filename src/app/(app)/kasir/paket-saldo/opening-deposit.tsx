@@ -46,7 +46,7 @@ export function OpeningDepositForm({ ctx, deposit, amount, appointments, book, t
         <>
           <Field label="Nama di daftar DP lama" help="Tulis seperti di daftar DP dari sistem lama. Bila berbeda dengan data pasien, manajer yang memasangkan.">{(c) => <FormInput {...c} name="match_name" {...kept("match_name")} required maxLength={200} autoComplete="off" />}</Field>
           <Field label="Nomor HP di daftar DP lama">{(c) => <FormInput {...c} name="match_phone" {...kept("match_phone")} required inputMode="tel" maxLength={30} autoComplete="off" />}</Field>
-          <Field label="Jumlah DP di daftar DP lama">{(c) => <FormInput {...c} name="match_amount" {...kept("match_amount")} required lock="rupiah" autoComplete="off" />}</Field>
+          <Field label="Jumlah DP di daftar DP lama">{(c) => <FormInput {...c} name="match_amount" {...kept("match_amount")} required lock="rupiah" preview="rupiah" autoComplete="off" />}</Field>
         </>
       )}
       <FormNotice answer={s} />

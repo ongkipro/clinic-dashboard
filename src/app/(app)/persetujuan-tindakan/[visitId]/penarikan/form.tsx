@@ -44,7 +44,7 @@ export function WithdrawalForm({ ctx, consent, text, back }: { ctx: RenderedCont
         <pre tabIndex={0} aria-label="Teks penarikan persetujuan" className="m-0 max-h-[24rem] min-w-0 overflow-auto rounded-md border border-border bg-background p-[16px] font-[inherit] text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{text.text}</pre>
       </FormSection>
       <FormSection title="Tanda tangan" stacked description={`Ditandatangani ${text.signer_name}, orang yang dulu menyetujui.`}
-        foot={<FormFoot note={missing || undefined}><Button asChild variant="ghost"><Link href={back} className="no-underline">Batal</Link></Button><SubmitButton aria-disabled={!!missing} pendingLabel="Menyimpan…">Simpan</SubmitButton></FormFoot>}>
+        foot={<FormFoot note={missing || undefined}><Button asChild variant="outline"><Link href={back} className="no-underline">Batal</Link></Button><SubmitButton aria-disabled={!!missing} pendingLabel="Menyimpan…">Simpan</SubmitButton></FormFoot>}>
         <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
           <legend className="sr-only">Cara mencatat</legend>
           {[["signed", "Menandatangani sekarang"], ["unsigned", "Tidak mau menandatangani"]].map(([v, l]) => (

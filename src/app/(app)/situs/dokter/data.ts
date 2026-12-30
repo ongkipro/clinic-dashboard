@@ -9,7 +9,7 @@ import type { Role } from "../../../../auth/policy";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { consentableDoctor, listStaff } from "../../../../modules/org/staff/staff";
-import { type DoctorConsentRecord, getSiteAdminView, listDoctorListingConsents } from "../../../../modules/public-site";
+import { type DoctorConsentRecord, doctorListingHours, type DoctorHours, getSiteAdminView, listDoctorListingConsents } from "../../../../modules/public-site";
 
 export const DOCTOR_CONSENT_READERS: readonly Role[] = ["owner", "admin_pusat", "facility_head", "doctor"];
 export const DOCTOR_CONSENT_WRITERS: readonly Role[] = ["owner", "facility_head", "doctor"];
@@ -65,4 +65,18 @@ export async function loadDoctorConsents(): Promise<DoctorPage> {
   const actor = { role, staffId: c.staffId, staffName: rc.active.staffName, branchId: c.activeBranchId };
   const d = await withTenantContext(await appPool(), c, (db) => doctorConsentsIn(db, actor));
   return { kind: "ok", ctx: renderedContext(c), role, self: actor.staffId, canRecord: DOCTOR_CONSENT_WRITERS.includes(role), ...d };
+}
+
+export async function loadDoctorHours(staffId: string): Promise<DoctorHours | null> {
+  const rc = await requestContext();
+  if (rc.kind !== "ok") return null;
+  const c = rc.active.context;
+  if (!DOCTOR_CONSENT_READERS.includes(c.actingRole)) return null;
+  try {
+    return await withTenantContext(await appPool(), c, (db) => doctorListingHours(db, staffId));
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    if (err.code === "42501" || (err.message ?? "").startsWith("ERR_FORBIDDEN:")) return null;
+    throw e;
+  }
 }

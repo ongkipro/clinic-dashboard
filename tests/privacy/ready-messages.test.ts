@@ -40,6 +40,18 @@ describe("ready messages", () => {
     expect(text("Kemang")).toMatch(/^Halo Sari, ini Klinik Sintetis Kemang\./);
     expect(text(null)).toMatch(/^Halo Sari, ini Klinik Sintetis\./);
   });
+  it("debtText names open amount, bill numbers and agreed date, never clinical content or em dashes", () => {
+    const p = { name: "Sari", branch: "Kemang", booking: null };
+    const two = M.debtText(f, p, { numbers: ["INV-1", "INV-2"], owed: 400_000, on: "25 Desember 2026", more: true });
+    expect(two).toBe("Halo Sari, ini Klinik Sintetis Kemang. Sisa pembayaran Anda Rp400.000 untuk tagihan INV-1 dan INV-2. Cicilan terdekat yang disepakati 25 Desember 2026. Pembayaran bisa dilakukan di kasir. Pertanyaan: WhatsApp +62 811-0000-0001.");
+    const one = M.debtText(f, p, { numbers: ["INV-1"], owed: 250_000, on: "25 Desember 2026", more: false });
+    expect(one).toBe("Halo Sari, ini Klinik Sintetis Kemang. Sisa pembayaran Anda Rp250.000 untuk tagihan INV-1. Tanggal bayar yang disepakati 25 Desember 2026. Pembayaran bisa dilakukan di kasir. Pertanyaan: WhatsApp +62 811-0000-0001.");
+    const none = M.debtText(f, p, { numbers: [], owed: 150_000, on: null, more: false });
+    expect(none).toBe("Halo Sari, ini Klinik Sintetis Kemang. Sisa pembayaran Anda Rp150.000. Pembayaran bisa dilakukan di kasir. Pertanyaan: WhatsApp +62 811-0000-0001.");
+    const noDate = M.debtText(f, p, { numbers: ["INV-3"], owed: 300_000, on: null, more: true });
+    expect(noDate).toBe("Halo Sari, ini Klinik Sintetis Kemang. Sisa pembayaran Anda Rp300.000 untuk tagihan INV-3. Pembayaran bisa dilakukan di kasir. Pertanyaan: WhatsApp +62 811-0000-0001.");
+    for (const t of [two, one, none, noDate]) expect(t).not.toMatch(/undefined|null|—/);
+  });
   it("the likely reply stands first for each right", () => {
     const at = (right: string, verified = true, closed = false) => M.repliesFor({ right, verified, closed })[0];
     expect([at("access", false), at("access"), at("correction"), at("consent_withdrawal"), at("erasure"), at("restriction")]).toEqual(["received", "copy", "corrected", "withdrawn", "partly", "restricted"]);

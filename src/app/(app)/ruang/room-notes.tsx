@@ -2,6 +2,7 @@
 // device lines after it (CLINICAL-22). Read apart from the treatment itself: when it cannot be read the checklist still works, and says so.
 import "server-only";
 import Link from "next/link";
+import { Notice } from "../../../components/ui/notice";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import type { RenderedContext } from "../../../modules/org/context/context";
@@ -42,12 +43,14 @@ export function DeviceDue({ notes, item }: { notes: RoomNotes | null; item: stri
   // Is another device of a fitting kind here? Without a known kind the list says nothing about this treatment.
   const none = down.length > 0 && types.length > 0 && down.length === mine.length;
   return (
-    <section aria-label={down.length > 0 ? "Alat yang tidak bisa dipakai atau lewat jatuh tempo" : "Alat lewat jatuh tempo"} className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      {down.map((d) => <p key={d.id} className="m-0"><strong>{d.label}</strong>{` dilaporkan tidak bisa dipakai. ${none ? "Bila sudah diperbaiki, buka" : "Pakai alat lain, atau buka"} `}<Link href={`/logbook/alat/${d.id}`} className="font-medium text-primary underline underline-offset-2">kartu alatnya</Link>{none ? "." : " bila sudah diperbaiki."}</p>)}
-      {due.map((d) => <p key={d.id} className="m-0">{`${d.label}: ${d.due!.map((x) => `${CHECK[x.kind]} seharusnya ${date(x.on)}`).join(", ")}.`}</p>)}
-      <p className="m-0">{due.length > 0 ? "Tindakan tetap bisa dimulai. Tanyakan manajer sebelum memakai alat yang lewat jatuh tempo."
-        : none ? "Cabang ini tidak punya alat lain yang cocok untuk tindakan ini. Minta front office menjadwalkan ulang bila alatnya belum bisa dipakai hari ini." : "Tindakan tetap bisa dimulai dengan alat lain."}</p>
-    </section>
+    <Notice tone="safety" role="region" aria-label={down.length > 0 ? "Alat yang tidak bisa dipakai atau lewat jatuh tempo" : "Alat lewat jatuh tempo"}>
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
+        {down.map((d) => <p key={d.id} className="m-0"><strong>{d.label}</strong>{` dilaporkan tidak bisa dipakai. ${none ? "Bila sudah diperbaiki, buka" : "Pakai alat lain, atau buka"} `}<Link href={`/logbook/alat/${d.id}`} className="font-medium text-primary underline underline-offset-2">kartu alatnya</Link>{none ? "." : " bila sudah diperbaiki."}</p>)}
+        {due.map((d) => <p key={d.id} className="m-0">{`${d.label}: ${d.due!.map((x) => `${CHECK[x.kind]} seharusnya ${date(x.on)}`).join(", ")}.`}</p>)}
+        <p className="m-0">{due.length > 0 ? "Tindakan tetap bisa dimulai. Tanyakan manajer sebelum memakai alat yang lewat jatuh tempo."
+          : none ? "Cabang ini tidak punya alat lain yang cocok untuk tindakan ini. Minta front office menjadwalkan ulang bila alatnya belum bisa dipakai hari ini." : "Tindakan tetap bisa dimulai dengan alat lain."}</p>
+      </div>
+    </Notice>
   );
 }
 
@@ -68,7 +71,7 @@ export function adviceLines(notes: RoomNotes | null, item: string, today: string
 export function Advice({ notes, item, now, tz }: { notes: RoomNotes | null; item: string; now: string; tz: string }) {
   const lines = adviceLines(notes, item, todayAt(tz, new Date(now)));
   if (lines.length === 0) return null;
-  return <section aria-label="Saran untuk pasien ini" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]"><p className="m-0 font-medium">{ADVICE_HEAD}</p>{lines.map((x) => <p key={x} className="m-0">{x}</p>)}</section>;
+  return <Notice tone="safety" role="region" aria-label="Saran untuk pasien ini"><div className="grid min-w-0 gap-1 font-normal text-foreground"><p className="m-0 font-medium">{ADVICE_HEAD}</p>{lines.map((x) => <p key={x} className="m-0">{x}</p>)}</div></Notice>;
 }
 // C11 (0344): before a filler the room knows where the patient goes when a vessel is blocked. A clinic that never answered sees that too.
 export function FillerRescue({ notes, item }: { notes: RoomNotes | null; item: string }) {
@@ -77,7 +80,7 @@ export function FillerRescue({ notes, item }: { notes: RoomNotes | null; item: s
   if (r?.kind === "own") return <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Penawar filler ada di klinik ini: ${r.product}, nomor ${r.license_no}.`}</p>;
   if (r?.kind === "hospital") return <p className={NOTE}>{`Klinik ini tidak punya penawar filler. Rujukan: ${r.hospital}, nomor ${r.phone}, ${r.minutes} menit.`}</p>;
   const text = r?.kind === "not_offered" ? "Dokter penanggung jawab mencatat bahwa klinik ini belum mengerjakan filler, karena penawar dan rumah sakit rujukannya belum ada." : "Penawar filler dan rumah sakit rujukannya belum dicatat.";
-  return <p className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">{`${text} Tanyakan Penanggung Jawab Klinik sebelum mulai.`}</p>;
+  return <Notice tone="safety">{`${text} Tanyakan Penanggung Jawab Klinik sebelum mulai.`}</Notice>;
 }
 // C3: light or laser and an injection at the same visit. Information, no reason is asked.
 export function SameVisitOrder({ notes, open }: { notes: RoomNotes | null; open: string[] }) {

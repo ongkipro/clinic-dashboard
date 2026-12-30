@@ -94,7 +94,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           <section aria-labelledby="bulan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <h2 id="bulan" className="m-0 text-base font-semibold text-foreground">Bulan ini dan sebelumnya</h2>
-              <DateSteps prev={href(addMonths(d.month, -1))} next={d.month === now ? undefined : href(addMonths(d.month, 1))}>{monthName(d.month)}</DateSteps>
+              <DateSteps prev={href(addMonths(d.month, -1))} next={d.month === now ? undefined : href(addMonths(d.month, 1))} pick={{ by: "month", at: d.month, max: now, href: href("TANGGAL") }}>{monthName(d.month)}</DateSteps>
             </div>
             {list.length === 0 ? <StateView state={{ kind: "empty", message: `Belum ada kehadiran pada ${monthName(d.month)}.`, art: <JadwalKosongScene /> }} /> : (
               <>

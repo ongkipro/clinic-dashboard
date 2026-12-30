@@ -41,7 +41,7 @@ export function PaperForm({ branch, kind, before, ctx }: { branch: { id: string;
           <div className="grid min-w-0 gap-3">
             <FormNotice answer={state} />
             <FormFoot note={before ? "Dokumen lama tetap tersimpan." : undefined}>
-              <Button asChild variant="ghost"><Link href="/kepatuhan/dokumen" className="no-underline">Batal</Link></Button>
+              <Button asChild variant="outline"><Link href="/kepatuhan/dokumen" className="no-underline">Batal</Link></Button>
               <SubmitButton>Simpan Dokumen</SubmitButton>
             </FormFoot>
           </div>

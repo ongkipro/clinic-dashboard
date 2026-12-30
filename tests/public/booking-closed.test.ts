@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const jar = vi.hoisted(() => new Map<string, string>());
-const site = vi.hoisted(() => ({ branches: true, whatsapp: "+6281298765432" as string | null }));
+const site = vi.hoisted(() => ({
+  branches: true,
+  whatsapp: "+6281298765432" as string | null,
+  whatsappByBranch: null as Record<string, string | null> | null,
+  hasTreatments: true,
+}));
 const slotsOn = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined) }) }));
@@ -23,8 +28,12 @@ vi.mock("../../src/modules/public-site/booking/db", async (orig) => ({
   ...(await orig<object>()),
   getPublicBookingCatalog: async () => ({
     state: "open", slug: "klinik-alpha", brand: "Klinik Alpha", doctors: [],
-    treatments: [{ slug: "facial-oksigen", name: "Facial Oksigen", durationMin: 30, dpRequired: false, dpAmount: null, branchSlugs: ["kemang", "dago"] }],
-    branches: [["kemang", "Kemang"], ["dago", "Dago"]].map(([slug, name]) => ({ slug, name, timezone: "Asia/Jakarta", whatsapp: site.whatsapp, dpBooking: false, dpCutoffHours: 24 })),
+    treatments: site.hasTreatments ? [{ slug: "facial-oksigen", name: "Facial Oksigen", durationMin: 30, dpRequired: false, dpAmount: null, branchSlugs: ["kemang", "dago"] }] : [],
+    branches: [["kemang", "Kemang"], ["dago", "Dago"]].map(([slug, name]) => ({
+      slug, name, timezone: "Asia/Jakarta",
+      whatsapp: site.whatsappByBranch ? site.whatsappByBranch[slug] ?? null : site.whatsapp,
+      dpBooking: false, dpCutoffHours: 24,
+    })),
   }),
   getPublicBookingSlots: slotsOn,
 }));
@@ -46,7 +55,7 @@ const keepTyped = () => jar.set(BOOKING_COOKIES.form, signBookingCookiePayload({
 
 beforeEach(() => {
   jar.clear();
-  Object.assign(site, { branches: true, whatsapp: "+6281298765432" });
+  Object.assign(site, { branches: true, whatsapp: "+6281298765432", whatsappByBranch: null, hasTreatments: true });
   slotsOn.mockReset().mockResolvedValue({ state: "open", slots: [{ startsAt: "2027-01-04T03:00:00Z", localTime: "10:00" }] });
   vi.stubEnv("DEPLOY_ENV", "local");
   vi.stubEnv("PUBLIC_BOOKING_HMAC_SECRET", "synthetic-hmac-secret-value");
@@ -72,6 +81,14 @@ describe("booking that cannot send a code", () => {
     expect(html.match(/>Buat Janji lewat WhatsApp</g)).toHaveLength(2);
     const buttons = [...html.matchAll(/<a [^>]*class="([^"]*)"[^>]*>Buat Janji lewat WhatsApp</g)].map((m) => m[1].split(" ").includes("bg-primary"));
     expect(buttons).toEqual([true, false]);
+    expect(text(html)).toContain("Booking online Klinik Alpha belum dibuka. Buat janji langsung dengan klinik.");
+    expect(text(html)).toContain("Kirim nama, nomor HP, hari, dan jam yang Anda inginkan. Janji Anda tercatat setelah klinik membalas dengan hari dan jamnya.");
+    expect(text(html)).toContain("WhatsApp +62 812-9876-5432");
+    const waLinks = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => decodeURIComponent(m[1].replaceAll("&amp;", "&")));
+    expect(waLinks[0]).toBe(
+      "https://wa.me/6281298765432?text=Halo Klinik Alpha, saya ingin membuat janji di Dago.\nNama:\nNomor HP:\nHari dan jam yang saya inginkan:\n(ref: situs-beranda)",
+    );
+    expect(waLinks[1]).toContain("membuat janji di Kemang.");
     expect(text(html)).toMatch(/Jl\. Dago 2/);
     expect(text(html)).toMatch(/Jl\. Kemang Raya 1 Buka hari ini 09\.00 sampai 18\.00 WIB/);
     expect(decodeURIComponent(html)).not.toContain("Facial");
@@ -79,14 +96,40 @@ describe("booking that cannot send a code", () => {
   it("a number that is no WhatsApp number is a telephone link; without a number the address stands alone; hidden addresses stay hidden", async () => {
     closed();
     site.whatsapp = "(021) 555-0101";
-    expect(await open()).toContain('href="tel:0215550101"');
+    const landline = await open();
+    expect(landline).toContain('href="tel:0215550101"');
+    expect(text(landline)).not.toContain("WhatsApp ");
+    expect(text(landline)).toContain("Buat janji langsung dengan klinik.");
+    expect(text(landline)).not.toContain("Kirim nama, nomor HP"); // nobody sends a message to a landline
     site.whatsapp = null;
     const none = await open();
     expect(none).not.toMatch(/tel:|wa\.me/);
     expect(text(none)).toContain("datang langsung ke klinik");
+    expect(text(none)).not.toContain("Kirim nama, nomor HP");
     site.branches = false;
     expect(await open()).not.toMatch(/Jl\. |Buka hari ini/);
     expect(phoneLink("tidak ada")).toBeNull();
+  });
+  it("a branch without its own number falls back to another branch's WhatsApp with its own name; hidden branches keep the name here", async () => {
+    closed();
+    site.whatsappByBranch = { kemang: "+6281299990001", dago: null };
+    const html = await open({ cabang: "dago" });
+    const waLinks = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => decodeURIComponent(m[1].replaceAll("&amp;", "&")));
+    expect(waLinks).toHaveLength(2);
+    expect(waLinks[0]).toContain("https://wa.me/6281299990001?text=");
+    expect(waLinks[0]).toContain("membuat janji di Dago.");
+    expect(text(html)).toContain("WhatsApp +62 812-9999-0001");
+    site.branches = false;
+    const hidden = await open({ cabang: "dago" });
+    const hiddenLinks = [...hidden.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)].map((m) => decodeURIComponent(m[1].replaceAll("&amp;", "&")));
+    expect(hiddenLinks[0]).toContain("membuat janji di Dago.");
+  });
+  it("codes work but the catalogue has no bookable treatment renders the closed page", async () => {
+    site.hasTreatments = false;
+    const html = await open();
+    expect(html).toContain('data-booking="closed"');
+    expect(text(html)).toContain("Booking online Klinik Alpha belum dibuka. Buat janji langsung dengan klinik.");
+    expect(text(html)).not.toContain("Belum ada layanan yang bisa dijadwalkan secara online");
   });
   it("somebody whose code did not go out keeps what was typed and gets the clinic's WhatsApp, with no way that throws it away", async () => {
     closed();
@@ -128,5 +171,14 @@ describe("booking that is open", () => {
     expect(bar).not.toContain("fixed");
     expect(bar).toContain("max-[699px]:group-has-[[name=mulai]:checked]/jam:fixed");
     expect(html).toMatch(/<form id="jam"[^>]*class="[^"]*group\/jam/);
+  });
+  it("SP-09 (Row 11): the way home keeps the channel from ?sumber=instagram and ?sumber=situs-instagram (open and closed)", async () => {
+    const back = (html: string) => /<a href="([^"]+)"[^>]*>(?:<svg[\s\S]*?<\/svg>)Kembali ke ([^<]+)</.exec(html)?.slice(1).map((x) => x.replaceAll("&amp;", "&"));
+    expect(back(await open({ sumber: "instagram" }))).toEqual(["/?sumber=instagram", "Beranda"]);
+    expect(back(await open({ sumber: "situs-instagram" }))).toEqual(["/?sumber=instagram", "Beranda"]);
+    expect(back(await open({ sumber: "tidak-dikenal" }))).toEqual(["/", "Beranda"]);
+    closed();
+    expect(back(await open({ sumber: "instagram" }))).toEqual(["/?sumber=instagram", "Beranda"]);
+    expect(back(await open({ sumber: "situs-instagram" }))).toEqual(["/?sumber=instagram", "Beranda"]);
   });
 });

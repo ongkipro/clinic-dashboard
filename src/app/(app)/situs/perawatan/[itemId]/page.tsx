@@ -29,7 +29,7 @@ async function Body({ params }: { params: Promise<{ itemId: string }> }) {
       {(d.canEdit || (d.canApprove && s.webField)) && <PromoRules />}
       {!d.canEdit && !s.webField && <EmptyState message="Teks situs untuk perawatan ini belum diisi oleh Marketing, Admin Pusat, atau Owner." />}
       {d.canApprove && s.webField && <ServiceReview ctx={d.ctx} service={s} webField={s.webField} reviewed={text === "ditinjau"} primary={!d.canEdit}
-        words={wordsRefused({ ...s.webField, name: s.name, contraindications: s.contraindications })} />}
+        words={wordsRefused({ ...s.webField, name: s.name, contraindications: s.contraindications, preparation: s.preparation ?? null })} />}
     </>
   );
 }

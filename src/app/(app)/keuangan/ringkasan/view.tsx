@@ -180,6 +180,7 @@ export function FinanceSummary(p: FinanceSummaryProps) {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Link href={p.ledgerHref} className={button}>Jurnal & Buku Besar<ChevronRight aria-hidden="true" className="size-4" /></Link>
             {p.closeHref && <Link href={p.closeHref} className={button}>Tutup Bulan<ChevronRight aria-hidden="true" className="size-4" /></Link>}
+            {p.taxHref && <Link href={p.taxHref} className={button}>Pajak<ChevronRight aria-hidden="true" className="size-4" /></Link>}
           </div>
         </div>
         {rolls.length === 0 ? <CardNote>Belum ada transaksi pada periode ini.</CardNote> : (

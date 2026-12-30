@@ -66,7 +66,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <PageTitle {...HEAD} />
       <Announcement />
       <nav aria-label="Pilih cabang, minggu dan peran" className="flex min-w-0 flex-wrap items-center gap-2">
-        <DateSteps prev={href({ minggu: shift(p.week, -7) })} next={href({ minggu: shift(p.week, 7) })} today={p.week === mondayOf(p.today) ? undefined : href({ minggu: "" })}>
+        <DateSteps prev={href({ minggu: shift(p.week, -7) })} next={href({ minggu: shift(p.week, 7) })} today={p.week === mondayOf(p.today) ? undefined : href({ minggu: "" })} pick={{ by: "day", today: p.today, at: p.days[0], until: p.days[6], href: href({ minggu: "TANGGAL" }) }}>
           {`${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}`}
         </DateSteps>
         <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal-staf" keep={{ minggu: p.week, peran: role }} />

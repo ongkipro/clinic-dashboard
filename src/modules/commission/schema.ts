@@ -170,6 +170,7 @@ export const guidingBcAssignments = pgTable(
     unique("guiding_bc_assignments_command_key").on(t.tenantId, t.commandKey),
     uniqueIndex("guiding_bc_assignments_one_active").on(t.tenantId, t.carePlanId).where(sql`${t.state} = 'active'`),
     uniqueIndex("guiding_bc_assignments_one_pending").on(t.tenantId, t.carePlanId).where(sql`${t.state} = 'pending_approval'`),
+    index("guiding_bc_assignments_plan_idx").on(t.tenantId, t.carePlanId), // 0672
     check("guiding_bc_assignments_check", sql`${t.state} in (${inList(ATTRIBUTION_STATES)}) and ${t.source} in ('selection','command','correction')
       and (${t.commandKey} is null or ${KEY(t.commandKey)}) and (${t.reason} is null or length(btrim(${t.reason})) between 3 and 500)
       and (${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}) and (${t.source} = 'selection' or ${t.assignedBy} is not null)

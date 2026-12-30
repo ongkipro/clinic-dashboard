@@ -5,7 +5,8 @@ Record only durable implementation changes, validation evidence, and gotchas tha
 Index (2026-12-01, newest line added 2026-12-30): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
 M0–M3). Latest sections:
 
-- 2026-12-30 — waves 35 and 37 joined, not merged (`0662` to `0668`)
+- 2026-12-30 — wave 39: joined on one branch, not merged (`0669` to `0672`)
+- 2026-12-30 — waves 35 and 37 (`0662` to `0668`), merged as PR 63
 - 2026-12-27 → 2026-12-30 — pull requests 45 to 62: the December build and what followed it (`0187` to `0661`)
 - 2026-12-01 → 2026-12-23 — waves up to 44, wave 35 merged last, then the defect lanes w56–w62 (`HYG-AUDIT-114` to `-120`, not committed; merged on 27 December)
 - 2026-11-26 → 2026-12-01 — "Catch-up entries (added 2026-12-01, HYG-AUDIT-1 A-13 / A-18)": T-131 `3b8cf198`, staging stack, `9b5f0059`, `e2816b5f`, `034e891c`, NFR-4 fixes, HYG-DEMO-1, `594b2f95` (DEC-136), test fixes `6fad18d0` / `11c7a4df`, `0f4192f9`
@@ -2654,8 +2655,25 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
 
 ## 2026-12-30 — waves 35 and 37 joined on one branch (migrations `0662` to `0668`, `DEC-386` to `DEC-397`)
 
-- Not merged. What the branch holds stands in `STATUS.md`, block "Now". The outside review, CI and the browser specs are still to come.
+- Merged on 30 December as [PR 63](https://github.com/ongkipro/clinic-dashboard/pull/63) (`ef49cec8`). What it holds stands in `STATUS.md`, block "Now". CI is green on the pull request (run `52699469243`) and on `main`
+  (run `52701763065`). The browser runs stand in `STATUS.md` too; a full one on `ef49cec8` is owed.
 - Gotcha: a function that two migrations replace must be written again from the newest body. `letter_create` and `letter_options` of `0663`
   are replaced once more in `0667`; read the last file that creates a function, not the first.
 - Gotcha: a page that posts the amount it showed can be refused with a clear sentence when the amount has changed. The idempotency key alone
   does not see that: two tabs have two keys.
+
+## 2026-12-30 — wave 39: joined on one branch (migrations `0669` to `0672`, `DEC-398` to `DEC-420`)
+
+- Not merged. What the branch holds stands in `STATUS.md`, block "Now".
+- Checks on the joined parts: types and lint clean; 61 test files, 2,401 tests passed, 5 skipped. On the finished branch also: the production build, 15 browser specs, and the test files of `0672` and of the shared look. The whole suite and all browser specs run on GitHub.
+- The outside review (an AI model) read the four migrations and most of the changed code, not the repairs made after its last round.
+- Shared look and papers: 152 files, no migration. Checked with a production build, browser specs on a local synthetic clinic and pictures at 390, 820 and 1440 px; the signed letter and the A4 papers printed to a file and looked at.
+- Gotcha: `:root{--tint}` of a clinic stays in the page after Keluar, because Next keeps hidden pages mounted; `ClinicAccent` switches its style off in the cleanup of the ref.
+- Gotcha: a filter with `date - interval` against `timestamptz` is read in the time zone of the session. A margin for "the local day" needs three days, not two (`lost_patient_rows`, `0672`).
+- Speed (`0672`), first call for a whole clinic, 199,232 visits in the database, 26,064 of them in the clinic asked: `report_lost_patients` 23.7 s to 0.85 s; `report_packages` 15.7 to 0.17; `growth_counts` 8.3 to 0.45; K4 from the sixth call on one connection 22.7 to 0.09; K11 4.2 to 0.11; `contact_clearing_due` 3.9 to 1.1; `material_usage_report` 1.4 to 0.10.
+  568 saved answers over eight roles, an empty clinic and another clinic: no difference. The sweep got an answer from 383 of 888 functions; the screens of doctor, nurse and pharmacist were not timed.
+- Gotcha: PostgreSQL changes to one plan for all arguments after five calls on a connection. A report over a chosen period can be fast in a test and take 20 s in a pool; `dashboard_kpi` now sets `plan_cache_mode`. Measure the sixth call too.
+- Gotcha: `booking_none_why` (`0670`) says why a day has no hour and repeats the rules of `booking_open_starts` (`0495`) and `booking_slots` (`0481`). Change one of these and the sentence can go wrong without an error; the cases stand in `tests/scheduling/board.test.ts`.
+- Gotcha: a new key in a published snapshot must be optional. A site that was published before `0671` has no `preparation`, and it must still open and be published again.
+- Gotcha: a new parameter with a default makes a second function beside the old one, and a call that fits both is refused. `0671` drops the version of `doctor_listing_grant` with 11 parameters; old calls find the new one.
+- Gotcha: a total above a paged list must come from the database. Adding up the rows of the page was right only up to 200.

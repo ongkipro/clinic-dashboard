@@ -1,10 +1,9 @@
 "use client";
 // The patient search of Siap Ditagih (DECIDED-q-ux UX-9): the lists are complete on the page, so it only leaves the rows that match. Nothing is
 // sent and no name reaches the address. Enter goes to the first row that is left; Escape empties the field.
-import { Search } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useId, useRef, useState } from "react";
-import { FormInput } from "../../../components/ui/form-input";
+import { SearchInput } from "../../../components/ui/search-input";
 
 const Typed = createContext("");
 const fold = (t: string) => t.toLocaleLowerCase("id").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -22,10 +21,9 @@ export function FindPatient({ of, open, children }: { of: readonly string[]; /**
   const left = q.trim() ? of.filter((x) => isPatient(q, x)).length : of.length;
   return (
     <Typed value={q.trim()}>
-      <div role="search" className="relative w-full min-w-0 min-[700px]:max-w-80">
+      <div role="search" className="w-full min-w-0 min-[700px]:max-w-80">
         <label htmlFor={id} className="sr-only">Cari pasien di daftar ini</label>
-        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <FormInput id={id} type="search" autoComplete="off" value={q} placeholder="Cari nama atau No. RM" className="pl-9" onChange={(e) => setQ(e.target.value)}
+        <SearchInput id={id} autoComplete="off" value={q} placeholder="Cari nama atau No. RM" onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setQ("");
             else if (e.key === "Enter") {

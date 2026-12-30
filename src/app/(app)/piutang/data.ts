@@ -6,9 +6,10 @@ import { cache } from "react";
 import type { Role } from "../../../auth/policy";
 import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { debtText, longDay } from "../../../lib/ready-messages";
 import { piutang, receivableSource, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
 import { payoutOptions, refundDetail, refundList, type RefundListState, takeOffOwed } from "../../../modules/cashier/refunds/refunds";
-import { messageFacts } from "../../../modules/privacy/contacts/contacts";
+import { messageFacts, readyFacts } from "../../../modules/privacy/contacts/contacts";
 import { drawerHolds } from "../../../modules/cashier/shifts/shifts";
 import { kasirQueue, type KasirQueue, kasirVisitLines } from "../../../modules/cashier/kasir/kasir";
 import { patientBalance } from "../../../modules/balance/balance";
@@ -16,9 +17,13 @@ import { instalmentSchedules, type InstalmentSchedules } from "../../../modules/
 import { takesPaylater } from "../../../modules/cashier/kasir/methods";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { branchZones } from "../active-zone";
+import { contacts } from "../jadwal/janji";
+import { day } from "../kasir/labels";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const READERS = new Set(["owner", "manager", "fo_cashier", "finance", "auditor"]);
+const REMINDERS = new Set(["owner", "manager", "fo_cashier"]);
 /** The readers who also open a form here; an auditor only reads. */
 export const ASKERS: Role[] = ["owner", "manager", "fo_cashier", "finance"];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
@@ -38,7 +43,11 @@ async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk
   }
 }
 // cached: the list and the page beside it (@daftar) ask for the same rows in one request
-export const loadPiutang = cache(() => frame(async (db) => ({ d: (await piutang(db, null)) as Piutang })));
+export const loadPiutang = cache(() => frame(async (db) => {
+  const d = (await piutang(db, null)) as Piutang;
+  const zone = await branchZones(db);
+  return { d: { ...d, receivables: d.receivables.map((r) => ({ ...r, made: day(r.created_at, zone(r.branch_id)) })) } };
+}));
 /** The refunds of the branch, or of every branch or the one picked for who reads them all (AU-money-14). */
 export const loadRefunds = (o: { state: RefundListState | null; page: number; cabang?: string }) => frame(async (db, role) => {
   const wide = role !== "manager" && role !== "fo_cashier";
@@ -70,7 +79,25 @@ export async function loadReceivable(id: string) {
     const balance = role !== "auditor" && r.state === "open" ? Number((await patientBalance(db, r.patient.id)).balance) : null;
     // PR-96 reminder schedule (reminders only, never a debt).
     const schedule = (await instalmentSchedules(db, { receivableId: id })) as InstalmentSchedules;
-    return { r, lines: r.lines, collections, source, invoices, schedule, balance, paylater: await takesPaylater(db) };
+    const tz = (await branchZones(db))(r.branch_id);
+    let reminder: { text: string; phone: string | null } | null = null;
+    if (r.state === "open" && r.open > 0 && REMINDERS.has(role)) {
+      const facts = await readyFacts(db, r.branch_id);
+      const phone = (await contacts(db, role, [r.patient.id]))[r.patient.id]?.phone ?? null;
+      const branch = (await db.query<{ name: string }>(`select name from branches where id = $1`, [r.branch_id])).rows[0]?.name ?? null;
+      const active = schedule.schedules.find((x) => x.state === "active");
+      const left = active ? active.rows.filter((x) => x.covered === false) : [];
+      const on = left[0] ? longDay(new Date(`${left[0].due_on}T12:00:00+07:00`)) : null;
+      // the agreed date covers the whole debt only when it is the last one and what the schedule still asks (a part of it may be paid) reaches what is owed
+      const asks = active ? active.rows.reduce((s, x) => s + Number(x.amount), 0) - (Number(schedule.paid) - Number(active.base_paid)) : 0;
+      const more = left.length > 1 || asks < r.open;
+      const numbers = source.bills.map((b) => b.number).filter((n): n is string => Boolean(n));
+      reminder = {
+        text: debtText(facts, { name: r.patient.name, branch, booking: null }, { numbers, owed: r.open, on, more }),
+        phone,
+      };
+    }
+    return { r, tz, lines: r.lines, collections, source, invoices, schedule, balance, paylater: await takesPaylater(db), reminder };
   });
 }
 export async function loadRefund(id: string) {

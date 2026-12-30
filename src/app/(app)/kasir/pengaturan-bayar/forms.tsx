@@ -59,7 +59,7 @@ export function ProviderForm({ ctx, v, need, saved, keyDays }: { ctx: RenderedCo
           <FormRow key={k} label={`Biaya ${CHANNEL_LABEL[k]}`} help="Persen dan rupiah tetap dijumlahkan untuk setiap pembayaran.">
             <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
               <Field label="Persen" error={wrong[`bps_${k}`]}>{(c) => <FormInput {...c} name={`bps_${k}`} aria-label={`Biaya ${CHANNEL_LABEL[k]} dalam persen`} lock="decimal" defaultValue={v?.fees[k]?.bps ? percentText(v.fees[k].bps) : ""} maxLength={5} placeholder="0,7" />}</Field>
-              <Field label="Rupiah tetap" error={wrong[`flat_${k}`]}>{(c) => <FormInput {...c} name={`flat_${k}`} aria-label={`Biaya ${CHANNEL_LABEL[k]} dalam rupiah tetap`} lock="rupiah" defaultValue={v?.fees[k]?.flat || ""} maxLength={10} placeholder="4000" />}</Field>
+              <Field label="Rupiah tetap" error={wrong[`flat_${k}`]}>{(c) => <FormInput {...c} name={`flat_${k}`} aria-label={`Biaya ${CHANNEL_LABEL[k]} dalam rupiah tetap`} lock="rupiah" preview="rupiah" defaultValue={v?.fees[k]?.flat || ""} maxLength={10} placeholder="4000" />}</Field>
             </div>
           </FormRow>
         ))}

@@ -160,7 +160,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         secondary={d.role === "auditor" ? undefined : [{ label: "Uang Duduk", href: `${PATH}/tarif`, icon: <Banknote aria-hidden="true" /> }]}
         exportHref={rows.length > 0 ? `${PATH}/ekspor?bulan=${month}` : undefined}
         branch={<div className="flex min-w-0 flex-wrap items-center gap-3">
-          <DateSteps prev={href({ bulan: addMonths(month, -1) })} next={month >= thisMonth() ? undefined : href({ bulan: addMonths(month, 1) })}>{monthName(month)}</DateSteps>
+          <DateSteps prev={href({ bulan: addMonths(month, -1) })} next={month >= thisMonth() ? undefined : href({ bulan: addMonths(month, 1) })} pick={{ by: "month", at: month, max: thisMonth(), href: href({ bulan: "TANGGAL" }) }}>{monthName(month)}</DateSteps>
           <StatusBadge tone={STATE[d.state][1]}>{STATE[d.state][0]}</StatusBadge>
         </div>}
         figures={rows.length > 0 ? <KpiRow items={[

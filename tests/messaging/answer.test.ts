@@ -7,7 +7,7 @@ import type { Role } from "../../src/auth/policy";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
-import { bookedText, fillReply, offerText } from "../../src/lib/quick-reply";
+import { bookedText, fillReply, heldText, offerText } from "../../src/lib/quick-reply";
 import * as M from "../../src/lib/ready-messages";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { decideApproval } from "../../src/modules/approvals/approvals";
@@ -312,6 +312,9 @@ describe("the words", () => {
     expect(t.split("\n").filter((l) => l.startsWith("- "))).toEqual(["09", "10", "11"].map((x) => `- Senin, 4 Januari pukul ${x}.00 WIB`));
     expect(offerText(s.slice(0, 1), "Kemang", "Asia/Makassar", "WITA")).toContain("Senin, 4 Januari pukul 11.00 WITA");
     expect(bookedText(s[0], "Kemang", "Asia/Jakarta", "WIB")).toContain("4 Januari 2027 pukul 10.00 WIB di Kemang");
+    expect(heldText(s[0], s[2], "Kemang", "Asia/Jakarta", "WIB")).toBe(
+      "Senin, 04 Januari 2027 pukul 10.00 WIB di Kemang kami tahan sampai Senin, 04 Januari 2027 pukul 12.00 WIB. Cara membayar DP kami kirim di chat ini.",
+    );
   });
   it("every reason of Tindak Lanjut has its own text; none names a treatment, product or finding; the promotional ones carry the way out", () => {
     const fallback = M.followupText(f, "tidak_dikenal", who);

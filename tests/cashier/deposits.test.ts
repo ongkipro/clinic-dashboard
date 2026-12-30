@@ -14,7 +14,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { decideApproval } from "../../src/modules/approvals/approvals";
-import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { getReceipt, issueKasirInvoice, kasirPatientSaleOptions, openBills, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { correctMethod } from "../../src/modules/cashier/corrections/corrections";
 import { applyDeposit, attachOpeningDeposit, cancelAppointmentByClinic, openingDeposits, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
 import { chooseDeposit, correctForfeit, undoCorrection } from "../../src/modules/cashier/deposits/outcomes";
@@ -473,6 +473,10 @@ describe("6e: applied on arrival", () => {
     const d = await dep(deposit_id);
     const line = (await h.admin.query(`select id, line_total::int from invoice_lines where invoice_id = $1`, [inv])).rows[0];
     expect([d.state, d.applied_line_id, d.decision_code]).toEqual(["applied", line.id, "applied_on_arrival"]);
+    // 0669: Tagihan Terbuka counts what the DP left, for this bill and in its total
+    const list = await as(FO, (db) => openBills(db, null));
+    expect(list.rows.find((r) => r.id === inv)!.outstanding).toBe(line.line_total - 200_000);
+    expect(list.owed).toBe(list.rows.reduce((s, r) => s + r.outstanding, 0));
     // q-market-7: a visit whose bill the DP paid is a paid visit, also before any other payment
     expect((await h.admin.query(`select patient_first_paid_visit($1, $2) as at`, [A.tenantId, pt])).rows[0].at).not.toBeNull();
     expect((await events(deposit_id)).map((e) => e.type)).toEqual(["BookingDepositReceived", "BookingDepositApplied"]);

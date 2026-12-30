@@ -37,7 +37,7 @@ export function TargetForm({ ctx, execution, minutes, usual, name }: { ctx: Rend
         </span>
         <SubmitButton className={CLINICAL_CONTROL}>Simpan Waktu</SubmitButton>
         {minutes && <SubmitButton name="off" value="1" variant="ghost" className={CLINICAL_CONTROL}>Hapus Waktu</SubmitButton>}
-        <Button type="button" variant="ghost" className={CLINICAL_CONTROL} onClick={() => setOpen(false)}>Tutup</Button>
+        <Button type="button" variant="outline" className={CLINICAL_CONTROL} onClick={() => setOpen(false)}>Tutup</Button>
       </div>
       {!minutes && usual && <p className="m-0 text-xs text-muted-foreground">{`Terakhir dipakai di klinik ini untuk layanan yang sama: ${usual} menit.`}</p>}
       <FormNotice answer={s} />

@@ -98,6 +98,7 @@ export type TreatmentMaster = {
   sessions: number | null;
   intervalDays: number | null;
   contraindications: string | null;
+  preparation?: string | null;
   priceNote: string | null;
   heroPhoto: string | null;
   heroAlt: string | null;
@@ -224,6 +225,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
       sessions: t.sessions,
       intervalDays: t.intervalDays,
       contraindications: t.contraindications,
+      preparation: t.preparation ?? null,
       priceNote: t.priceNote,
       heroPhoto: safePublicMediaRef(t.heroPhoto),
       heroAlt: t.heroAlt,
@@ -253,6 +255,7 @@ export function buildPublicSiteDto(i: PublishInput): PublishBuildResult {
         sessions: t.sessions,
         intervalDays: t.intervalDays,
         contraindications: t.contraindications,
+        preparation: t.preparation ?? null,
         priceNote: t.priceNote,
         heroPhoto: safePublicMediaRef(t.heroPhoto),
         heroAlt: t.heroAlt,

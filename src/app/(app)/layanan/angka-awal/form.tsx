@@ -11,6 +11,7 @@ import { Disclosure } from "../../../../components/ui/disclosure";
 import { Field } from "../../../../components/ui/field";
 import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FIELD_HINT, FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
@@ -187,9 +188,9 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {!v.licensed && (
-        <p role="alert" className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
+        <Notice tone="todo" role="alert">
           Angka klinis dikonfirmasi oleh dokter dengan STR dan SIP yang berlaku. STR atau SIP Anda di cabang ini belum tercatat, belum terverifikasi, atau sudah lewat. Minta Owner atau Admin Pusat mencatatnya di Staf & Peran.
-        </p>
+        </Notice>
       )}
       {v.licensed && elsewhere > 0 && <TakeOver ctx={ctx} seen={v.seen} sent={over} />}
       <form action={act} onReset={(e) => e.preventDefault()} aria-label="Konfirmasi angka awal klinis" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -284,7 +285,7 @@ function Values({ ctx, v, own: { s, act }, over }: { ctx: RenderedContext; v: Cl
         </FormColumns>
         <FormNotice answer={s.ok ? {} : s} />
         <FormFoot note={mistakes > 0 ? "Perbaiki isian yang bertanda merah dulu." : undefined}>
-          <Button asChild variant="ghost"><Link href="/layanan">Batal</Link></Button>
+          <Button asChild variant="outline"><Link href="/layanan">Batal</Link></Button>
           <SubmitButton pendingLabel="Menyimpan…" aria-disabled={!v.licensed || mistakes > 0}>Konfirmasi Angka</SubmitButton>
         </FormFoot>
       </form>

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import type { ClientBase, Pool, PoolClient } from "pg";
 import { CommandError, type ErrorCode, type Json, runCommand } from "../../../lib/command";
 import { checkText, type Violation } from "../rules/rules";
+import type { DoctorHours } from "./hours";
 
 type Db = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 
@@ -94,6 +95,7 @@ export type GrantDoctorConsentInput = {
   showPhoto?: boolean;
   photoBytes?: Buffer | null;
   photoMediaType?: DoctorPhotoMediaType | null;
+  keepPhoto?: boolean;
   showTitleAndSip?: boolean;
   acknowledgementRef?: string | null;
 };
@@ -169,7 +171,7 @@ export async function grantDoctorListingConsent(
   }>(
     `SELECT public.doctor_listing_grant(
        $1::uuid, $2::text, $3::text, $4::text, $5::text,
-       $6::text[], $7::boolean, $8::bytea, $9::text, $10::boolean, $11::text
+       $6::text[], $7::boolean, $8::bytea, $9::text, $10::boolean, $11::text, $12::boolean
      ) AS res`,
     [
       input.staffId,
@@ -183,6 +185,7 @@ export async function grantDoctorListingConsent(
       input.showPhoto ? (input.photoMediaType ?? null) : null,
       Boolean(input.showTitleAndSip),
       input.acknowledgementRef?.trim() || null,
+      Boolean(input.keepPhoto),
     ],
   );
   return rows[0].res;
@@ -205,6 +208,10 @@ export async function listDoctorListingConsents(db: Db): Promise<DoctorConsentRe
     `SELECT public.doctor_listing_list() AS rows`,
   );
   return rows[0]?.rows ?? [];
+}
+
+export async function doctorListingHours(db: Db, staffId: string): Promise<DoctorHours> {
+  return (await db.query<{ r: DoctorHours }>(`SELECT public.doctor_listing_hours($1::uuid) AS r`, [staffId])).rows[0].r;
 }
 
 // The staff commands behind /situs/dokter: the definers above with the form's idempotency key and stable codes (`reason` names the field).

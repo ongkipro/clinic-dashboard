@@ -121,6 +121,8 @@ export const contactPoints = pgTable(
     foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     unique("contact_points_tenant_id_id_key").on(t.tenantId, t.id),
     uniqueIndex("contact_points_one_primary").on(t.tenantId, t.patientId, t.kind).where(sql`${t.isPrimary}`),
+    index("contact_points_value_idx").on(t.tenantId, t.value), // 0672
+    index("contact_points_patient_idx").on(t.tenantId, t.patientId), // 0672
     check("contact_points_kind_check", sql`${t.kind} in ('phone')`),
     check("contact_points_phone_check", sql`${t.kind} <> 'phone' or ${t.value} ~ '^\\+[1-9][0-9]{7,14}$'`),
   ],

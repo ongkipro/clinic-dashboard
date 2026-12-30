@@ -5,6 +5,7 @@ import { ContextFields } from "../../../../components/context-fields";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { Field } from "../../../../components/ui/field";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { FIELD_INPUT } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { ConsentText } from "../../../../modules/clinical/consent/consent";
@@ -40,7 +41,7 @@ export function ExplainBox({ ctx, visit, plan, text, doctor, at, signed = false 
         : <p className={muted}>{waits ? "Tanda tangan menunggu dokter mengonfirmasi bahwa isi teks ini sudah dijelaskan." : "Belum ada dokter yang mengonfirmasi penjelasan. Nama penjelas belum tercetak di dokumen."}</p>}
       {!text.explained ? form : change}
       {/* UU 17/2023 Pasal 293(8): a warning, nothing is blocked. The rule who counts is the database's (0276). */}
-      {text.witness === false && !(waits && !text.explained) && <p role="note" className="m-0 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">{text.explained ? "Belum ada saksi. Minta perawat atau tenaga kesehatan lain yang mengambil tanda tangan." : "Belum ada saksi. Dokter mengonfirmasi penjelasannya dulu, lalu perawat atau tenaga kesehatan lain yang mengambil tanda tangan."}</p>}
+      {text.witness === false && !(waits && !text.explained) && <Notice tone="todo">{text.explained ? "Belum ada saksi. Minta perawat atau tenaga kesehatan lain yang mengambil tanda tangan." : "Belum ada saksi. Dokter mengonfirmasi penjelasannya dulu, lalu perawat atau tenaga kesehatan lain yang mengambil tanda tangan."}</Notice>}
       {doctor && !text.can_explain && !text.explained && <p className={muted}>STR atau SIP Anda belum tercatat berlaku di cabang ini, jadi dokter lain yang mengonfirmasi.</p>}
       <FormNotice answer={s} />
     </section>

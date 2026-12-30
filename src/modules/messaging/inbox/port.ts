@@ -8,6 +8,19 @@ export type SendInput =
       /** An authentication template's copy-code button: params[0] (the code) is sent again as the button parameter (Meta requires both). */
       otpButton?: boolean };
 
+/** The message with a code (template of category authentication): the code in the body and again in the copy-code button. The only way to build one. */
+export const codeMessage = (i: { metaWabaId: string; phoneNumberId: string; to: string; templateName: string; language: string; code: string; accessToken: string }): SendInput => ({
+  kind: "template",
+  metaWabaId: i.metaWabaId,
+  phoneNumberId: i.phoneNumberId,
+  to: i.to,
+  templateName: i.templateName,
+  language: i.language,
+  params: [i.code],
+  otpButton: true,
+  accessToken: i.accessToken,
+});
+
 export type RemoteTemplate = { name: string; language: string; category: TemplateCategory; status: "pending" | "approved" | "rejected"; body: string; paramCount: number };
 
 // What a failed send means for the message: `refused` (Meta, or a check before the call, said no: final), `not_sent` (it surely never left, or Meta

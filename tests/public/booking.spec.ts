@@ -144,8 +144,8 @@ describe("T-126 pure UX-24 booking model (PR-67)", () => {
     });
     expect(publicState({ state: "suspended", sitePublished: true, brand: "Klinik A", whatsapp: "+62812" }).kind).toBe("unavailable");
     expect(publicState(null).kind).toBe("unavailable");
-    expect(otpSender("Klinik A", "+6281234567890")).toContain("WhatsApp Klinik A");
-    expect(otpSender("Klinik A", null)).toContain("nomor layanan Klinik A");
+    expect(otpSender("Klinik A")).toBe("Kode dikirim lewat WhatsApp dari KlinikMu, sistem yang dipakai Klinik A.");
+    expect(otpSender("Klinik A", "•••• 7890")).toBe("Kode dikirim lewat WhatsApp ke •••• 7890 dari KlinikMu, sistem yang dipakai Klinik A.");
     // The terms are the database's text (tests/ui/hold-text.test.ts); the page puts the amount in and shows nothing while DP booking is off.
     const on = { dpBooking: true, dpTerms: "Uang muka (DP) Rp{jumlah} adalah bagian dari harga layanan." };
     expect(dpNote(null, on)).toBeNull();

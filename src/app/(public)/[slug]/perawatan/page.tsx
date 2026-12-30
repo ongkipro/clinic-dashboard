@@ -20,9 +20,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function Page({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const { slug } = await params;
-  const raw = (await searchParams).kategori;
-  const page = await loadPage(slug, { page: "treatments", category: typeof raw === "string" ? raw : null });
+  const [{ slug }, sp] = [await params, await searchParams];
+  const raw = sp.kategori;
+  const page = await loadPage(slug, { page: "treatments", category: typeof raw === "string" ? raw : null }, sp.sumber);
   if (!page) notFound();
   return <DrawnPage {...page} ld={sectionLd("Perawatan", "/perawatan", await urlOf(slug))} />;
 }

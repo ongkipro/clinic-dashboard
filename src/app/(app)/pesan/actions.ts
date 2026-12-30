@@ -37,6 +37,7 @@ const REASON: Record<string, string> = {
   template_not_approved: "Templat ini belum disetujui Meta.",
   promo_not_allowed: "Promo tidak dapat dikirim ke nomor ini.",
   review_template: "Ajakan ulasan dikirim otomatis, sama untuk semua pasien. Tidak dapat dikirim satu per satu.",
+  code_template: "Templat kode hanya dikirim oleh sistem. Pilih templat lain.",
   promo_hours: "Promo hanya dapat dikirim pukul 07.00 sampai 21.00 waktu cabang.",
   campaign_sending: "Kirim promo belum diaktifkan Owner di Kepatuhan. Balasan biasa tetap dapat dikirim.",
   match_reason_required: "Nomor chat ini tidak tercatat pada pasien itu. Pilih alasannya, lalu tekan Pilih lagi.",

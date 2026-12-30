@@ -9,7 +9,7 @@ import type pg from "pg";
 import { decryptField } from "../../../lib/keys/envelope";
 import { keysOf, requireKekRing } from "../../../lib/keys/runtime";
 import { mockInboxPort } from "../../messaging/inbox/mock";
-import type { InboxPort } from "../../messaging/inbox/port";
+import { codeMessage, type InboxPort } from "../../messaging/inbox/port";
 import { logFailure } from "../../../lib/log";
 import type { PatientPageContent } from "../patient-page/page";
 
@@ -65,8 +65,8 @@ export async function sendAftercareOtp(pool: pg.Pool | pg.ClientBase, token: str
     const keys = keysOf(r.tenant_id, r.keys);
     if (!keys || !r.encrypted_token) return { ok: false, reason: "number_not_sending" };
     const accessToken = decryptField(requireKekRing(), keys, "waba.token", r.encrypted_token);
-    await (o.port ?? mockInboxPort()).sendMessage({ kind: "template", metaWabaId: r.meta_waba_id, phoneNumberId: r.phone_number_id, to: r.to,
-      templateName: r.template_name, language: r.template_language, params: [code], accessToken });
+    await (o.port ?? mockInboxPort()).sendMessage(codeMessage({ metaWabaId: r.meta_waba_id, phoneNumberId: r.phone_number_id, to: r.to,
+      templateName: r.template_name, language: r.template_language, code, accessToken }));
   } catch (e) {
     logFailure("aftercare_otp_send_failed", e);
     return { ok: false, reason: "send_failed" };

@@ -59,7 +59,7 @@ export function RecordCredentialForm({ staffId, branches, old, profession, thera
           <div className="grid min-w-0 gap-3">
             <FormNotice answer={state.ok ? {} : state} />
             <FormFoot note="Setelah disimpan, izin ini menunggu pemeriksaan.">
-              <Button asChild variant="ghost"><Link href={back} className="no-underline">Batal</Link></Button>
+              <Button asChild variant="outline"><Link href={back} className="no-underline">Batal</Link></Button>
               <SubmitButton>Simpan Kredensial</SubmitButton>
             </FormFoot>
           </div>
@@ -143,7 +143,7 @@ export function VerifyAloneForm({ staffId, credentialId, ctx }: { staffId: strin
           <div className="grid min-w-0 gap-3">
             <FormNotice answer={state} />
             <FormFoot note="Tercatat di Log Audit bahwa Owner memeriksanya sendiri.">
-              <Button asChild variant="ghost"><Link href={back} className="no-underline">Batal</Link></Button>
+              <Button asChild variant="outline"><Link href={back} className="no-underline">Batal</Link></Button>
               <SubmitButton pendingLabel="Menyimpan…">Nyatakan Sudah Diperiksa</SubmitButton>
             </FormFoot>
           </div>

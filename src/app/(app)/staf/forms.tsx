@@ -9,6 +9,7 @@ import { useAnnounce } from "../../../components/ui/announcer";
 import { Button } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import {
   Drawer,
   DrawerContent,
@@ -347,11 +348,13 @@ export function RemoveRole({ staffId, role, label, branches, left, ctx }: {
           )}
           <p className="m-0">{at ? `Cabut peran ${label} di ${at}? Staf ini keluar dari sesi dengan peran itu.` : `Cabut peran ${label}? Staf ini keluar dari sesi dengan peran itu.`}</p>
           {lines.length > 0 && (
-            <div data-slot="left-work" className="grid gap-1 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm text-warning [overflow-wrap:anywhere]">
-              <p className="m-0 font-medium">Yang perlu dibagi ke rekan lain:</p>
-              <ul className="m-0 grid list-disc gap-0.5 pl-5">{lines.map((x) => <li key={x}>{x}</li>)}</ul>
-              <p className="m-0">Tidak ada yang dibatalkan. Manajer cabang mendapat pemberitahuan.</p>
-            </div>
+            <Notice tone="todo" data-slot="left-work">
+              <div className="grid gap-1 font-normal text-foreground">
+                <p className="m-0 font-medium">Yang perlu dibagi ke rekan lain:</p>
+                <ul className="m-0 grid list-disc gap-0.5 pl-5">{lines.map((x) => <li key={x}>{x}</li>)}</ul>
+                <p className="m-0">Tidak ada yang dibatalkan. Manajer cabang mendapat pemberitahuan.</p>
+              </div>
+            </Notice>
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirm(false)}>Batal</Button>

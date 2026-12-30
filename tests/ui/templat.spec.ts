@@ -254,7 +254,7 @@ try {
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await doc.p.getByRole("heading", { name: "Dewi Tertanda", level: 1 }).waitFor();
   const sg = await main(doc.p);
-  flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Ditandatangani · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
+  flow.push(["signed: locked badge, version 1, PDF link and print button", sg.includes("Ditandatangani · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1 && (await doc.p.getByRole("button", { name: "Cetak Surat" }).count()) === 1]);
   await layouts(doc.p, `/templat/surat/${seed.letters.signed}`, "tertanda");
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
   await hydrated(doc.p, 'textarea[name="body"]');
@@ -273,7 +273,7 @@ try {
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await doc.p.getByRole("heading", { name: "Dewi Tertanda", level: 1 }).waitFor();
   const afterCorrection = await main(doc.p);
-  const currentBody = await doc.p.locator("main:visible #isi pre").innerText();
+  const currentBody = await doc.p.locator('main:visible #isi [data-print="a4"] [data-part="content"]').innerText();
   const threeDays = currentBody.match(/memerlukan istirahat tiga hari/g)?.length ?? 0;
   const oldSentence = /memerlukan istirahat\./.test(currentBody);
   flow.push(["correction: version 2 with its reason, version 1 kept", /Versi 2 · koreksi[\s\S]*Alasan: Lama istirahat belum ditulis[\s\S]*Versi 1 · asli/.test(afterCorrection)]);

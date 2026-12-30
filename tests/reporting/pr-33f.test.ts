@@ -167,6 +167,10 @@ describe("cues, filter, drill-down and layout", () => {
       "/keuangan/kewajiban#package_liability", "/piutang/refund"]) {
       expect(out).toContain(`href="${href}"`);
     }
+    expect(out).not.toContain('href="/keuangan/pajak"');
+    const withTax = html({ ...ready(), closeHref: "/keuangan/tutup-bulan", taxHref: "/keuangan/pajak" });
+    expect(withTax).toContain('href="/keuangan/pajak"');
+    expect(withTax).toMatch(/Tutup Bulan[\s\S]*href="\/keuangan\/pajak"[^>]*>Pajak/);
   });
   it("commission batches by state with counts; K17 owed shown", () => {
     expect(section(out, "kpi-k17")).toContain("Rp2.400.000");
@@ -581,9 +585,9 @@ describe("readFinanceSummary on the real readers (PostgreSQL, synthetic)", () =>
     expect(r.props.scope.branches.map((b) => b.name)).toEqual(["KU-A", "KU-B"]);
     expect(r.props.ledgerHref).toBe("/keuangan/buku-besar?dari=2026-10-01&sampai=2026-10-31"); // the period rides along (UX4C-06)
     expect(r.props.state.data.gatewayPending.amount).toEqual(v(300_000));
-    const role = async (p: P) => { const x = await as(p, (db) => financeIn(db, { dari: "2026-10-01", sampai: "2026-10-31" }, new Date(), p.role)); return x.kind === "ok" ? x.props.settlement : null; };
-    expect(await role(FIN)).toEqual({ href: "/keuangan/mutasi#setoran", label: "Catat Setoran QRIS/EDC" });
-    expect(await role(OWN)).toEqual({ href: "/keuangan/kewajiban?dari=2026-10-01&sampai=2026-10-31#h-gateway_clearing", label: "Lihat Uang yang Belum Cair" });
+    const role = async (p: P) => { const x = await as(p, (db) => financeIn(db, { dari: "2026-10-01", sampai: "2026-10-31" }, new Date(), p.role)); return x.kind === "ok" ? { settlement: x.props.settlement, taxHref: x.props.taxHref } : null; };
+    expect(await role(FIN)).toEqual({ settlement: { href: "/keuangan/mutasi#setoran", label: "Catat Setoran QRIS/EDC" }, taxHref: undefined });
+    expect(await role(OWN)).toEqual({ settlement: { href: "/keuangan/kewajiban?dari=2026-10-01&sampai=2026-10-31#h-gateway_clearing", label: "Lihat Uang yang Belum Cair" }, taxHref: "/keuangan/pajak" });
     expect(await as(FIN, (db) => financeIn(db, { cabang: A.b1 }, new Date()))).toMatchObject({ kind: "ok", props: { scope: { branch: A.b1 } } });
     const C = await tenant("PT Keuangan Lain C");
     expect(await as(FIN, (db) => financeIn(db, { cabang: C.b1 }, new Date()))).toEqual({ kind: "not-found" });

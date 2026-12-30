@@ -463,7 +463,7 @@ async function Body({ params, searchParams }: Props) {
       <Suspense fallback={null}><ComplaintNow patient={p.id} name={p.fullName} tz={d.tz} /></Suspense>
       {MEMBER_READERS.includes(role) && <Suspense fallback={null}><MemberNow patient={p.id} /></Suspense>}
       <Suspense fallback={null}><OldSystemLine patient={p.id} /></Suspense>
-      <LinkTabs as="nav" label="Bagian profil"
+      <LinkTabs as="nav" label="Bagian profil" fold={false}
         items={d.bar.map((t, i) => ({ label: t.label, active: t === d.tab, href: i === 0 ? `/pasien/${p.id}` : `/pasien/${p.id}?bagian=${t.id}` }))} />
       {first && CAUTION_READERS.includes(role) && <Suspense fallback={<LoadingList rows={1} label="Memuat alergi" />}><AllergyNow patient={p.id} /></Suspense>}
       {first && asks && (

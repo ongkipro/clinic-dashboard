@@ -13,6 +13,7 @@ import { STICKY_PANE } from "../../../../components/templates/tiers";
 import { NoTitleTabs } from "../../../../components/templates/title-tabs";
 import { buttonVariants } from "../../../../components/ui/button";
 import { NotActive } from "../../../../components/ui/not-active";
+import { Notice } from "../../../../components/ui/notice";
 import { Skeleton, SuccessNotice } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
@@ -175,7 +176,7 @@ export function Thread({ d, done }: { d: Extract<Awaited<ReturnType<typeof loadT
               templates={t.templates} promo={t.promo} picker={picker} shortcuts={shortcuts} />
           )}
           {cleared && <p className={cn(muted, "px-4 py-3")}>Data orang ini sudah dihapus. Nomor dan isi chatnya sudah tidak ada.</p>}
-          {writes && !c.sending && <p role="status" className="m-0 bg-warning-soft/40 px-4 py-3 text-sm">Nomor WhatsApp ini sedang tidak dapat mengirim. <Link href="/pesan/nomor" className={inline}>Lihat Nomor WhatsApp</Link></p>}
+          {writes && !c.sending && <Notice tone="todo" role="status" className="rounded-none border-x-0">Nomor WhatsApp ini sedang tidak dapat mengirim. <Link href="/pesan/nomor" className={inline}>Lihat Nomor WhatsApp</Link></Notice>}
           {writes && !sends && <AnswerOutside ctx={d.ctx} conversation={c.id} phone={c.contact_wa_id} waiting={waiting} shortcuts={shortcuts} picker={picker} />}
           {!cleared && !t.can_write && <p className={cn(muted, "px-4 py-3")}>Mode baca: Owner melihat percakapan tanpa membalas.</p>}
         </div>
@@ -191,7 +192,7 @@ export function Thread({ d, done }: { d: Extract<Awaited<ReturnType<typeof loadT
                 </>
               ) : !cleared && <p className={muted}>Belum dicocokkan dengan pasien.</p>}
             </div>
-            {c.stop_requested_at && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-medium text-warning [overflow-wrap:anywhere]">{`Meminta promo dihentikan pada ${momentAt(c.stop_requested_at, tz)}.`}</p>}
+            {c.stop_requested_at && <Notice tone="note" role="status">{`Meminta promo dihentikan pada ${momentAt(c.stop_requested_at, tz)}.`}</Notice>}
             {t.patient && (
               <div className="flex min-w-0 flex-wrap gap-2">
                 {BOOKERS.includes(d.role) && <Link href={`/jadwal/baru?pasien=${t.patient.id}`} className={outline}><CalendarPlus aria-hidden="true" />Buat Janji</Link>}

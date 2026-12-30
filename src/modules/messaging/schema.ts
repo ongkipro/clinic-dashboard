@@ -257,6 +257,8 @@ export const conversations = pgTable(
     unique("conversations_tenant_id_id_key").on(t.tenantId, t.id),
     unique("conversations_contact_key").on(t.tenantId, t.waNumberId, t.contactWaId),
     index("conversations_stop_idx").on(t.tenantId).where(sql`${t.stopRequestedAt} is not null`),
+    index("conversations_contact_idx").on(t.tenantId, t.contactWaId), // 0672
+    index("conversations_patient_idx").on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null`), // 0672
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.wabaId], foreignColumns: [wabaAccounts.tenantId, wabaAccounts.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.waNumberId], foreignColumns: [waNumbers.tenantId, waNumbers.id] }).onDelete("restrict"),

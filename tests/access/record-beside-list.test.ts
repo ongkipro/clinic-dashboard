@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("../../src/modules/org/context/store", () => ({
   appPool: async () => io.pool,
-  requestContext: async () => (io.ctx ? { kind: "ok", accountId: "", sessionId: "", selection: {}, active: { context: io.ctx, branches: io.branches, memberships: [], roles: [] } } : { kind: "blocked" }),
+  requestContext: async () => (io.ctx ? { kind: "ok", accountId: "", sessionId: "", selection: {}, active: { clinic: { name: "PT Uji Sintetis" }, context: io.ctx, branches: io.branches, memberships: [], roles: [] } } : { kind: "blocked" }),
 }));
 
 const { setKekRingForTests } = await import("../../src/lib/keys/runtime");

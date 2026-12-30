@@ -1,11 +1,11 @@
 "use client";
 // An opened vial marked "satu pasien" that another patient already had (STOCK-07): a warning before anything is used, and the doctor's reason
 // that allows it. A tool is never shared. The notice never says whose vial it was.
-import { TriangleAlert } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Field } from "../../../../components/ui/field";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import type { VialNotice } from "../../../../modules/inventory/vials/vials";
@@ -20,18 +20,20 @@ export function VialNotices({ ctx, vials }: { ctx: RenderedContext; vials: reado
   if (vials === null) return <p role="status" className="m-0 text-sm text-warning">Riwayat kemasan bahan belum bisa dibaca. Periksa sendiri apakah vial atau alat sudah dipakai untuk pasien lain.</p>;
   if (vials.length === 0) return null;
   return (
-    <section aria-label="Kemasan yang sudah dipakai pasien lain" className="grid min-w-0 gap-4 rounded-[var(--radius-group)] border border-warning/30 bg-warning-soft p-4">
-      <h2 className="m-0 flex items-center gap-2 text-base font-semibold"><TriangleAlert aria-hidden="true" className="size-5 shrink-0 text-warning" />Sudah dipakai untuk pasien lain</h2>
-      {vials.map((v) => (
-        <div key={`${v.request_id}:${v.vial_id}`} className="grid min-w-0 gap-2">
-          <p className="m-0 [overflow-wrap:anywhere]">
-            {text(v)}{v.patient_use === "tool" ? "tidak boleh dipakai bersama. Pakai yang baru."
-              : v.reason_given ? "dokter sudah menulis alasannya, jadi boleh dipakai." : "bertanda satu pasien. Pakai kemasan baru, atau dokter menulis alasannya sebelum hasil disimpan."}
-          </p>
-          {v.can_reason && <ReasonForm ctx={ctx} vial={v} />}
-        </div>
-      ))}
-    </section>
+    <Notice tone="safety" role="region" aria-label="Kemasan yang sudah dipakai pasien lain">
+      <div className="grid min-w-0 gap-4 font-normal text-foreground">
+        <h2 className="m-0 text-base font-semibold">Sudah dipakai untuk pasien lain</h2>
+        {vials.map((v) => (
+          <div key={`${v.request_id}:${v.vial_id}`} className="grid min-w-0 gap-2">
+            <p className="m-0 [overflow-wrap:anywhere]">
+              {text(v)}{v.patient_use === "tool" ? "tidak boleh dipakai bersama. Pakai yang baru."
+                : v.reason_given ? "dokter sudah menulis alasannya, jadi boleh dipakai." : "bertanda satu pasien. Pakai kemasan baru, atau dokter menulis alasannya sebelum hasil disimpan."}
+            </p>
+            {v.can_reason && <ReasonForm ctx={ctx} vial={v} />}
+          </div>
+        ))}
+      </div>
+    </Notice>
   );
 }
 

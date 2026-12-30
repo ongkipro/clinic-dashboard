@@ -72,10 +72,10 @@ export function DrawnPage({ site, model, design, ld, pixel }: { site: PublishedS
 }
 
 /** Booking and the policies: always ours, in the clinic's colour and mood (CLINIC-SITE.md 1). */
-export async function FixedPage({ site, kind, children }: { site: PublishedSite; kind: "booking" | "legal"; children: ReactNode }) {
+export async function FixedPage({ site, kind, channel, children }: { site: PublishedSite; kind: "booking" | "legal"; channel?: unknown; children: ReactNode }) {
   return (
     <SiteRoot mood={site.look.mood} accent={site.look.accent} bar>
-      <SiteFrame site={fixedSiteInfo(await siteInput(site, kind), kind)}>{children}</SiteFrame>
+      <SiteFrame site={fixedSiteInfo(await siteInput(site, kind, channel), kind)}>{children}</SiteFrame>
     </SiteRoot>
   );
 }
@@ -85,9 +85,9 @@ export async function legalMeta(slug: string, kind: LegalTemplateKind): Promise<
   const site = await loadPublicSite(slug);
   return site.state === "published" ? pageMeta(site.dto, `/${kind}`, legalWords(site.dto, kind)) : NEUTRAL_NOT_FOUND_META;
 }
-export function LegalPage({ site, kind }: { site: PublishedSite; kind: LegalTemplateKind }) {
+export function LegalPage({ site, kind, channel }: { site: PublishedSite; kind: LegalTemplateKind; channel?: unknown }) {
   return (
-    <FixedPage site={site} kind="legal">
+    <FixedPage site={site} kind="legal" channel={channel}>
       <LegalText title={LEGAL_TITLE[kind]} kind={kind} brand={site.dto.brand} page={site.dto.legalPages[kind]} builtAt={site.dto.builtAt} />
     </FixedPage>
   );

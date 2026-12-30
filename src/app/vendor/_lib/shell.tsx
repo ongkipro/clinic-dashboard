@@ -292,7 +292,7 @@ export function ConsoleShell({ user, current, leaf, children }: { user: ConsoleU
             <X aria-hidden="true" />
           </button>
         </div>
-        <div className="mt-2 grid [&_button]:min-h-[44px]!"><ConsoleSearchButton place="side" /></div>
+        <div className="mt-2 grid px-3 [&_button]:min-h-[44px]!"><ConsoleSearchButton place="side" /></div>
         <div className={f.sheetBody}>{navList}</div>
         <FootUser user={user} />
       </PopLayer>

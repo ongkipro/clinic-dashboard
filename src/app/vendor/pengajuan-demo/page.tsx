@@ -81,12 +81,14 @@ export default async function PengajuanDemoPage({ searchParams }: { searchParams
   const waits = rows.filter((a) => !isClosed(a));
   const cut = all.length === 200 ? "Dari 200 terbaru" : undefined;
   const figures = status === null && total > 0 && (
-    <KpiGrid label="Yang perlu dihubungi" cols={4}>
-      <KpiCard id="terlambat" icon={CalendarX2} subject="care" label="Terlambat dihubungi" value={count.format(waits.filter((a) => a.follow_up_on && a.follow_up_on < today).length)} note={cut} />
-      <KpiCard id="hari-ini" icon={CalendarClock} subject="main" label="Jadwal hari ini" value={count.format(waits.filter((a) => a.follow_up_on === today).length)} note={cut} />
-      <KpiCard id="belum" icon={PhoneCall} subject="goods" label="Belum dihubungi" value={count.format(waits.filter((a) => a.state === "baru" && !a.follow_up_on).length)} note={cut} />
-      <KpiCard id="dikabari" icon={MessageCircle} subject="office" label="Perlu dikabari" value={count.format(tell.length)} note={cut} href={tell.length > 0 ? "#kabari" : undefined} />
-    </KpiGrid>
+    <div className="@container min-w-0">
+      <KpiGrid label="Yang perlu dihubungi" cols={4}>
+        <KpiCard id="terlambat" icon={CalendarX2} subject="care" label="Terlambat dihubungi" value={count.format(waits.filter((a) => a.follow_up_on && a.follow_up_on < today).length)} note={cut} />
+        <KpiCard id="hari-ini" icon={CalendarClock} subject="main" label="Jadwal hari ini" value={count.format(waits.filter((a) => a.follow_up_on === today).length)} note={cut} />
+        <KpiCard id="belum" icon={PhoneCall} subject="goods" label="Belum dihubungi" value={count.format(waits.filter((a) => a.state === "baru" && !a.follow_up_on).length)} note={cut} />
+        <KpiCard id="dikabari" icon={MessageCircle} subject="office" label="Perlu dikabari" value={count.format(tell.length)} note={cut} href={tell.length > 0 ? "#kabari" : undefined} />
+      </KpiGrid>
+    </div>
   );
   const stateOf = (a: Row) => <><StatusBadge tone={STATE_TONE[a.state]}>{STATE_LABEL[a.state]}</StatusBadge><Flag a={a} now={now} /></>;
   const place = (a: Row) => `${a.city}, ${BRANCH_LABEL[a.branch_band] ?? a.branch_band}`;

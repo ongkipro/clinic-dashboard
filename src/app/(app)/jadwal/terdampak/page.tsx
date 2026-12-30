@@ -215,7 +215,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     <Announcer>
       {cause
         ? <PageTitle title={p.causeName} subtitle={`${KIND_WORD[cause.kind]} · Janji yang terkena`} back={{ href: affectedHref(p.branch.id, null), label: "Janji Terdampak" }}
-            action={closed || p.options.performers.some((x) => x.left && x.id === cause.id) ? undefined : { label: cause.kind === "staff" ? "Catat Tidak Bisa Bertugas" : "Catat Tidak Bisa Dipakai", href: catat(p.branch.id, cause), icon: <CalendarOff /> }} />
+            action={closed || p.options.performers.some((x) => x.left && x.id === cause.id) ? undefined : { label: "Catat Berhalangan", href: catat(p.branch.id, cause), icon: <CalendarOff /> }} />
         : <PageTitle {...HEAD} action={{ label: "Catat Berhalangan", href: catat(p.branch.id), icon: <CalendarOff /> }} />}
       <Announcement />
       {Object.hasOwn(SAID, q.hasil ?? "") && <SuccessNotice message={SAID[q.hasil!]} />}

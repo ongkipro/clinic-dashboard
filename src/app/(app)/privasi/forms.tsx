@@ -30,6 +30,7 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { FormSheet, SheetButtons } from "../../../components/ui/form-sheet";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import { Key } from "../../../components/ui/form-key";
 
 const input = FIELD_INPUT;
@@ -65,11 +66,13 @@ function TextStarter({ purpose, value, onChange, facts }: { facts?: TextFacts; p
   const blanks = [...new Set(blanksIn(value))];
   if (!blanks.length && !isDraftText(value)) return null;
   return (
-    <div role="note" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">
-      <p className="m-0">Teks ini masih draf dan belum bisa diterbitkan. Pasien membaca dan menyetujui tulisan ini apa adanya.</p>
-      {blanks.length > 0 && <p className="m-0 [overflow-wrap:anywhere]">Belum ditulis: {blanks.join(", ")}.</p>}
-      {isDraftText(value) && <Button type="button" variant="outline" size="sm" onClick={() => onChange(clearDraftMark(value))}>Sudah Diperiksa, Hapus Tanda Draf</Button>}
-    </div>
+    <Notice tone="todo">
+      <div className="grid min-w-0 justify-items-start gap-2 font-normal text-foreground">
+        <p className="m-0">Teks ini masih draf dan belum bisa diterbitkan. Pasien membaca dan menyetujui tulisan ini apa adanya.</p>
+        {blanks.length > 0 && <p className="m-0 [overflow-wrap:anywhere]">Belum ditulis: {blanks.join(", ")}.</p>}
+        {isDraftText(value) && <Button type="button" variant="outline" size="sm" onClick={() => onChange(clearDraftMark(value))}>Sudah Diperiksa, Hapus Tanda Draf</Button>}
+      </div>
+    </Notice>
   );
 }
 
@@ -220,7 +223,7 @@ export function BreachStep({ ctx, id, state, label, notices = 0, urgent = false 
           <form tabIndex={-1} action={conclude} key={`n${c.n ?? 0}`} aria-label={`Tidak wajib diberitahukan ${label}`} className={box}>
             <Hidden ctx={ctx} id={id} /><input type="hidden" name="notifiable" value="no" />
             <Field label="Alasan tidak wajib diberitahukan">{(fc) => <textarea {...fc} name="reason" className={area} defaultValue={c.values?.reason ?? ""} placeholder="Tulis alasannya" />}</Field>
-            <FormFoot><Button type="button" variant="ghost" onClick={() => setNo(false)}>Batal</Button><Button type="submit" variant="outline" aria-disabled={pc}>Simpan Alasan</Button></FormFoot>
+            <FormFoot><Button type="button" variant="outline" onClick={() => setNo(false)}>Batal</Button><Button type="submit" variant="outline" aria-disabled={pc}>Simpan Alasan</Button></FormFoot>
           </form>
         )}
         <FormNotice answer={c} />

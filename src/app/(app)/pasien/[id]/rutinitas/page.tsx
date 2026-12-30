@@ -16,6 +16,7 @@ import { longDay } from "../../../../../modules/clinical/plans/words";
 import { ROUTINE_READERS } from "../../../../../modules/clinical/routine/routine";
 import { lineNotes, linesOf, outLines, outText, PARTS, routineText } from "../../../../../modules/clinical/routine/words";
 import { requestContext } from "../../../../../modules/org/context/store";
+import { branchContact, phoneHint, withPhone } from "../../../ruang/clinic-phone";
 import { when } from "../../../templat/labels";
 import { loadRoutine } from "../rutinitas-part";
 
@@ -32,10 +33,11 @@ async function Body({ params }: Props) {
   if (!r) notFound();
   const head = { title: "Lembar Rutinitas", subtitle: `${r.patient.name}, ${r.patient.mrn}. Untuk dibawa pasien pulang.`, back: { label: "Rutinitas Pasien", href: `/pasien/${id}?bagian=rutinitas` } };
   if (!r.lines.some((l) => !l.stopped)) return <ListPage as="section" {...head} state={{ kind: "empty", message: "Belum ada rutinitas yang bisa ditulis di lembar ini.", action: "Buka Rutinitas", actionHref: head.back.href }} />;
+  const contact = rc.kind === "ok" && rc.active.context.activeBranchId ? await branchContact(rc.active.context.activeBranchId) : null;
   return (
     <ListPage as="section" {...head} state={{ kind: "rows" }} actionSlot={<div className="flex flex-wrap gap-2"><CopyText text={routineText({ clinic: r.clinic, branch: r.branch, patient: r.patient.name }, r)} name="Lembar Rutinitas" /><PrintButton /></div>}>
-      <PrintPreview title="Sebelum diberikan" items={["Diagnosis dan catatan tidak ikut di lembar ini.", ...outLines(r.lines).map(outText), SAVE_PDF]}>
-        <PrintDocument clinic={r.clinic} legal={r.legal} branch={r.branch} address={r.address} title="Rutinitas di Rumah" printedBy={r.reader} printedAt={when(new Date().toISOString(), r.timezone)}>
+      <PrintPreview title="Sebelum diberikan" items={[phoneHint(contact), "Diagnosis dan catatan tidak ikut di lembar ini.", ...outLines(r.lines).map(outText), SAVE_PDF]}>
+        <PrintDocument clinic={r.clinic} legal={r.legal} branch={r.branch} address={withPhone(r.address, contact?.phone)} title="Rutinitas di Rumah" printedBy={r.reader} printedAt={when(new Date().toISOString(), r.timezone)}>
           <p>{`Pasien: ${r.patient.name}, ${r.patient.mrn}. Ditulis ${longDay(todayAt(r.timezone, new Date(r.versions[0].at)))}.`}</p>
           {PARTS.map(({ key, label }) => {
             const rows = linesOf(r.lines, key);

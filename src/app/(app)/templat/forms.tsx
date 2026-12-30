@@ -12,6 +12,7 @@ import { Disclosure } from "../../../components/ui/disclosure";
 import { Field } from "../../../components/ui/field";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import { blanksIn, clearDraftMark, isDraftText } from "../../../lib/draft-text";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { CORRECT_TOTP_HINT, ShownVersion, StepUpSign, TotpField, useShownVersion } from "../pemeriksaan/forms";
@@ -127,7 +128,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, 
       )}
       <FormSection stacked title={template ? "Ubah templat" : "Teks dokumen"}
         description="Tulis teks yang selalu sama. Untuk data yang berganti, letakkan kursor lalu tekan tombol isian; sistem mengisinya saat dokumen dibuat.">
-        {used && <p role="note" className="m-0 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">Versi ini sudah dipakai. Perubahan Anda disimpan sebagai versi baru, dan versi lama tetap tersimpan.</p>}
+        {used && <Notice tone="note">Versi ini sudah dipakai. Perubahan Anda disimpan sebagai versi baru, dan versi lama tetap tersimpan.</Notice>}
         {starter && !v.body.trim() && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             <Button type="button" variant="outline" onClick={() => { set({ body: starter }); setSaid("Teks awal dimasukkan."); area.current?.focus(); }}><FileText aria-hidden="true" /> Pakai Teks Awal</Button>
@@ -135,10 +136,12 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, 
           </div>
         )}
         {draft && (
-          <div role="note" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">
-            <p className="m-0">Teks ini masih draf dan belum diperiksa. Baca bersama dokter penanggung jawab, lalu hapus tandanya. Selama masih draf, dokter belum dapat memakainya.</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => { set({ body: clearDraftMark(v.body) }); setSaid("Tanda draf dihapus. Simpan untuk memakainya."); area.current?.focus(); }}>Sudah Diperiksa, Hapus Tanda Draf</Button>
-          </div>
+          <Notice tone="todo">
+            <div className="grid min-w-0 justify-items-start gap-2 font-normal text-foreground">
+              <p className="m-0">Teks ini masih draf dan belum diperiksa. Baca bersama dokter penanggung jawab, lalu hapus tandanya. Selama masih draf, dokter belum dapat memakainya.</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => { set({ body: clearDraftMark(v.body) }); setSaid("Tanda draf dihapus. Simpan untuk memakainya."); area.current?.focus(); }}>Sudah Diperiksa, Hapus Tanda Draf</Button>
+            </div>
+          </Notice>
         )}
         {blanks > 0 && <p className={FIELD_HINT}>{`Bagian [isi: …] (${blanks}) dilengkapi dokter pada setiap surat. Surat tidak dapat ditandatangani sebelum semuanya ditulis.`}</p>}
         <div className="@container min-w-0">
@@ -156,7 +159,7 @@ export function TemplateForm({ ctx, template, kinds, body, paper, kind, fields, 
       {/* A new template is saved as itself ("Simpan Templat"), later edits as a version. */}
       <FormNotice answer={s} />
       <FormFoot>
-        <Button asChild variant="ghost"><Link href={`/templat/dokumen?jenis=${v.kind}`}>Batal</Link></Button>
+        <Button asChild variant="outline"><Link href={`/templat/dokumen?jenis=${v.kind}`}>Batal</Link></Button>
         <SubmitButton aria-disabled={pending}>{draft ? "Simpan Draf" : template ? "Simpan Versi" : "Simpan Templat"}</SubmitButton>
       </FormFoot>
     </form>
@@ -204,7 +207,7 @@ export function NewLetterForm({ ctx, visits, templates, preset, hasEarlier }: {
       </FormSection>
       <FormNotice answer={s} />
       <FormFoot>
-        <Button asChild variant="ghost"><Link href="/templat/surat">Batal</Link></Button>
+        <Button asChild variant="outline"><Link href="/templat/surat">Batal</Link></Button>
         <SubmitButton pendingLabel="Membuat…">Buat Surat</SubmitButton>
       </FormFoot>
     </form>

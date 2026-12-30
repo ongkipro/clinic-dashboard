@@ -32,6 +32,7 @@ export function LinkTabs({
   variant = "segmented",
   as,
   menu,
+  fold = true,
   className,
 }: {
   label: string;
@@ -41,6 +42,7 @@ export function LinkTabs({
   as?: "div" | "nav";
   /** Sibling pages: the area they share, before the chosen one on the button of a folded track; their counts are of work that waits. */
   menu?: string;
+  fold?: boolean;
   className?: string;
 }) {
   if (items.length === 0) return null;
@@ -50,7 +52,7 @@ export function LinkTabs({
     <TabRow
       as={Root}
       track={!pills}
-      fold={pills ? undefined : <TabMenu label={menu ?? label} items={items} named={Boolean(menu) || ariaCurrent === "true"} waits={Boolean(menu)} />}
+      fold={pills || !fold ? undefined : <TabMenu label={menu ?? label} items={items} named waits={Boolean(menu)} />}
       current={`${items.length}|${items.find((i) => i.active)?.href}`}
       role={Root === "div" ? "group" : undefined}
       aria-label={label}

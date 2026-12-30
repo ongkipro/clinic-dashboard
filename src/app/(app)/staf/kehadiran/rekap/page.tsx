@@ -83,7 +83,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           { label: "Jam hadir", value: long(sum.minutes), basis: [sum.here > 0 && (one ? "Belum pulang, hari ini belum terhitung" : `${sum.here} orang belum pulang, belum terhitung`), sum.forgot > 0 && `${sum.forgot} kali tanpa jam pulang`].filter(Boolean).join(" · ") || "Dari Datang sampai Pulang" },
         ]} /> : undefined}
         branch={<>
-          <DateSteps prev={href({ bulan: addMonths(p.month, -1) })} next={p.month === now ? undefined : href({ bulan: addMonths(p.month, 1) })}>{monthName(p.month)}</DateSteps>
+          <DateSteps prev={href({ bulan: addMonths(p.month, -1) })} next={p.month === now ? undefined : href({ bulan: addMonths(p.month, 1) })} pick={{ by: "month", at: p.month, max: now, href: href({ bulan: "TANGGAL" }) }}>{monthName(p.month)}</DateSteps>
           <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path={PATH} keep={{ bulan: p.month }} />
         </>}
         toolbar={

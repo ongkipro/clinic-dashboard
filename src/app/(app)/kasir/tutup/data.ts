@@ -38,7 +38,13 @@ export const loadShifts = (o: { branch?: string; state?: string }) =>
     const zone = await branchZones(db);
     const zones = Object.fromEntries(l.branches.map((b) => [b.id, zone(b.id)]));
     const tz = zone(l.branch_id ?? (l.branches.length === 1 ? l.branches[0].id : null));
-    return { l, tz, zones, mine: role === "auditor" ? null : await myShift(db, branch), waiting: role === "auditor" ? [] : await floatWaiting(db, branch), undivided: await undivided(db, branch), branch, state,
+    const rawUndivided = await undivided(db, branch);
+    const uIds = rawUndivided.map((u) => u.id);
+    const uBranches = uIds.length > 0
+      ? new Map((await db.query<{ id: string; branch_id: string }>(`select id, branch_id from cash_shifts where id = any($1::uuid[])`, [uIds])).rows.map((r) => [r.id, r.branch_id]))
+      : new Map<string, string>();
+    const undividedRows = rawUndivided.map((u) => ({ ...u, tz: zone(uBranches.get(u.id) ?? null) }));
+    return { l, tz, zones, mine: role === "auditor" ? null : await myShift(db, branch), waiting: role === "auditor" ? [] : await floatWaiting(db, branch), undivided: undividedRows, branch, state,
       handover: role === "manager" || role === "fo_cashier" || branch ? await shiftHandover(db, branch) : null };
   });
 export async function loadShift(id: string) {

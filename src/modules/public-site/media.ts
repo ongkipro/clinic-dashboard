@@ -18,7 +18,7 @@ export type PublicMediaKind = "hero" | "hero_small" | "logo" | "treatment"; // h
 
 export class PublicMediaError extends CommandError {}
 const CODE = /^(ERR_[A-Z_]+):\s*(.*)$/;
-const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT"]);
+const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_CONFLICT"]);
 const KEY = /^tenants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/public-media\/[0-9a-f]{64}$/;
 const FILE = /^[0-9a-f]{64}\.(?:jpg|jpeg|png|webp)$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -56,6 +56,16 @@ export async function putSiteMedia(db: pg.ClientBase, kind: PublicMediaKind, fil
   }
   await uploadPicture(r.objectKey, sha, bytes, objects);
   return { ref: r.ref };
+}
+
+export async function removeSiteMedia(db: pg.ClientBase, kind: "hero" | "logo", seen: string | null): Promise<{ removed: boolean }> {
+  try {
+    return (await db.query(`select site_media_remove($1, $2) as r`, [kind, seen])).rows[0].r as { removed: boolean };
+  } catch (e) {
+    const m = CODE.exec((e as { message?: string }).message ?? "");
+    if (m && KNOWN.has(m[1])) throw new PublicMediaError(m[1] as ErrorCode, m[2]);
+    throw e;
+  }
 }
 
 // The bytes of a registered picture to the object store, inside the transaction that registered it; `key` null: the database has them.

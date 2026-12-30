@@ -31,14 +31,14 @@ export function HandOverForm({ ctx, shift, counted, second, receivers }: { ctx: 
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
       {second && (
         <Field label="Hitungan Anda (Rp)" help="Selisihnya di atas batas, jadi orang kedua menghitung semua uang di laci dulu.">
-          {(c) => <FormInput {...c} lock="rupiah" name="counted_again" value={again} onChange={(e) => setAgain(e.target.value)} placeholder="Masukkan total tunai di laci" required className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="counted_again" value={again} onChange={(e) => setAgain(e.target.value)} placeholder="Masukkan total tunai di laci" required className="tabular-nums" />}
         </Field>
       )}
       <Field label="Untuk disetor ke bank (Rp)">
-        {(c) => <FormInput {...c} lock="rupiah" name="to_bank" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="Kosong = Rp0" className="tabular-nums" />}
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="to_bank" value={bank} onChange={(e) => setBank(e.target.value)} placeholder="Kosong = Rp0" className="tabular-nums" />}
       </Field>
       <Field label="Masuk kas kecil (Rp)">
-        {(c) => <FormInput {...c} lock="rupiah" name="to_petty" value={petty} onChange={(e) => setPetty(e.target.value)} placeholder="Kosong = Rp0" className="tabular-nums" />}
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="to_petty" value={petty} onChange={(e) => setPetty(e.target.value)} placeholder="Kosong = Rp0" className="tabular-nums" />}
       </Field>
       {out && (
         <Field label="Diterima oleh" help="Orang yang membawa atau menyimpan uangnya.">

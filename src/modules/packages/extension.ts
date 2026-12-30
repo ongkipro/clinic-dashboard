@@ -49,4 +49,4 @@ export type UnscheduledPackage = {
   last_on: string | null; last_day: string; due_on: string; due: boolean; not_started: boolean;
 };
 export const unscheduledPackages = (db: pg.ClientBase) =>
-  call(async () => (await db.query(`select package_unscheduled() as r`)).rows[0].r as { total: number; due: number; rows: UnscheduledPackage[] });
+  call(async () => (await db.query(`select package_unscheduled() as r`)).rows[0].r as { total: number; due: number; ending: number; rows: UnscheduledPackage[] });

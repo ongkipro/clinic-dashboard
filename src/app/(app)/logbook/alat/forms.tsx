@@ -52,7 +52,7 @@ export function ReportForm({ ctx, branch, devices, device, back }: { ctx: Render
       </FormColumns>
       <FormNotice answer={s} />
       <FormFoot>
-        <Button asChild variant="ghost"><Link href={back}>Batal</Link></Button>
+        <Button asChild variant="outline"><Link href={back}>Batal</Link></Button>
         <SubmitButton pendingLabel="Menyimpan…">Simpan Laporan</SubmitButton>
       </FormFoot>
     </form>

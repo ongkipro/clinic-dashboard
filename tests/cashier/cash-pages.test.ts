@@ -146,9 +146,13 @@ describe("Saldo Bank", () => {
     const key = crypto.randomUUID();
     for (let i = 0; i < 2; i++) expect((await act(fin, bank.balanceAction, { key, account: id, month: lastMonth(), balance: "12.500.000" })).ok).toBe("Saldo bank disimpan.");
     expect(await act(fin, bank.balanceAction, { account: id, month: lastMonth(), balance: "12.000.000" })).toMatchObject({ fields: { note: expect.stringContaining("Tulis alasan") }, values: { balance: "12.000.000" } });
+    const finBank = await page(fin, "keuangan/rekon/bank");
+    expect(finBank).toContain('href="/keuangan/mutasi"');
     for (const p of [own, aud]) {
       const seen = await page(p, "keuangan/rekon/bank");
       expect(text(seen), p.role).toContain("Rp12.500.000");
+      expect(seen, p.role).not.toContain('href="/keuangan/mutasi"');
+      expect(seen, p.role).toContain('href="/keuangan/kas-kecil"');
       expect(seen, p.role).not.toMatch(/Tambah Rekening<|Ubah Saldo</);
       expect((await act(p, bank.balanceAction, { account: id, month: lastMonth(), balance: "1", note: "coba" })).error, p.role).toBe("Hanya Keuangan yang dapat mengisi saldo bank.");
     }
@@ -207,6 +211,12 @@ describe("the drawer on the pages", () => {
       expect(html, p.role).toContain(`/kasir/tutup/${shiftId}`);
     }
     for (const p of [fo, aud, finB]) expect(text(await page(p, "kasir/tutup")), p.role).not.toContain("Uang yang belum dibagi");
+    // the time is that of the branch of the shift, also for the owner who works in no branch
+    const zone = (tz: string) => h.admin.query(`update branches set timezone = $2 where id = $1`, [A.b1, tz]);
+    await zone("Asia/Makassar");
+    try {
+      for (const p of [own, cashier]) expect(text(await page(p, "kasir/tutup")).split("Uang yang belum dibagi")[1], p.role).toMatch(/^[^·]*· [^·]*· Ditutup \d+ \w+ \d+, [\d.]+ WITA/);
+    } finally { await zone("Asia/Jakarta"); }
   });
   it("Buka Kasir after a colleague asks which drawer it is and does not choose; a stale page keeps the amount typed", async () => {
     const [first, next] = [await person(B, "fo_cashier"), await person(B, "fo_cashier")];

@@ -4,7 +4,7 @@
 // local run ever calls Meta. Message bodies are built here, at send time, from the params the definers return (ids-only outbox). Errors
 // carry the operation and HTTP status only: never the token, the recipient or a provider body.
 import type { PublicBookingOtpPort } from "../../public-site/booking/db";
-import { type InboxPort, MediaFetchError, type RemoteTemplate, type SendFailure, type SendInput, type TemplateCategory } from "../inbox/port";
+import { codeMessage, type InboxPort, MediaFetchError, type RemoteTemplate, type SendFailure, type SendInput, type TemplateCategory } from "../inbox/port";
 import { whatsappConfig, type WhatsappConfig } from "./config";
 
 export const GRAPH_ORIGIN = "https://graph.facebook.com";
@@ -169,8 +169,8 @@ export function createCloudOtpPort(cfg: WhatsappConfig, f?: Fetch): PublicBookin
   return {
     isAvailable: () => true,
     async sendOtp({ phoneE164, otpCode, templateName }) {
-      await createCloudInboxPort(cfg, f).sendMessage({ kind: "template", metaWabaId: "", phoneNumberId: cfg.otpPhoneNumberId, to: phoneE164, templateName, language: "id",
-        params: [otpCode], otpButton: true, accessToken: cfg.otpAccessToken });
+      await createCloudInboxPort(cfg, f).sendMessage(codeMessage({ metaWabaId: "", phoneNumberId: cfg.otpPhoneNumberId, to: phoneE164, templateName, language: "id",
+        code: otpCode, accessToken: cfg.otpAccessToken }));
     },
   };
 }

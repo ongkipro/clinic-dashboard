@@ -14,7 +14,7 @@ import {
   validSlug,
 } from "../../../modules/public-site";
 import { wordsRefused } from "../../../modules/public-site/rules/rules";
-import { checkPublicImage, PUBLIC_MEDIA_MAX_BYTES, PublicMediaError, putSiteMedia } from "../../../modules/public-site/media";
+import { checkPublicImage, PUBLIC_MEDIA_MAX_BYTES, PublicMediaError, putSiteMedia, removeSiteMedia } from "../../../modules/public-site/media";
 import { MEDIA_REASON, MESSAGES, runAction, type SitusActionState } from "./run";
 
 export type { SitusActionState };
@@ -27,7 +27,6 @@ export async function saveSiteSettingsAction(
 ): Promise<SitusActionState> {
   const slug = String(f.get("slug") ?? "").trim().toLowerCase();
   const brandName = String(f.get("brandName") ?? "").trim();
-  const heroPhoto = String(f.get("heroPhoto") ?? "").trim() || null;
   const oneLine = String(f.get("oneLine") ?? "").trim() || null;
   const showTreatments = f.get("showTreatments") === "on";
   const showBranches = f.get("showBranches") === "on";
@@ -45,7 +44,7 @@ export async function saveSiteSettingsAction(
       slug: stored?.slug ?? slug,
       brandName,
       accentHex: stored?.accentHex ?? null, // chosen in Tampilan (tampilan/actions.ts)
-      heroPhoto,
+      heroPhoto: null,
       oneLine,
       showTreatments,
       showBranches,
@@ -96,7 +95,7 @@ export async function saveWebFieldAction(
     return { error: "Jarak antar sesi harus 1 sampai 365 hari." };
   }
   if (shown && heroAlt.length < 3) return { error: "Tulis apa yang terlihat di foto. Pembaca layar membacakannya." };
-  const violations = wordsRefused({ name: "", purpose, performedBy, downtime, contraindications: null, heroAlt, caption, priceNote, publishPrice });
+  const violations = wordsRefused({ name: "", purpose, performedBy, downtime, contraindications: null, preparation: null, heroAlt, caption, priceNote, publishPrice });
   if (violations.length > 0) return { error: "Belum tersimpan. Kata ini tidak boleh ada di situs klinik:", violations };
   if (picture && picture.size > PUBLIC_MEDIA_MAX_BYTES) return { error: MEDIA_REASON.size };
   const bytes = picture ? Buffer.from(await picture.arrayBuffer()) : null;
@@ -143,7 +142,7 @@ export async function approveWebReviewAction(
   }
   const res = await runAction(f, async (db): Promise<SitusActionState> => {
     const s = (await getSiteAdminView(db)).services.find((x) => x.itemId === itemId);
-    const violations = s?.webField ? wordsRefused({ ...s.webField, name: s.name, contraindications: s.contraindications }) : [];
+    const violations = s?.webField ? wordsRefused({ ...s.webField, name: s.name, contraindications: s.contraindications, preparation: s.preparation ?? null }) : [];
     if (violations.length > 0) return { error: "Teks ini belum bisa disetujui. Kata ini tidak boleh ada di situs klinik:", violations };
     await approvePublicWebReview(db, itemId, {
       version: expectedVersion,
@@ -227,6 +226,22 @@ export async function uploadSiteMediaAction(_prev: SitusActionState, f: FormData
     return { ok: kind === "hero" ? "Foto utama tersimpan. Tampil di situs setelah Terbitkan." : "Logo tersimpan. Tampil di situs setelah Terbitkan." };
   });
   if (res.error === MESSAGES.ERR_NOT_FOUND) return { error: "Simpan identitas situs terlebih dahulu." };
+  if (res.ok) revalidatePath("/situs");
+  return res;
+}
+
+export async function removeSiteMediaAction(_prev: SitusActionState, f: FormData): Promise<SitusActionState> {
+  const kind = String(f.get("kind") ?? "");
+  if (kind !== "hero" && kind !== "logo") return { error: MESSAGES.ERR_INVALID_INPUT };
+  const seen = String(f.get("seen") ?? "").trim() || null;
+  const res = await runAction(f, async (db) => {
+    await removeSiteMedia(db, kind, seen);
+    return {
+      ok: kind === "hero"
+        ? "Foto utama dihapus. Situs berubah setelah diterbitkan lagi."
+        : "Logo dihapus. Situs berubah setelah diterbitkan lagi.",
+    };
+  }, { ERR_CONFLICT: "Gambar ini sudah diganti. Muat ulang halaman, lalu periksa lagi." });
   if (res.ok) revalidatePath("/situs");
   return res;
 }

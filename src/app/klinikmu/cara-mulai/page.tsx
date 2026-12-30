@@ -1,6 +1,6 @@
 // KlinikMu /cara-mulai on SITE_HOST: from the demo to the first working day, and moving from an old system. Imports: src/modules/import (a dry run,
-// then all rows or none; 2.000 rows a file). The Owner uploads, approves and applies each file (import/executor.ts); KlinikMu's team only helps to
-// prepare it. An old allergy warns until a doctor confirms it (DEC-287), old treatments are
+// then all rows or none; 2.000 rows a file). The Owner uploads, approves and applies each file (import/executor.ts); KlinikMu's team explains the
+// templates and errors, and never prepares or receives patient files. An old allergy warns until a doctor confirms it (DEC-287), old treatments are
 // read only (DEC-286), a coming appointment obeys today's book (DEC-290). No importer takes old notes, photos or bills. Catalogue and opening stock have files of their own.
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -19,15 +19,16 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const STAGES = [
   { stage: "Demo", you: "Mengisi formulir singkat, lalu mengajak orang yang akan memakainya setiap hari.", we: "Menghubungi Anda, lalu menjalankan alur klinik Anda di klinik contoh." },
-  { stage: "Kontrak", you: "Membaca penawaran dan menandatangani perjanjian pengolahan data.", we: "Menulis semua biaya. Sebelum perjanjian selesai, sistem menolak data pasien asli." },
-  { stage: "Persiapan", you: "Mengisi daftar layanan, harga, staf, dan stok awal. Memutuskan batas diskon dan aturan komisi.", we: "Menyiapkan cabang, melatih tim Anda, dan merapikan berkas pasien lama bersama Anda." },
-  { stage: "Uji data", you: "Owner menjalankan uji coba sampai tidak ada baris yang salah, memeriksa sisa sesi dan saldo beberapa pasien yang Anda kenal, lalu menyetujui berkasnya.", we: "Membantu merapikan berkas dan membaca hasil uji coba bersama Anda." },
-  { stage: "Mulai", you: "Menyetujui SOP, menunjuk penanggung jawab, lalu membuka hari pertama.", we: "Memeriksa daftar persiapan setiap cabang bersama Anda sebelum klinik dibuka.", last: true },
+  { stage: "Kontrak", you: "Membaca penawaran dan menandatangani kontrak.", we: "Menulis semua biaya, lalu mengirim undangan akun kepada Owner." },
+  { stage: "Perjanjian data", you: "Owner membuat akun, lalu mengunggah perjanjian pengolahan data yang sudah ditandatangani. Perjanjian itu disetujui oleh klinik Anda di halaman Kepatuhan.", we: "Memberikan naskahnya. Persiapan baru dimulai setelah perjanjian disetujui. Sebelum itu, sistem menolak data pasien asli." },
+  { stage: "Persiapan", you: "Melengkapi data cabang, daftar layanan, harga, staf, dan stok awal. Memutuskan batas diskon dan aturan komisi.", we: "Melatih tim Anda dan menjelaskan cara mengisi templatnya." },
+  { stage: "Uji data", you: "Owner menjalankan uji coba sampai tidak ada baris yang salah, memeriksa sisa sesi dan saldo beberapa pasien yang Anda kenal, lalu menyetujui berkasnya.", we: "Menjelaskan arti kesalahan bila Anda menyebut nomor baris dan jenisnya. Kami tidak menerima berkas pasien, jadi jangan kirimkan kepada kami." },
+  { stage: "Mulai", you: "Menyetujui SOP dan menunjuk penanggung jawab.", we: "Memeriksa daftar persiapan setiap cabang bersama Anda, lalu membuka klinik di KlinikMu.", last: true },
 ];
 const DATA = [
-  { what: "Layanan dan harga", how: "Anda mengisi templat spreadsheet.", after: "Langsung bisa dipilih di jadwal dan kasir." },
+  { what: "Layanan dan harga", how: "Anda mengisi templat spreadsheet.", after: "Bisa dijadwalkan setelah kategori, durasi, ruang, dan stafnya lengkap di Master Layanan, dan layanannya ditawarkan di cabang." },
   { what: "Stok awal", how: "Anda menghitung per cabang, dengan batch dan kedaluwarsa.", after: "Menjadi baris pertama di Kartu Stok." },
-  { what: "Data pasien", how: "Berkas lama dirapikan bersama kami, lalu diunggah oleh Owner.", after: "Pasien lama dikenali saat datang lagi. Alergi dari berkas langsung tampil sebagai peringatan, dengan tanda belum dipastikan sampai dokter memastikannya." },
+  { what: "Data pasien", how: "Berkas lama dirapikan oleh klinik Anda menurut templat, lalu diunggah oleh Owner.", after: "Pasien lama dikenali saat datang lagi. Alergi dari berkas langsung tampil sebagai peringatan, dengan tanda belum dipastikan sampai dokter memastikannya." },
   { what: "Riwayat perawatan", how: "Tanggal, tindakan, dan pelaksananya disalin ke templat.", after: "Tampil di profil pasien dengan tanda dari sistem lama, hanya untuk dibaca." },
   { what: "Sisa paket dan saldo", how: "Dicocokkan per pasien.", after: "Pasien melanjutkan sesinya tanpa membeli ulang." },
   { what: "Piutang dan DP", how: "Dicatat sebagai angka awal.", after: "Tidak terhitung sebagai penjualan baru." },
@@ -78,7 +79,7 @@ export default async function KlinikMuStart() {
             </li>
           ))}
         </ol>
-        <p className="m-0 mt-8 max-w-[68ch] border-l-4 border-[var(--tint)] pl-4 text-[1.1875rem] leading-relaxed"><strong className="font-semibold">Berapa lama?</strong> Itu bergantung pada jumlah cabang dan kerapian data lama. Kami tidak menyebut jumlah hari sebelum melihat berkasnya.</p>
+        <p className="m-0 mt-8 max-w-[68ch] border-l-4 border-[var(--tint)] pl-4 text-[1.1875rem] leading-relaxed"><strong className="font-semibold">Berapa lama?</strong> Itu bergantung pada jumlah cabang dan kerapian data lama. Kami tidak menyebut jumlah hari sebelum membahasnya bersama Anda.</p>
       </Band>
       <Band ground="pale" labelledBy="h-data">
         <h2 id="h-data" className={H2}>Data yang bisa ikut pindah</h2>

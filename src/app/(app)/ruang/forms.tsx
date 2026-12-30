@@ -229,7 +229,7 @@ export function FinishForm({ ctx, execution, lines, signer, points, factor = tru
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
         {waits && <p id={`${id}-w`} className={`${hint} flex-[1_1_16rem]`}>Menunggu bahan dari apoteker. Isian ini boleh ditulis dulu.</p>}
-        <Button type="button" variant="ghost" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Batal</Button>
         <SubmitButton size="lg" aria-disabled={waits} aria-describedby={waits ? `${id}-w` : undefined} className={`${CLINICAL_CONTROL} md:w-auto md:min-w-48`}>Simpan Hasil</SubmitButton>
       </div>
     </form>
@@ -289,7 +289,7 @@ export function ExtraMaterialForm({ ctx, visit, item, depots, stock, room = {} }
       <FormNotice answer={s}>{blockerList(s)}</FormNotice>
       <div className="flex min-w-0 flex-wrap gap-2">
         <SubmitButton variant="outline" aria-disabled={depots.length === 0} className={CLINICAL_CONTROL} pendingLabel="Mengirim…">Kirim ke Apoteker</SubmitButton>
-        <Button type="button" variant="ghost" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Tutup</Button>
+        <Button type="button" variant="outline" onClick={() => { setOpen(false); setClosed(s); }} className={CLINICAL_CONTROL}>Tutup</Button>
       </div>
       {depots.length === 0 && <p className={hint}>Belum ada depot ruang di cabang ini. Apoteker membuatnya di Stok › Depot.</p>}
     </form>

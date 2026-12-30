@@ -31,6 +31,12 @@ export async function slots(db: pg.ClientBase, i: { branchId: string; versionId:
   }));
 }
 
+export type NoneWhy = { why: string; note?: string; kind?: "room" | "device"; code?: string; item?: string; minutes?: number; out?: boolean };
+export async function noneWhy(db: pg.ClientBase, i: { branchId: string; versionId: string; date: string; staffId?: string | null; moving?: string }): Promise<NoneWhy | null> {
+  const r = await call(() => db.query(`select booking_none_why($1, $2, $3::date, $4, $5) as w`, [i.branchId, i.versionId, i.date, i.staffId ?? null, i.moving ?? null]));
+  return (r.rows[0].w as NoneWhy | null) ?? null;
+}
+
 // The one search behind every question that is wider than one service, one person and one date (FF-1, 0481): the board, several services in one visit,
 // a walk-in, a course, friends, a chat. Every start of at most 32 days with everybody and everything free then; `staff`, `rooms` and `devices` hold
 // the names. `moving`: appointments of this branch that are about to move, their own time is free. `after`, `before`: part of the day, "HH:MM".

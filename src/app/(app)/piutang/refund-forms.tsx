@@ -209,12 +209,12 @@ export function PayoutForm({ ctx, patient, branch, room: all, cash, paylater = 0
       <input type="hidden" name="seen" value={all} />
       <FormSection title="Pencairan" description={`Disetujui ${approver}, lalu dibayar paling lambat hari ketujuh.`} foot={(
         <FormFoot>
-          <Link href={`/kasir/paket-saldo/${patient}`} className={`${buttonVariants({ variant: "ghost" })} no-underline`}>Batal</Link>
+          <Link href={`/kasir/paket-saldo/${patient}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Batal</Link>
           <Button type="submit" aria-disabled={pending}>Ajukan Pencairan</Button>
         </FormFoot>
       )}>
         <Field label="Jumlah" error={err.amount} help={`Paling banyak ${rp(room)}.`}>
-          {(c) => <FormInput {...c} lock="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah" className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah" className="tabular-nums" />}
         </Field>
         {paylater > 0 && <FormRow label="Cara dibayar"><Told>{`Lewat ${providerWords(provider)}, bukan tunai atau transfer.${all > room ? ` Sisa ${rp(all - room)} diajukan sendiri sesudahnya.` : ""}`}</Told></FormRow>}
         {paylater === 0 && asked > 0 && <FormRow label="Cara dibayar" help={`Mengikuti asal uangnya. Uang tunai dihitung terpakai lebih dulu.${waiting ? " Bisa berubah bila pencairan lain dibayar lebih dulu." : ""}`}><Told>

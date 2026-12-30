@@ -7,8 +7,8 @@
 // comparison keeps the earlier snapshot, so they stay unsaved, and the refusal is offered beside the dependent control. While any editor
 // is unsaved, reloading or closing the page asks first (beforeunload), and so does a link to another page of the app or to this page for
 // another query (another tab, week or branch).
-// lazy: links only, not the browser's Back and not a router.push (the page switcher); another tab's save is not seen
-// (HYG-AUDIT-90: the signing transaction checks the version the page showed).
+// lazy: links and DateSteps' calendar (via mayLeave), not the browser's Back and not other router.push calls (a router.push is not
+// caught by itself); another tab's save is not seen (HYG-AUDIT-90: the signing transaction checks the version the page showed).
 import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 const QUESTION = "Perubahan belum disimpan. Tetap pindah halaman?";
@@ -34,12 +34,17 @@ export function leavesThisPage(click: Click, link: { href: string; target: strin
   const [to, at] = [new URL(link.href, here), new URL(here)];
   return to.origin === at.origin && (to.pathname !== at.pathname || to.search !== at.search);
 }
+/** The question before this page is left: a link asks it, and so does a control that leaves by router.push. True: go on. */
+export function mayLeave(): boolean {
+  if (unsaved.size === 0) return true;
+  agreed = window.confirm([...unsaved.values()][0]);
+  if (agreed) setTimeout(() => { agreed = false; }, 1000);
+  return agreed;
+}
 const askBeforeLink = (e: MouseEvent) => {
   const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
   if (!(link instanceof HTMLAnchorElement) || !leavesThisPage(e, link, window.location.href)) return;
-  agreed = window.confirm([...unsaved.values()][0]);
-  if (agreed) setTimeout(() => { agreed = false; }, 1000);
-  else e.preventDefault(); // next/link leaves a click alone that was already prevented
+  if (!mayLeave()) e.preventDefault(); // next/link leaves a click alone that was already prevented
 };
 
 function mark(id: string, on: boolean, question = QUESTION) {

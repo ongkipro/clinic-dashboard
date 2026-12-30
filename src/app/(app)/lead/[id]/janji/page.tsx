@@ -12,6 +12,7 @@ import { PersonCell } from "../../../../../components/templates/person";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
 import { Button } from "../../../../../components/ui/button";
 import { LinkTabs } from "../../../../../components/ui/link-tabs";
+import { Notice } from "../../../../../components/ui/notice";
 import { BlockedState, LoadingList } from "../../../../../components/ui/states";
 import { formatPhone } from "../../../../../lib/phone";
 import { LEAD_READERS } from "../../data";
@@ -70,8 +71,8 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             ? <BlockedState reason="Cabang ini belum menawarkan layanan" unblock="Atur layanan cabang di Pengaturan, bagian Cabang" />
             : (
               <FormSection stacked title="Layanan dan waktu" description="Pilih layanan dan tanggal, lihat slot yang kosong, lalu simpan.">
-                {l.wanted_name && !d.wanted && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">{`Lead ini meminta ${l.wanted_name}, tetapi cabang ini tidak menawarkannya sekarang.`}</p>}
-                {l.next_appointment_id && l.stage === "contacted" && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">Pasien ini sudah punya janji. Bila itu janji lead ini, <Link href={`/lead/${l.id}`} className="font-medium text-primary underline-offset-2 hover:underline">Tandai Booking di lead</Link>.</p>}
+                {l.wanted_name && !d.wanted && <Notice tone="note" role="status">{`Lead ini meminta ${l.wanted_name}, tetapi cabang ini tidak menawarkannya sekarang.`}</Notice>}
+                {l.next_appointment_id && l.stage === "contacted" && <Notice tone="note" role="status">Pasien ini sudah punya janji. Bila itu janji lead ini, <Link href={`/lead/${l.id}`} className="font-medium text-primary underline-offset-2 hover:underline">Tandai Booking di lead</Link>.</Notice>}
                 <LeadBookForm key={`${d.branch.id}${d.patient.id}`} ctx={d.ctx} lead={l.id} patient={d.patient.id} branch={d.branch.id} tz={d.branch.timezone} today={d.today}
                   channel={CHANNEL_OF[l.source] ?? "staff"} services={d.services} wanted={d.wanted} performers={d.performers} />
               </FormSection>

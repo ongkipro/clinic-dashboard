@@ -14,6 +14,7 @@ import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage } from "../../../components/templates/templates";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { NotActive } from "../../../components/ui/not-active";
+import { Notice } from "../../../components/ui/notice";
 import { LoadingList, SuccessNotice } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { whatsappSending } from "../../../lib/sending";
@@ -184,14 +185,16 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       {part === "skenario" && <>
         {done && <SuccessNotice message={done} />}
         {d.draft && (
-          <section id="usulan" aria-label="Usulan perubahan" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-group)] border border-warning/30 bg-warning-soft/40 p-[16px] min-[700px]:px-[24px] min-[700px]:py-[20px]">
-            <div role="status" className="grid min-w-0 gap-1">
-              <p className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">Usulan dari {d.draft.proposer} menunggu keputusan Owner atau Admin Pusat</p>
-              <p className="m-0 text-sm [overflow-wrap:anywhere]">Alasan: {d.draft.reason}</p>
+          <Notice id="usulan" tone="todo" role="region" aria-label="Usulan perubahan">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 font-normal text-foreground">
+              <div role="status" className="grid min-w-0 gap-1">
+                <p className="m-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">Usulan dari {d.draft.proposer} menunggu keputusan Owner atau Admin Pusat</p>
+                <p className="m-0 text-sm [overflow-wrap:anywhere]">Alasan: {d.draft.reason}</p>
+              </div>
+              {d.canChange && !d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="decide" />}
+              {d.canPropose && d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="cancel" />}
             </div>
-            {d.canChange && !d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="decide" />}
-            {d.canPropose && d.draft.proposed_by_me && <DraftDecision ctx={d.ctx} draft={d.draft.id} mode="cancel" />}
-          </section>
+          </Notice>
         )}
         <ScenarioForm ctx={d.ctx} value={d.set19} mode={d.canChange ? "change" : d.canPropose && !d.draft ? "propose" : "read"} />
         <Templates ready={d.ready} made={d.made} ctx={d.canDraft ? d.ctx : null} />

@@ -34,7 +34,7 @@ export function DebtForm({ ctx, id, staff, owed, since, today, later }: { ctx: R
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={id} /><input type="hidden" name="seen" value={owed} />
       <FormSection title={`Sisa utang ${rp(owed)}`} description={later ? "Isi yang diterima dan yang dihapuskan. Sisanya boleh ditunda dan dipotong dari komisi cicilan berikutnya." : "Yang diterima dan yang dihapuskan harus sama dengan sisa utang."}
         foot={<><FormNotice answer={s} /><FormFoot note="Uang yang diterima masuk ke bank atau kas kecil, tidak ke laci kasir."><ConfirmSubmit label="Catat Keputusan" variant="default" ask={ask} pending={pending} /></FormFoot></>}>
-        <Field label="Diterima (Rp)" help="Kosongkan bila tidak ada uang yang diterima.">{(c) => <FormInput {...c} lock="rupiah" name="collected" defaultValue={v.collected ?? ""} placeholder="Contoh: 500.000" className="tabular-nums" />}</Field>
+        <Field label="Diterima (Rp)" help="Kosongkan bila tidak ada uang yang diterima.">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="collected" defaultValue={v.collected ?? ""} placeholder="Contoh: 500.000" className="tabular-nums" />}</Field>
         <Field label="Cara diterima" help="Dipotong dari gaji hanya mencatat potongan yang sudah dilakukan di penggajian klinik.">{(c) => (
           <FormSelect {...c} name="method" defaultValue={v.method ?? ""}>
             <option value="">Pilih cara</option>
@@ -43,7 +43,7 @@ export function DebtForm({ ctx, id, staff, owed, since, today, later }: { ctx: R
         )}</Field>
         <Field label="Tanggal diterima">{(c) => <FormDatePicker {...c} name="received_on" defaultValue={v.received_on ?? ""} min={since} max={today} />}</Field>
         <Field label="Nomor bukti">{(c) => <FormInput {...c} name="reference" maxLength={40} defaultValue={v.reference ?? ""} placeholder="Contoh: TRF-120" />}</Field>
-        <Field label="Dihapuskan (Rp)" help="Kosongkan bila tidak ada yang dihapuskan.">{(c) => <FormInput {...c} lock="rupiah" name="waived" defaultValue={v.waived ?? ""} placeholder="Contoh: 100.000" className="tabular-nums" />}</Field>
+        <Field label="Dihapuskan (Rp)" help="Kosongkan bila tidak ada yang dihapuskan.">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="waived" defaultValue={v.waived ?? ""} placeholder="Contoh: 100.000" className="tabular-nums" />}</Field>
         <Field label="Alasan" help="Wajib bila ada yang dihapuskan.">{(c) => <textarea {...c} name="reason" rows={2} maxLength={500} defaultValue={v.reason ?? ""} placeholder="Contoh: Kesepakatan saat staf keluar" className={FIELD_TEXTAREA} />}</Field>
       </FormSection>
     </form>

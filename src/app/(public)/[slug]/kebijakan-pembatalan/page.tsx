@@ -7,15 +7,16 @@ import { LegalPage, legalMeta, loadPublicSite } from "../_shared";
 // Drawn on every request (nonce, live closures). The 404 of what is not public comes from the proxy (sitePageShown): this page is streamed as a 200.
 export const instant = false;
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   return legalMeta((await params).slug, "kebijakan-pembatalan");
 }
 
-export default async function Page({ params }: Props) {
+export default async function Page({ params, searchParams }: Props) {
   await connection();
-  const site = await loadPublicSite((await params).slug);
+  const [{ slug }, sp] = [await params, searchParams ? await searchParams : undefined];
+  const site = await loadPublicSite(slug);
   if (site.state !== "published") notFound();
-  return <LegalPage site={site} kind="kebijakan-pembatalan" />;
+  return <LegalPage site={site} kind="kebijakan-pembatalan" channel={sp?.sumber} />;
 }

@@ -76,7 +76,7 @@ export function FlagForm({ ctx, visits, preset, kinds, pharmacist, branch, targe
       <FormNotice answer={s} />
       <FormFoot>
         {s.taskId && <Button asChild variant="outline"><Link href={`/keluhan/${s.taskId}`}>Lihat status keluhan</Link></Button>}
-        <Button asChild variant="ghost"><Link href="/keluhan">Batal</Link></Button>
+        <Button asChild variant="outline"><Link href="/keluhan">Batal</Link></Button>
         <SubmitButton pendingLabel="Mengirim…">Laporkan Keluhan</SubmitButton>
       </FormFoot>
     </form>

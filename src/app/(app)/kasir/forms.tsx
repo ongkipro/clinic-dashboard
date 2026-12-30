@@ -2,7 +2,7 @@
 // Kasir forms (UX-12; T-072). Every write form posts its rendered context (HYG-009 B2-1) and a fresh idempotency key
 // (remounted after every answer: n). The tender sheet: method chips (unavailable ones say why), the amount, cash
 // tendered and change, EDC/transfer details, the manual QRIS reference (HYG-AUDIT-35), the remaining amount in Title 1, one prominent "Terima Rp…".
-import { AlertTriangle, Ban, Minus, Plus, ReceiptText, Search, Send, Tag, Trash2, TriangleAlert } from "lucide-react";
+import { Ban, Minus, Plus, ReceiptText, Send, Tag, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -10,6 +10,7 @@ import { MORE_PATIENTS } from "../../../components/patients/label";
 import { FormSection } from "../../../components/templates/form-page";
 import { PersonCell } from "../../../components/templates/person";
 import { Button, buttonVariants } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import { Tile } from "../../../components/ui/tile";
 import type { TouchUpOption } from "../../../modules/cashier/discounts/free-work";
 import type { FormerPrice } from "../../../modules/cashier/kasir/listed-price";
@@ -26,6 +27,7 @@ import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { SearchInput } from "../../../components/ui/search-input";
 import { RefusalAlert } from "../../../components/ui/refusal-alert";
 import { PAYLATER_PROVIDERS } from "../../../modules/cashier/kasir/tender";
 import { CardFields } from "./card-fields";
@@ -87,8 +89,8 @@ function CounterPatient({ ctx, picked, onPick }: { ctx: RenderedContext; picked:
         <ContextFields ctx={ctx} />
         <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Pasien (opsional)</label>
         <div className="flex min-w-0 flex-wrap items-start gap-2">
-          <FormInput id={`${id}-q`} name="q" defaultValue={s.q ?? ""} placeholder="Nama atau No. RM" className="min-w-0 flex-[1_1_9rem]" aria-describedby={`${id}-h`} />
-          <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" /> Cari</Button>
+          <SearchInput id={`${id}-q`} name="q" defaultValue={s.q ?? ""} placeholder="Nama atau No. RM" wrapperClassName="flex-[1_1_9rem]" aria-describedby={`${id}-h`} />
+          <Button type="submit" variant="outline" aria-disabled={pending}>Cari</Button>
         </div>
         <p id={`${id}-h`} className={hint}>Boleh kosong. Tanpa nama pasien, tagihan tidak bisa dibayar dengan saldo atau direfund.</p>
         <RefusalAlert state={s} />
@@ -137,7 +139,7 @@ function ProductTiles({ options, finder, cari, chosen, onAdd }: { options: Count
         onAdd(hit);
         again();
       }}>
-        {finder ?? <FormInput type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari produk" placeholder="Nama atau kode" className="min-[700px]:max-w-80"
+        {finder ?? <SearchInput value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari produk" placeholder="Nama atau kode" wrapperClassName="min-[700px]:max-w-80"
           onKeyDown={(e) => {
             const hit = e.key === "Enter" ? scanned(e.currentTarget.value) : undefined;
             if (!hit) return;
@@ -181,15 +183,17 @@ type LineOpt = { stock?: { free: number; unit: string } | null; item_id: string;
 /** A second bill for one request of the Halaman Pasien (0656): said clearly, never refused in silence. It stands inside the form of the bill. */
 function RequestBilled({ bill, later }: NonNullable<KasirFormState["billed"]>) {
   return (
-    <div role="alert" className="grid min-w-0 gap-3 rounded-lg border border-warning/40 bg-warning-soft p-3">
-      <div className="grid min-w-0 gap-1 text-sm [overflow-wrap:anywhere]">
-        <p className="m-0 font-medium">Permintaan ini sudah punya tagihan</p>
-        <p className="m-0"><Link href={`/kasir/${bill.id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center font-medium text-tint-ink underline underline-offset-4">{bill.number}</Link>{` · ${BILL[bill.state].label}`}</p>
-        <p className="m-0 text-xs text-muted-foreground">Tagihan baru belum dibuat. Buat tagihan kedua hanya bila pasien memang membeli lagi.</p>
+    <Notice tone="todo" role="alert">
+      <div className="grid min-w-0 gap-3 font-normal text-foreground">
+        <div className="grid min-w-0 gap-1 text-sm [overflow-wrap:anywhere]">
+          <p className="m-0 font-medium">Permintaan ini sudah punya tagihan</p>
+          <p className="m-0"><Link href={`/kasir/${bill.id}`} prefetch={false} className="inline-flex min-h-[var(--target)] items-center font-medium text-tint-ink underline underline-offset-4">{bill.number}</Link>{` · ${BILL[bill.state].label}`}</p>
+          <p className="m-0 text-xs text-muted-foreground">Tagihan baru belum dibuat. Buat tagihan kedua hanya bila pasien memang membeli lagi.</p>
+        </div>
+        {later && <input type="hidden" name="later" value={later} />}
+        <div><SubmitButton name="seen" value={bill.id ?? ""} variant="outline" pendingLabel="Memproses…">Tetap Buat Tagihan Kedua</SubmitButton></div>
       </div>
-      {later && <input type="hidden" name="later" value={later} />}
-      <div><SubmitButton name="seen" value={bill.id ?? ""} variant="outline" pendingLabel="Memproses…">Tetap Buat Tagihan Kedua</SubmitButton></div>
-    </div>
+    </Notice>
   );
 }
 
@@ -487,12 +491,12 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
             onPick={(method) => set(r.k, { method, d: {}, tendered: "", ...(method === "balance" && balance !== null && typedAmount(r.amount) > balance ? { amount: thousands(balance) } : {}) })} />
           <div className={pay2}>
             <Field label={r.method === "cash" ? "Dibayar tunai" : `Jumlah ${TENDER[r.method]}`} error={err[`a:${i}`]}>
-              {(c) => <FormInput {...c} lock="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value })} />}
+              {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`a:${i}`} value={r.amount} placeholder="Contoh: 250.000" className="tabular-nums" onChange={(e) => set(r.k, { amount: e.target.value })} />}
             </Field>
             {r.method === "cash" && (
               <Field label="Uang diterima dari pasien" error={err[`t:${i}`]}
                 help={typedAmount(r.tendered) > typedAmount(r.amount) ? <span className="tabular-nums">{`Kembalian ${rp(typedAmount(r.tendered) - typedAmount(r.amount))}`}</span> : r.tendered === "" ? "Kosongkan jika uang pas." : undefined}>
-                {(c) => <FormInput {...c} lock="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} className="tabular-nums" onChange={(e) => set(r.k, { tendered: e.target.value })} />}
+                {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`t:${i}`} value={r.tendered} placeholder={r.amount} className="tabular-nums" onChange={(e) => set(r.k, { tendered: e.target.value })} />}
               </Field>
             )}
             {r.method === "edc" && (
@@ -601,7 +605,7 @@ export function VoidForm({ ctx, invoice, ownerOnly }: { ctx: RenderedContext; in
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Kirim Pengajuan</Button>
-        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
       </div>
     </form>
     )}
@@ -629,10 +633,9 @@ export function PortPanel({ ctx, invoice, outstanding, channels, pending, simula
   return (
     <FormSection title="Pembayaran Online" description="Pasien membayar sendiri lewat QRIS, VA, atau link." stacked>
       {simulated && (
-        <p className="m-0 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
-          <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-          <span>Simulasi: tidak ada uang sungguhan</span>
-        </p>
+        <Notice tone="note">
+          <span className="font-semibold">Simulasi: tidak ada uang sungguhan</span>
+        </Notice>
       )}
       {pending ? (
         <>
@@ -701,7 +704,7 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="outline" aria-disabled={pending || collectors.length === 0}>Izinkan Mulai</Button>
-        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
       </div>
     </form>
   );
@@ -742,9 +745,9 @@ export function DepositReceiveForm({ ctx, appointment, amount, balance = 0 }: { 
           options={[{ value: "cash", label: "Tunai" }, { value: "edc", label: "EDC" }, { value: "transfer", label: "Transfer" }, { value: "qris_manual", label: "QRIS" }, ...(balance >= amount ? [{ value: "balance", label: "Saldo" }] : [])]} />
       </div>
       {method === "cash" && (
-        <label htmlFor={`${id}-t`} className={`${field} max-w-xs`}><span className={FIELD_LABEL}>Uang diterima dari pasien</span>
-          <FormInput id={`${id}-t`} lock="rupiah" name="tendered" {...kept("tendered")} placeholder={thousands(amount)} className="tabular-nums" />
-        </label>
+        <Field label="Uang diterima dari pasien" className="max-w-xs">
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="tendered" {...kept("tendered")} placeholder={thousands(amount)} className="tabular-nums" />}
+        </Field>
       )}
       {method === "balance" && <p className={hint}>{`Dipotong dari saldo pasien. Sisa saldo ${rp(balance - amount)}.`}</p>}
       {(method === "edc" || method === "transfer") && (
@@ -800,7 +803,7 @@ export function DepositRefundForm({ ctx, deposit, amount, paidBy, held }: { held
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="destructive" aria-disabled={pending}>Refund DP</Button>
-        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
       </div>
     </form>
   );

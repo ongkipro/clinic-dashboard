@@ -12,8 +12,8 @@ import { touchUpOptions, type TouchUpOption } from "../../../modules/cashier/dis
 import { type DiscountReason, REASON_LABEL } from "../../../modules/cashier/discounts/reasons";
 import { controlsByPatient, type Control, type WaiverComplaint } from "../../../modules/cashier/consultation/consultation";
 import {
-  getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, type BranchStaff, type CounterItem, type KasirInvoice,
-  type KasirQueue, type Receipt, type SaleAttribution, type VisitLines,
+  getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, openBills, type BranchStaff, type CounterItem, type KasirInvoice,
+  type KasirQueue, type OpenBills, type Receipt, type SaleAttribution, type VisitLines,
 } from "../../../modules/cashier/kasir/kasir";
 import { refundOptions } from "../../../modules/cashier/receivables/receivables";
 import { refundsToPay } from "../../../modules/cashier/refunds/refunds";
@@ -40,7 +40,7 @@ export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role
 type Branch = { id: string; name: string; timezone: string };
 type Base = { ctx: RenderedContext; role: string; branches: { id: string; name: string; timezone?: string }[] };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
-const zoneOf = (branches: { id: string; timezone?: string }[], branchId: string | null | undefined) =>
+export const zoneOf = (branches: { id: string; timezone?: string }[], branchId: string | null | undefined) =>
   branches.find((b) => b.id === branchId)?.timezone ?? "Asia/Jakarta";
 export const receiptZone = async (db: Db, id: string) =>
   (await db.query<{ tz: string }>(`select b.timezone as tz from receipts r join branches b on (b.tenant_id, b.id) = (r.tenant_id, r.branch_id) where r.id = $1`, [id])).rows[0]?.tz ?? "Asia/Jakarta";
@@ -83,13 +83,14 @@ export const loadQueue = (cabang?: string) => frame(async (db, role, active, _st
   const additions = (await kasirAdditionQueue(db, q.branch.id)) as AdditionQueueRow[];
   const notes = role === "fo_cashier" || role === "manager" ? await unreadNotes(db, q.branch.id) : 0; // MF-3: left by the shift before
   const refunds = PAYERS.has(role) ? await refundsToPay(db, q.branch.id) : 0; // AU-money-9: approved, the patient waits for the money
-  return { q, tz: zoneOf(branches, q.branch.id), controls, complaints, additions, notes, refunds, pickups: (await pickups(db, role, q.branch.id)).length };
+  const openTotal = q.open.length < 200 ? q.open.length : (await openBills(db, q.branch.id, 1)).total;
+  return { q, openTotal, tz: zoneOf(branches, q.branch.id), controls, complaints, additions, notes, refunds, pickups: (await pickups(db, role, q.branch.id)).length };
 }, { cabang });
 /** Tagihan Terbuka: the bills with something left to pay, each with what was sold on it (AU-money-24). */
-export const loadOpen = (cabang?: string) => frame(async (db, _role, active, _staffId, branches) => {
-  const q = (await kasirQueue(db, pick(cabang, active))) as KasirQueue;
-  const packages = new Set((await db.query<{ id: string }>(`select invoice_id as id from packages where invoice_id = any($1::uuid[])`, [q.open.map((r) => r.id)])).rows.map((r) => r.id));
-  return { q, tz: zoneOf(branches, q.branch.id), open: q.open.map((r): OpenRow => ({ ...r, sold: packages.has(r.id) ? "Paket" : r.visit_id ? "Kunjungan" : "Jual Cepat" })) };
+export const loadOpen = (cabang?: string, page = 1) => frame(async (db, _role, active, _staffId, branches) => {
+  const l = (await openBills(db, pick(cabang, active), page)) as OpenBills;
+  const packages = new Set((await db.query<{ id: string }>(`select invoice_id as id from packages where invoice_id = any($1::uuid[])`, [l.rows.map((r) => r.id)])).rows.map((r) => r.id));
+  return { l, tz: zoneOf(branches, l.branch.id), open: l.rows.map((r): OpenRow => ({ ...r, sold: packages.has(r.id) ? "Paket" : r.visit_id ? "Kunjungan" : "Jual Cepat" })) };
 }, { cabang });
 // P09: the old prices of a printed list; before 0284 there are none
 type Reader = Parameters<typeof waitingPickups>[0];

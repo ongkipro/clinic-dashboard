@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { doctorConsentsIn } from "../../../src/app/(app)/situs/dokter/data";
 import { assignRole, createMembership } from "../../../src/modules/org/identity";
-import { endDoctorConsent, recordDoctorConsent } from "../../../src/modules/public-site";
+import { doctorListingHours, endDoctorConsent, recordDoctorConsent } from "../../../src/modules/public-site";
 import { defineCases, type IsolationEnv, type Json } from "../case";
 import { ensureConsentedDoctor } from "./public-site.cases";
 import { asSitusOwner, ensurePublishedSiteSeed, ensureSitusOwner } from "./situs.cases";
@@ -78,15 +78,17 @@ export default defineCases(
           await asSitusOwner(env, env.actor.tenantId, fn);
           return "done";
         } catch (e) {
-          return (e as { code?: string }).code ?? "refused";
+          const code = (e as { code?: string }).code;
+          return code?.startsWith("ERR_") ? code : ((e as { message?: string }).message ?? "").split(":")[0] || "refused";
         }
       };
       const renewVictim = await attempt((db) => recordDoctorConsent(db, randomUUID(), {
         staffId: v.staffId, publicSlug: v.slug, displayName: v.name, acknowledgementRef: "Formulir isolasi",
       }, v.consentId));
       const withdrawVictim = await attempt((db) => endDoctorConsent(db, randomUUID(), v.staffId, "clinic"));
+      const readVictimHours = await attempt((db) => doctorListingHours(db, v.staffId));
       // What the caller reads back: the victim's doctor only when the caller is the victim.
-      return { attempts: { renewVictim, withdrawVictim }, body: asJson(await pageData(env)) };
+      return { attempts: { renewVictim, withdrawVictim, readVictimHours }, body: asJson(await pageData(env)) };
     },
   },
 );

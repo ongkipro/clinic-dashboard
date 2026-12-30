@@ -7,6 +7,7 @@ import { FormInput } from "../../../components/ui/form-input";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { typedValue } from "../../../modules/treatment/device-fields";
 import { CARE, HEAVY, NEEDS_PRODUCT, NO_PRODUCT, type NoteDetails, type NoteField, noteFields, ownFields, PRODUCT_TEXT, REACTION } from "../../../modules/treatment/note-fields";
 
@@ -49,13 +50,15 @@ export function NoteFields({ category, value, onChange, missing, signing }: { ca
         {one(REACTION, signing)}
         {reaction && reaction !== "none" && one(CARE)}
       </div>
-      {HEAVY.includes(reaction) && <p role="status" className="m-0 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm">Setelah disimpan, Anda bisa memanggil dokter, mencatat insiden, dan meminta pasien ditelepon besok.</p>}
+      {HEAVY.includes(reaction) && <Notice tone="safety" role="status">Setelah disimpan, Anda bisa memanggil dokter, mencatat insiden, dan meminta pasien ditelepon besok.</Notice>}
       {(missing || value.no_product) && NEEDS_PRODUCT.includes(category ?? "") && (
-        <div className="grid min-w-0 gap-3 rounded-lg border border-warning/40 bg-warning-soft p-3">
-          <p className="m-0 text-sm">Belum ada produk dari stok untuk tindakan ini. Tanpa produk dan batch, pasien tidak ditemukan bila produknya ditarik.</p>
-          {one(NO_PRODUCT, signing)}
-          {value.no_product === "stock_missing" && one(PRODUCT_TEXT, true)}
-        </div>
+        <Notice tone="todo">
+          <div className="grid min-w-0 gap-3 font-normal text-foreground">
+            <p className="m-0 text-sm">Belum ada produk dari stok untuk tindakan ini. Tanpa produk dan batch, pasien tidak ditemukan bila produknya ditarik.</p>
+            {one(NO_PRODUCT, signing)}
+            {value.no_product === "stock_missing" && one(PRODUCT_TEXT, true)}
+          </div>
+        </Notice>
       )}
     </div>
   );

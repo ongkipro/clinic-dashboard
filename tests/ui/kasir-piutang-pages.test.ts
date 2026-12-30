@@ -69,7 +69,7 @@ it("a returned booking deposit is plain text in the refund list, not a link to t
 // React resets the uncontrolled fields of a form after every action, and a refusal of the database mounts the keyed form again: a part
 // payment stood at the full remainder again and a typed "Uang diterima" was gone. Every field a person fills is therefore controlled.
 describe("a refusal keeps what was typed", () => {
-  const FIELDS = /^(FormInput|FormSelect|FormCombobox|FormDatePicker|FormSegmented|textarea)$/;
+  const FIELDS = /^(FormInput|SearchInput|FormSelect|FormCombobox|FormDatePicker|FormSegmented|textarea)$/;
   const uncontrolled = (text: string) => {
     const found: string[] = [];
     const visit = (n: ts.Node) => {

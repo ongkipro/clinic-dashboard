@@ -16,6 +16,7 @@ import { ListPage } from "../../../../components/templates/templates";
 import { Button, buttonVariants } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { DOC_KINDS, type CoretaxStatus } from "../../../../modules/accounting/coretax/coretax";
 import { Figures } from "../figures";
@@ -31,7 +32,6 @@ const SUBTITLE = "Status PKP, PPN keluaran, dan berkas untuk Coretax per masa pa
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
 const panel = "grid min-w-0 content-start gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm min-[700px]:p-6";
 const note = "block max-w-[65ch] font-normal [overflow-wrap:anywhere]";
-const warn = "rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 font-normal text-warning [overflow-wrap:anywhere]";
 
 function Blocked({ s, owner }: { s: CoretaxStatus; owner: boolean }) {
   if (!s.block) return null;
@@ -62,15 +62,15 @@ function Docs({ s, canExport }: { s: CoretaxStatus; canExport: boolean }) {
   const figure = (k: Kind, v: string) => (s.docs[k].bounds_exceeded ? "Tidak ditampilkan" : v);
   const columns: [DataColumn<Kind>, ...DataColumn<Kind>[]] = [
     { id: "dokumen", label: "Dokumen", cell: (k) => (
-      <span className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 gap-1">
         {DOC[k].title}
         <span className={`${note} text-xs text-muted-foreground`}>{DOC[k].detail}</span>
-        {s.docs[k].bounds_exceeded && <span className={warn} role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi KlinikMu.`}</span>}
-        {pending(k) && <span className={warn} role="status">{`${REFUSED.discount_pending} (${r.pending} item). Ekspor menunggu keputusannya.`}</span>}
+        {s.docs[k].bounds_exceeded && <Notice tone="todo" role="status">{`${REFUSED.bounds_exceeded}. Ekspor tidak tersedia; hubungi KlinikMu.`}</Notice>}
+        {pending(k) && <Notice tone="todo" role="status">{`${REFUSED.discount_pending} (${r.pending} item). Ekspor menunggu keputusannya.`}</Notice>}
         {k === "retail" && r.mismatch > 0 && (
           <span className={`${note} text-muted-foreground`} role="status">{`${r.mismatch} baris punya PPN yang berbeda Rp1 dari rumus DJP (12% × DPP Nilai Lain). Nilai di dokumen tetap PPN yang tercatat di tagihan; periksa sebelum unggah.`}</span>
         )}
-      </span>
+      </div>
     ) },
     { id: "baris", label: "Baris", numeric: true, cell: (k) => figure(k, String(s.docs[k].n)) },
     { id: "dpp", label: "DPP", numeric: true, cell: (k) => figure(k, rp(s.docs[k].base)) },
@@ -138,7 +138,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       {profile && <BookYear p={profile} ctx={ctx} />}
       {s.is_pkp && profile && !profile.tax_address && (
-        <p role="status" className={warn}>Struk dan tagihan klinik PKP harus memuat alamat terdaftar PT. {owner ? <>Isi di <Link href="/pengaturan/pajak" className="font-medium underline underline-offset-2">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisinya di Pengaturan › Pajak."}</p>
+        <Notice tone="todo" role="status">Struk dan tagihan klinik PKP harus memuat alamat terdaftar PT. {owner ? <>Isi di <Link href="/pengaturan/pajak" className="font-medium underline underline-offset-2">Pengaturan › Pajak</Link>.</> : "Minta Owner mengisinya di Pengaturan › Pajak."}</Notice>
       )}
       {!noVat && <Blocked s={s} owner={owner} />}
 

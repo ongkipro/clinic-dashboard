@@ -13,6 +13,7 @@ import { RefusalAlert } from "../../../../../components/ui/refusal-alert";
 import { SubmitButton } from "../../../../../components/ui/submit-button";
 import { Key } from "../../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
+import { Ahead, SameDay, useAhead } from "../../../jadwal/baru/ahead";
 import { CallerForm } from "../../../jadwal/baru/caller-form";
 import { Slots } from "../../../jadwal/janji-forms";
 import { CHANNEL } from "../../../jadwal/labels";
@@ -39,6 +40,7 @@ export function LeadBookForm(p: Props) {
   const [s, act, pending] = useActionState<LeadBookState, FormData>(leadBookAction, {});
   const form = useId();
   const n = s.n ?? 0;
+  const ahead = useAhead({ ctx: p.ctx, branch: p.branch, tz: p.tz, patient: p.patient, answers: n });
   const change = (set: (v: string) => void) => (v: string) => { set(v); setStart(""); };
   // Sent from onSubmit, so React does not reset the form: a refusal leaves what was filled in place.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -49,6 +51,7 @@ export function LeadBookForm(p: Props) {
   };
   return (
     <div className="grid min-w-0 gap-5">
+      <Ahead state={ahead} />
       <div className="@container min-w-0">
         <div className="grid min-w-0 items-start gap-4 @[36rem]:grid-cols-2 @[36rem]:@max-[56rem]:[&>:first-child]:col-span-full @[56rem]:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
           <Field label="Layanan">{(c) => (
@@ -66,6 +69,7 @@ export function LeadBookForm(p: Props) {
           <Field label="Tanggal">{(c) => <FormDatePicker validateWith={form} {...c} min={p.today} value={day} onChange={(e) => change(setDay)(e.target.value)} />}</Field>
         </div>
       </div>
+      <SameDay state={ahead} date={day} />
       <Slots form={form} ctx={p.ctx} branch={p.branch} tz={p.tz} version={version} staff={staff} date={day} value={start} wanted={hour}
         onPick={(v, h) => { setStart(v); if (h) setHour(h); }} onDate={change(setDay)} answers={n} />
       <form id={form} action={act} onSubmit={onSubmit} aria-label="Simpan janji" className="grid min-w-0 gap-4 border-t border-border pt-4">

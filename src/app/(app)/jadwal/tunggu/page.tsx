@@ -15,6 +15,7 @@ import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { CopyText } from "../../../../components/ui/copy-text";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import type { WaitlistRow } from "../../../../modules/scheduling/waitlist/waitlist";
 import { SEARCHERS } from "../data";
 import { loadWaitlist } from "../daftar/data";
@@ -66,20 +67,23 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     { id: "aksi", label: "Aksi", numeric: true, cell: actions },
   ];
   return (
-    <ListPage noun="pasien"
-      {...HEAD}
-      toolbar={(offered > 0 || !search) && <p className="m-0 text-sm text-muted-foreground">{[offered > 0 && `${offered} pasien ditawari slot dan belum menjawab.`, !search && "Untuk menambah pasien: buka Kalender, tekan Buat Janji, lalu pilih Masukkan ke Daftar Tunggu saat slotnya penuh."].filter(Boolean).join(" ")}</p>}
-      actionSlot={search ? <WaitlistAdd ctx={p.ctx} branch={p.branch.id} services={p.bookable} performers={p.performers} /> : undefined}
-      secondary={search ? [] : [{ label: "Buka Kalender", href: `/jadwal?cabang=${p.branch.id}`, icon: <CalendarDays /> }]}
-      branch={p.others
-        ? <p className="m-0 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Daftar tunggu ${p.branch.name}, cabang yang sedang aktif. `}<Link href="/saya/cabang" className="font-medium text-primary underline underline-offset-2">Ganti Cabang</Link></p>
-        : <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/tunggu" />}
-      state={rows.length === 0 ? { kind: "empty", message: "Belum ada pasien di daftar tunggu cabang ini.", art: <JadwalKosongScene /> } : { kind: "rows" }}
-    >
-      <TableOrRows label="Pasien menunggu" from="64em" columns={columns} rows={rows} rowKey={(r) => r.id} row={(r) => (
-        <WorkRow key={r.id} person name={r.patient_name} badge={state(r)} detail={[r.patient_mrn, service(r), wishText(r), `sejak ${at(r.created_at, tz)}`, offer(r), asked(r)].filter(Boolean).join(" · ")} next={actions(r)}>{reach && number(r)}</WorkRow>
-      )} />
-    </ListPage>
+    <>
+      <WorklistRefresh />
+      <ListPage noun="pasien"
+        {...HEAD}
+        toolbar={(offered > 0 || !search) && <p className="m-0 text-sm text-muted-foreground">{[offered > 0 && `${offered} pasien ditawari slot dan belum menjawab.`, !search && "Untuk menambah pasien: buka Kalender, tekan Buat Janji, lalu pilih Masukkan ke Daftar Tunggu saat slotnya penuh."].filter(Boolean).join(" ")}</p>}
+        actionSlot={search ? <WaitlistAdd ctx={p.ctx} branch={p.branch.id} services={p.bookable} performers={p.performers} /> : undefined}
+        secondary={search ? [] : [{ label: "Buka Kalender", href: `/jadwal?cabang=${p.branch.id}`, icon: <CalendarDays /> }]}
+        branch={p.others
+          ? <p className="m-0 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Daftar tunggu ${p.branch.name}, cabang yang sedang aktif. `}<Link href="/saya/cabang" className="font-medium text-primary underline underline-offset-2">Ganti Cabang</Link></p>
+          : <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/tunggu" />}
+        state={rows.length === 0 ? { kind: "empty", message: "Belum ada pasien di daftar tunggu cabang ini.", art: <JadwalKosongScene /> } : { kind: "rows" }}
+      >
+        <TableOrRows label="Pasien menunggu" from="64em" columns={columns} rows={rows} rowKey={(r) => r.id} row={(r) => (
+          <WorkRow key={r.id} person name={r.patient_name} badge={state(r)} detail={[r.patient_mrn, service(r), wishText(r), `sejak ${at(r.created_at, tz)}`, offer(r), asked(r)].filter(Boolean).join(" · ")} next={actions(r)}>{reach && number(r)}</WorkRow>
+        )} />
+      </ListPage>
+    </>
   );
 }
 

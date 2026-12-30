@@ -19,10 +19,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return pageMeta(dto, `/perawatan/${item.slug}`, pageWords(page.input).treatment(item), page.model.treatment.photo);
 }
 
-export default async function Page({ params }: { params: Promise<{ slug: string; treatment: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ slug: string; treatment: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const { slug, treatment } = await params;
-  const page = await loadPage(slug, { page: "treatment", slug: treatment });
+  const [{ slug, treatment }, sp] = [await params, searchParams ? await searchParams : undefined];
+  const page = await loadPage(slug, { page: "treatment", slug: treatment }, sp?.sumber);
   if (!page) notFound();
   const { dto } = page.site;
   return <DrawnPage {...page} ld={treatmentLd(dto, dto.treatments.find((t) => t.slug === treatment)!, await urlOf(slug))} />;

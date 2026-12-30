@@ -38,7 +38,7 @@ export function TaxCorrectionForm({ ctx, batch, people }: { ctx: RenderedContext
           </FormSelect>
         )}</Field>
         <Field label="Pajak yang benar (Rp)" help={diff === 0 ? undefined : diff > 0 ? `Kurang dipotong ${rp(diff)}` : `Terlalu banyak dipotong ${rp(-diff)}`}>
-          {(c) => <FormInput {...c} lock="rupiah" name="withheld" value={right} onChange={(e) => setRight(e.target.value)} placeholder="Contoh: 300.000" className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="withheld" value={right} onChange={(e) => setRight(e.target.value)} placeholder="Contoh: 300.000" className="tabular-nums" />}
         </Field>
         <Field label="Penyelesaian selisih">{(c) => (
           <FormSelect {...c} name="method" defaultValue={was < 0 === diff < 0 ? v.method ?? "" : ""} key={diff < 0 ? "less" : "more"}>

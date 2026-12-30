@@ -24,7 +24,7 @@ const OFFER = [
 // Two clinics side by side, without an amount: what makes the work, and so the offer, smaller or larger.
 const FACTORS = [
   { what: "Jumlah cabang", ask: "Berapa cabang yang ikut?", less: "Satu cabang.", more: "Beberapa cabang. Stok, jadwal, kasir, dan ruangnya disiapkan satu per satu." },
-  { what: "Data yang dipindahkan", ask: "Seberapa rapi data lama Anda?", less: "Satu berkas pasien yang rapi.", more: "Sisa paket dari tiga buku berbeda, yang perlu dicocokkan dulu bersama tim Anda." },
+  { what: "Data yang dipindahkan", ask: "Seberapa rapi data lama Anda?", less: "Satu berkas pasien yang rapi.", more: "Sisa paket dari tiga buku berbeda, yang perlu dicocokkan dulu oleh tim Anda." },
   { what: "Pelatihan dan persiapan", ask: "Siapa saja yang perlu dilatih?", less: "Dua resepsionis di satu tempat.", more: "Dua puluh orang di empat cabang." },
   { what: "Permintaan khusus", ask: "Adakah yang harus dibuat khusus?", less: "Memakai yang sudah ada di KlinikMu.", more: "Desain situs sendiri. Dibahas dulu, lalu ditulis sebagai baris tersendiri." },
 ];

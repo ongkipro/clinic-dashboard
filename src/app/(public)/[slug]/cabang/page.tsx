@@ -18,10 +18,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return pageMeta(dto, "/cabang", pageWords(page.input).branches);
 }
 
-export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const { slug } = await params;
-  const page = await loadPage(slug, { page: "branches" });
+  const [{ slug }, sp] = [await params, searchParams ? await searchParams : undefined];
+  const page = await loadPage(slug, { page: "branches" }, sp?.sumber);
   if (!page) notFound();
   return <DrawnPage {...page} ld={sectionLd("Cabang", "/cabang", await urlOf(slug))} />;
 }

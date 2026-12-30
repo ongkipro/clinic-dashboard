@@ -230,6 +230,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["site_save_look", async () => ["select site_save_look('tenang', 'foto', array['perawatan','dokter','cabang','cara'], true, false, null, 1)", []], ["owner"]],
     ["site_preview_facts", async () => ["select site_preview_facts()", []], ["owner"]],
     ["site_media_own_get", async () => ["select * from site_media_own_get(repeat('0', 64) || '.png')", []], ["owner"]],
+    ["site_media_remove", async () => ["select site_media_remove('hero', null)", []], ["owner"]],
     ["site_admin_view", async () => ["select site_admin_view()", []], ["owner"]],
     ["site_save_settings", async () => ["select site_save_settings('klinik-clock', 'Klinik Clock', '#007AFF', null, null, true, true, false, false, false)", []], ["owner"]],
     ["site_save_web_field", async () => ["select site_save_web_field($1, 'facial-clock', true, false, 'Tujuan klinis', 'Dokter', null, null, null, null, null, null, null)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
@@ -532,6 +533,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["staff_deduction_agreement_set", async () => ["select staff_deduction_agreement_set('k-0000000352', $1, 'agreed', '2026-01-01')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["commission_batches_list", async () => ["select commission_batches_list()", []], ["finance"]],
     ["commission_batch_get", async () => ["select commission_batch_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
+    ["commission_batch_items", async () => ["select commission_batch_items($1, $1, 1)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
     ["commission_batch_export", async () => ["select * from commission_batch_export($1)", ["00000000-0000-7000-8000-000000000000"]], ["finance"]],
     ["commission_mine", async () => ["select commission_mine('2026-01')", []], ["manager"]],
     ["commission_rules_list", async () => ["select commission_rules_list()", []], ["manager"]],
@@ -719,6 +721,7 @@ describe("2.17 the dashboard and report readers judge the actor on the wall cloc
     ["sign_in_look_view", async () => ["select sign_in_look_view()", []], ["owner"]], // 0647 (approval_actor directly)
     ["sign_in_key_for", async () => ["select sign_in_key_for(null)", []], ["nurse"]],
     ["catalog_off_here", async () => ["select catalog_off_here()", []], ["doctor"]], // 0662 (12): approval_actor directly
+    ["doctor_listing_hours", async (_t, me) => ["select doctor_listing_hours($1)", [me.staffId]], ["owner"]], // 0671: approval_actor directly
     ["report_k27", async () => ["select report_k27(current_date, current_date, null)", []], ["manager"]],
     ["report_treatments", async () => ["select report_treatments(current_date, current_date, null)", []], ["manager"]], // 0236, with the four below
     ["report_treatment_stops", async () => ["select report_treatment_stops(current_date, current_date, null)", []], ["manager"]],
@@ -793,6 +796,7 @@ describe("2.18 the lists and sheets that only read judge the actor on the wall c
     ["kasir_former_prices", async () => ["select kasir_former_prices(null, '{}'::uuid[])", []], ["manager"]],
     ["kasir_invoice_get", async () => ["select kasir_invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["kasir_queue", async () => ["select kasir_queue(null)", []], ["manager"]],
+    ["kasir_open_bills", async () => ["select kasir_open_bills(null, 1)", []], ["manager"]],
     ["kasir_visit_lines", async () => ["select kasir_visit_lines($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["lead_get", async () => ["select lead_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["lead_list", async () => ["select lead_list(null, null)", []], ["bc"]],

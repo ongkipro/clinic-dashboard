@@ -13,6 +13,7 @@ import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { buttonVariants } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { Notice } from "../../../../components/ui/notice";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { formatPhone } from "../../../../lib/phone";
@@ -200,7 +201,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
                 ))}
                 {d.staff.roles.length === 0 && <li className="text-sm text-muted-foreground">Tanpa peran.</li>}
               </ul>
-              {both && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm text-warning [overflow-wrap:anywhere]">{`Perekam Medis sebaiknya tidak dirangkap ${ROLE_LABEL[both as Role]}, karena ia membuka semua rekam medis cabang. Cabut salah satu peran.`}</p>}
+              {both && <Notice tone="todo">{`Perekam Medis sebaiknya tidak dirangkap ${ROLE_LABEL[both as Role]}, karena ia membuka semua rekam medis cabang. Cabut salah satu peran.`}</Notice>}
               {/* E2-02: staff admins only, never on their own record (SET-34: nobody changes their own role). */}
               {manage && d.staff.active && (
                 <AssignRoleSheet staffId={d.staff.staffId} roles={assignChoices(d.isOwner)} held={d.staff.roles} branches={d.branches.filter((b) => !b.closed)} ctx={d.ctx} />
@@ -386,7 +387,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
       auditHref={d.canLog && (tab === "akses" || !tabs.some(([k]) => k === "akses")) ? "/pengguna-akses?bagian=riwayat" : undefined}
     >
       <HashTab tab={tab} of={TAB_OF} />
-      {tabs.length > 1 && <LinkTabs as="nav" label="Bagian data staf" items={tabs.map(([k, label]) => ({ label, count: k === "izin" ? d.credentials.filter((c) => c.state === "pending" && (d.decidable[c.id]?.ok || d.decidable[c.id]?.why === "alone")).length || undefined : undefined, href: k === first ? base : `${base}?bagian=${k}`, active: k === tab }))} />}
+      {tabs.length > 1 && <LinkTabs as="nav" label="Bagian data staf" fold={false} items={tabs.map(([k, label]) => ({ label, count: k === "izin" ? d.credentials.filter((c) => c.state === "pending" && (d.decidable[c.id]?.ok || d.decidable[c.id]?.why === "alone")).length || undefined : undefined, href: k === first ? base : `${base}?bagian=${k}`, active: k === tab }))} />}
     </DetailPage>
   );
 }

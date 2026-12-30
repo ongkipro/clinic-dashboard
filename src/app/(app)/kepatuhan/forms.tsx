@@ -53,7 +53,7 @@ export function UploadForm({ obligationKey, ctx, prominent }: { obligationKey: s
       </div>
       <FormNotice answer={news} />
       <FormFoot>
-        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
         <SubmitButton pendingLabel="Mengunggah…">Unggah</SubmitButton>
       </FormFoot>
     </form>
@@ -126,7 +126,7 @@ export function DecideForm({ obligationKey, itemId, fileId, approved, seen, ctx,
         ) : (
           <>
             <SubmitButton name="decision" value={mode} variant="destructive">{mode === "rejected" ? "Tolak" : "Cabut"}</SubmitButton>
-            <Button type="button" variant="ghost" onClick={() => turn("none")}>Batal</Button>
+            <Button type="button" variant="outline" onClick={() => turn("none")}>Batal</Button>
           </>
         )}
       </div>

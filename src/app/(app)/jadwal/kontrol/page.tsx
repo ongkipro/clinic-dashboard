@@ -12,6 +12,7 @@ import { PersonCell } from "../../../../components/templates/person";
 import { RowMenu, TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { CONTACT_MASKED } from "../../pasien/[id]/tabs";
 import { addDays } from "../daftar/data";
 import { outline, TwoLines } from "../daftar/view";
@@ -56,14 +57,17 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     { id: "aksi", label: "Aksi", numeric: true, cell: (r) => <div className="flex w-max items-center justify-end gap-2">{next(r)}{close(r)}</div> },
   ];
   return (
-    <ListPage noun="pasien" as="section" {...HEAD} branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/kontrol" />}
-      toolbar={p.requests.length > 0 && <p className="m-0 text-sm text-muted-foreground">{`${due > 0 ? `${due} pasien diminta kembali dalam 7 hari ini atau tanggalnya sudah lewat. ` : ""}${CONTACT_MASKED.includes(p.role) ? "Nomor pasien disamarkan untuk Anda: hubungi lewat Pesan, atau minta front office cabang meneleponnya." : "Nomor pasien ada di profilnya: tekan namanya."} Sudah ada janji untuk kontrol ini? Tekan Selesaikan.`}</p>}
-      state={p.requests.length === 0 ? { kind: "empty", message: `Tidak ada permintaan kontrol yang menunggu di ${p.branch.name}.` } : { kind: "rows" }}>
-      <TableOrRows label="Pasien yang diminta kembali" from="64em" columns={columns} rows={p.requests} rowKey={(r) => r.id} row={(r) => (
-        <WorkRow key={r.id} person name={r.patient_name} href={`/pasien/${r.patient_id}`} lead={dateText(r.wanted_on)} badge={state(r)}
-          detail={`${r.patient_mrn} · ${r.treatment} ${dateText(r.treated_on)} · diminta ${r.asked_by}`} next={next(r)} more={close(r)} />
-      )} />
-    </ListPage>
+    <>
+      <WorklistRefresh />
+      <ListPage noun="pasien" as="section" {...HEAD} branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/kontrol" />}
+        toolbar={p.requests.length > 0 && <p className="m-0 text-sm text-muted-foreground">{`${due > 0 ? `${due} pasien diminta kembali dalam 7 hari ini atau tanggalnya sudah lewat. ` : ""}${CONTACT_MASKED.includes(p.role) ? "Nomor pasien disamarkan untuk Anda: hubungi lewat Pesan, atau minta front office cabang meneleponnya." : "Nomor pasien ada di profilnya: tekan namanya."} Sudah ada janji untuk kontrol ini? Tekan Selesaikan.`}</p>}
+        state={p.requests.length === 0 ? { kind: "empty", message: `Tidak ada permintaan kontrol yang menunggu di ${p.branch.name}.` } : { kind: "rows" }}>
+        <TableOrRows label="Pasien yang diminta kembali" from="64em" columns={columns} rows={p.requests} rowKey={(r) => r.id} row={(r) => (
+          <WorkRow key={r.id} person name={r.patient_name} href={`/pasien/${r.patient_id}`} lead={dateText(r.wanted_on)} badge={state(r)}
+            detail={`${r.patient_mrn} · ${r.treatment} ${dateText(r.treated_on)} · diminta ${r.asked_by}`} next={next(r)} more={close(r)} />
+        )} />
+      </ListPage>
+    </>
   );
 }
 

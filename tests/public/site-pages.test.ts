@@ -13,7 +13,7 @@ import { GET as sitemap } from "../../src/app/(public)/[slug]/sitemap.xml/route"
 import KlinikMuClinicSite from "../../src/app/klinikmu/situs-klinik/page";
 import KlinikMuContact from "../../src/app/klinikmu/kontak/page";
 import type { PublicDoctorDto } from "../../src/modules/public-site/doctors";
-import { siteLinks } from "../../src/modules/public-site/links";
+import { channelOf, keepChannel, siteLinks } from "../../src/modules/public-site/links";
 import { normalizeLook } from "../../src/modules/public-site/look";
 import { askOf, buildPage, fixedSiteInfo, type PageAsk, type SiteInput } from "../../src/modules/public-site/pages";
 import { branchLd, doctorLd, homeLd, legalWords, pageWords, treatmentLd } from "../../src/modules/public-site/structured";
@@ -320,8 +320,12 @@ describe("while no code can be sent (B1)", () => {
     const draw = (i: SiteInput, ask: PageAsk) => { const m = buildPage(i, ask)!; const d = drawPage(m, design); expect(d.reason, ask.page).toBeNull(); return renderToStaticMarkup(el(SiteRoot, { mood: "tenang", accent: i.look.accent, bar: hasBar(m.site), children: d.node })); };
     for (const ask of asks(two)) {
       const page = draw(closed(two), ask);
-      expect(page, ask.page).not.toMatch(/\/booking|Buat Janji|Masukkan kode/);
+      expect(page, ask.page).not.toMatch(/\/booking|Masukkan kode/);
+      expect(page.replaceAll("Buat Janji lewat WhatsApp", ""), ask.page).not.toContain("Buat Janji");
       expect(page).toMatch(/<nav aria-label="Hubungi klinik"[^>]*><a href="https:\/\/wa\.me\/6281299990000/);
+      for (const [, href] of page.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/g)) {
+        expect(decodeURIComponent(href), ask.page).not.toMatch(/Perawatan facial|facial/i);
+      }
       expect(draw(two, ask), ask.page).toMatch(/<nav aria-label="Buat janji atau hubungi klinik"[^>]*><a href="\/booking/);
     }
     for (const ask of asks(mute)) {
@@ -331,9 +335,22 @@ describe("while no code can be sent (B1)", () => {
       expect(page, ask.page).toContain("Jl. dago No. 1, Bandung");
     }
   });
-  it("takes the number of the fitting branch, and the clinic's own frame of the policies too", () => {
+  it("takes the number of the fitting branch, names it or asks Cabang, hides hidden branches, and keeps policies neutral", () => {
     const wide = input({ branches: [branch("dago"), branch("pasteur", { whatsapp: "6281299990000" })], treatments: [treatment("facial", { branchSlugs: ["pasteur"], branchTariffs: [] })] }, [{ ...doctor("ani"), branchSlugs: ["pasteur"] }]);
-    for (const ask of [{ page: "treatment", slug: "facial" }, { page: "doctor", slug: "ani" }, { page: "branch", slug: "pasteur" }] as const) expect(buildPage(closed(wide), ask)!.site.whatsapp!.href, ask.page).toContain("6281299990000");
+    for (const ask of [{ page: "treatment", slug: "facial" }, { page: "doctor", slug: "ani" }, { page: "branch", slug: "pasteur" }] as const) {
+      const wa = buildPage(closed(wide), ask)!.site.whatsapp!;
+      expect(wa.href, ask.page).toContain("6281299990000");
+      expect(wa.label, ask.page).toBe("Buat Janji lewat WhatsApp");
+      expect(decodeURIComponent(wa.href), ask.page).toContain("membuat janji di Cabang pasteur.");
+      expect(decodeURIComponent(wa.href), ask.page).not.toMatch(/facial|ani/i);
+    }
+    const homeTwo = decodeURIComponent(buildPage(closed(wide), { page: "home" })!.site.whatsapp!.href);
+    expect(homeTwo).toContain("Halo Klinik Senja, saya ingin membuat janji.\nCabang:\nNama:\nNomor HP:\nHari dan jam yang saya inginkan:");
+    const hiddenOne = decodeURIComponent(buildPage(closed(input({ sections: { treatments: true, branches: false, doctors: true } })), { page: "home" })!.site.whatsapp!.href);
+    expect(hiddenOne).not.toMatch(/dago|Cabang:/);
+    const hiddenTwo = decodeURIComponent(buildPage(closed(input({ sections: { treatments: true, branches: false, doctors: true }, branches: [branch("dago"), branch("pasteur")] })), { page: "treatment", slug: "facial" })!.site.whatsapp!.href);
+    expect(hiddenTwo).toContain("Cabang:");
+    expect(hiddenTwo).not.toMatch(/dago|pasteur/i);
     expect(fixedSiteInfo(closed(wide), "legal")).toMatchObject({ book: null, whatsapp: { label: "Tanya lewat WhatsApp" } });
   });
   it("a design that leaves the WhatsApp button out is not drawn", () => {
@@ -477,5 +494,63 @@ describe("titles, descriptions, share data and structured data (outside review o
     expect(w.doctor({ ...doctor("ani"), scheduleSummary: "Senin" }).description).toBe("Profil dan jadwal praktik dr. ani di Klinik Senja.");
     expect(w.branch(branch("dago", { address: null, mapUrl: null, hours: [] })).description).toBe("Cabang dago, Klinik Senja.");
     expect(html(input({}, [doctor("ani")]), { page: "doctors" })).not.toContain("jadwal praktik");
+  });
+
+  it("SP-13: treatment page shows Sebelum datang with days and medicine line, and draws nothing for old snapshots without preparation", () => {
+    const without = html(input({ treatments: [treatment("facial")] }), { page: "treatment", slug: "facial" })!;
+    expect(without).not.toContain("Sebelum datang");
+    expect(without).not.toContain("Jangan menghentikan obat dari dokter");
+
+    const withNoDot = html(input({ treatments: [treatment("facial", { preparation: "Mulai 3 hari sebelumnya. Jangan pakai retinol" })] }), { page: "treatment", slug: "facial" })!;
+    expect(withNoDot).toContain("Sebelum datang");
+    expect(withNoDot).toContain("Mulai 3 hari sebelumnya. Jangan pakai retinol. Jangan menghentikan obat dari dokter tanpa bertanya dulu ke dokter Anda.");
+
+    const withDot = html(input({ treatments: [treatment("facial", { preparation: "Datang tanpa riasan." })] }), { page: "treatment", slug: "facial" })!;
+    expect(withDot).toContain("Datang tanpa riasan. Jangan menghentikan obat dari dokter tanpa bertanya dulu ke dokter Anda.");
+    expect(withDot).not.toContain("riasan..");
+  });
+
+  it("SP-09 (Row 11): ?sumber=instagram stays in every own link, Buat Janji, and category link once; unknown/none unchanged; canonical stays clean", async () => {
+    expect(channelOf("instagram")).toBe("instagram");
+    expect(channelOf("situs-instagram")).toBe("instagram");
+    expect(channelOf("facebook")).toBeNull();
+    expect(channelOf(null)).toBeNull();
+
+    const links = siteLinks(keepChannel("instagram"));
+    expect(links.home).toBe("/?sumber=instagram");
+    expect(links.treatments).toBe("/perawatan?sumber=instagram");
+    expect(links.category("facial")).toBe("/perawatan?kategori=facial&sumber=instagram");
+    expect(links.booking({ page: "perawatan", treatment: "facial" })).toBe("/booking?layanan=facial&sumber=instagram");
+    expect(links.legal("kebijakan-privasi")).toBe("/kebijakan-privasi?sumber=instagram");
+
+    const plainLinks = siteLinks(keepChannel("tidak-dikenal"));
+    expect(plainLinks.home).toBe("/");
+    expect(plainLinks.booking({ page: "perawatan", treatment: "facial" })).toBe("/booking?layanan=facial&sumber=perawatan");
+    expect(siteLinks(keepChannel(null)).home).toBe("/");
+
+    // Render home model with keepChannel("instagram"): every internal href has sumber=instagram exactly once
+    const i = { ...large, links: siteLinks(keepChannel("instagram")) };
+    const homeHtml = html(i, { page: "home" })!;
+    const internalHrefs = [...homeHtml.matchAll(/href="(\/[^"]*)"/g)]
+      .map((m) => m[1].replaceAll("&amp;", "&"))
+      .filter((u) => !u.startsWith("/#") && !u.startsWith("/media/"));
+    expect(internalHrefs.length).toBeGreaterThan(5);
+    for (const href of internalHrefs) {
+      const u = new URL(href, "https://senja.test");
+      expect(u.searchParams.getAll("sumber"), href).toEqual(["instagram"]);
+    }
+    const catHtml = html(i, { page: "treatments" })!;
+    expect(catHtml).toContain("/perawatan?kategori=facial&amp;sumber=instagram");
+
+    // Canonical metadata stays without ?sumber=
+    shown.site = { state: "published", dto: dto(), look: normalizeLook(null), licences: {} };
+    const meta = await homeMeta({ params: Promise.resolve({ slug: "senja" }) });
+    expect(meta.alternates?.canonical).toBe("https://senja.test/");
+  });
+
+  it("SP-20 (Row 12a): step 3 on home says Kode dikirim without Kami", () => {
+    const m = buildPage(input(), { page: "home" })!;
+    expect(m.page === "home" && m.steps[2].text).toBe("Kode dikirim ke nomor WhatsApp Anda untuk memastikan janji ini milik Anda.");
+    expect(html(input(), { page: "home" })).not.toContain("Kami mengirim kode");
   });
 });

@@ -101,6 +101,8 @@ export const followupText = (f: Facts, rule: string, p: Person) => `${hello(f, p
 const RP = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 export const billText = (f: Facts, p: Person, b: { number: string; owed: number }) =>
   `${hello(f, p)} Sisa tagihan ${b.number} Anda ${RP(b.owed)}. Pembayaran bisa dilakukan di kasir. Pertanyaan: ${f.contact}.`;
+export const debtText = (f: Facts, p: Person, d: { numbers: string[]; owed: number; on: string | null; more: boolean }) =>
+  `${hello(f, p)} Sisa pembayaran Anda ${RP(d.owed)}${d.numbers.length ? ` untuk tagihan ${new Intl.ListFormat("id-ID").format(d.numbers)}` : ""}.${d.on ? ` ${d.more ? "Cicilan terdekat yang disepakati" : "Tanggal bayar yang disepakati"} ${d.on}.` : ""} Pembayaran bisa dilakukan di kasir. Pertanyaan: ${f.contact}.`;
 export const receiptText = (f: Facts, p: Person, r: { number: string; paid: number; owed: number; at: string }) =>
   `${hello(f, p)} Terima kasih, pembayaran ${RP(r.paid)} sudah kami terima pada ${r.at}, struk ${r.number}.${r.owed > 0 ? ` Sisa tagihan ${RP(r.owed)}.` : ""} Pertanyaan: ${f.contact}.`;
 // MW-13: what is left of the packages, without the name of a treatment or a package (W-10). A session kept for a coming visit is not counted as used.

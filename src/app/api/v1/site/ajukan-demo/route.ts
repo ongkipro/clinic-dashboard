@@ -6,8 +6,12 @@
 // its +62 form, Turnstile (src/lib/turnstile.ts: fail-closed when configured or in production), then site_demo_application_submit,
 // which checks every field again, enforces the quota on the keyed hash of the address's quota key and stores the consent time and
 // that version (drizzle/0185).
-// The enhanced form asks for JSON ({ ok } or { ok: false, galat, kolom }); a plain form post gets a 303 back to the form page with
-// `terkirim=1` or `galat=` (and `kolom=`), never a field value. Nothing personal is logged: a failure logs its error code only.
+// The enhanced form asks for JSON ({ ok } or { ok: false, galat, kolom }) and shows SentCard in place without storing field values in
+// the URL, cookies or storage; a plain form post gets a 303 back to the form page with `terkirim=1` or `galat=` (and `kolom=`), never
+// a field value. When an applicant corrects their number, the form sends `nomor_lama`: a valid previous number that differs from
+// `whatsapp` prepends one line with its last four digits to `notes` (read as "Catatan pemohon" in Konsol Vendor, and removed when
+// cleared), unless the combined text would exceed 1,000 characters; any other `nomor_lama` is ignored. Nothing personal is logged: a
+// failure logs its error code only.
 import { NextResponse, type NextRequest } from "next/server";
 import { logFailure } from "../../../../../lib/log";
 import { isSameBookingOrigin } from "../../../../../lib/public-origin";
@@ -62,6 +66,15 @@ export async function POST(request: NextRequest) {
   if (field("versi") !== SITE_PRIVACY_VERSION) return answer("versi");
   const whatsapp = waNumber(field("whatsapp"));
   if (!whatsapp) return answer("data", "whatsapp");
+  const old = waNumber(field("nomor_lama"));
+  const typed = field("catatan");
+  let notes = typed;
+  if (old && old !== whatsapp) {
+    const line = `Perbaikan nomor: pengajuan sebelumnya memakai nomor berakhiran ${old.slice(-4)}. Pakai nomor di pengajuan ini.`;
+    const trimmed = typed.trim();
+    const combined = trimmed ? `${line}\n${trimmed}` : line;
+    if (combined.length <= 1000) notes = combined;
+  }
   if (!(await verifyTurnstile(field("cf-turnstile-response").trim(), ip, request.headers.get("host")))) return answer("verifikasi");
 
   try {
@@ -69,7 +82,7 @@ export async function POST(request: NextRequest) {
       await appPool(),
       {
         name: field("nama"), role: field("peran"), clinic: field("klinik"), city: field("kota"), branches: field("cabang"),
-        whatsapp: `+${whatsapp}`, email: field("email"), system: field("sistem"), notes: field("catatan"), consent: field("setuju") === "ya",
+        whatsapp: `+${whatsapp}`, email: field("email"), system: field("sistem"), notes, consent: field("setuju") === "ya",
       },
       ip,
       SITE_PRIVACY_VERSION,

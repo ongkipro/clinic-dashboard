@@ -41,7 +41,7 @@ async function Body() {
     <>
       <PageTitle title={TITLE} subtitle="Kasir memilih mesinnya saat menerima uang, lalu mencocokkannya dengan slip saat Tutup Kasir."
         actionSlot={<AddMachine ctx={d.ctx} branches={d.branches} />} />
-      {!any && <EmptyState message="Belum ada mesin. Kasir belum ditanya mesinnya, dan Tutup Kas berjalan seperti biasa." />}
+      {!any && <EmptyState message="Belum ada mesin. Kasir belum ditanya mesinnya, dan Tutup Kasir berjalan seperti biasa." />}
       {d.branches.filter((b) => ownOf(b.id).length > 0).map((b) => (
         <FormSection key={b.id} title={b.name} stacked><List ctx={d.ctx} caption={`Mesin di ${b.name}`} rows={ownOf(b.id)} /></FormSection>
       ))}

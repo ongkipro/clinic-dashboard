@@ -12,6 +12,8 @@ import {
   savePublicWebField,
   saveSiteSettings,
 } from "../../../src/modules/public-site";
+import { putSiteMedia, removeSiteMedia } from "../../../src/modules/public-site/media";
+import { pngOf } from "../../support/whole-png";
 import { defineCases, type IsolationEnv } from "../case";
 
 type OwnerRow = { staffId: string; accountId: string };
@@ -249,8 +251,11 @@ export default defineCases(
     async run(env) {
       const v = await ensurePublishedSiteSeed(env, env.victim.tenantId, env.victim.branchId);
       env.victimSecret(v.brandMarker);
+      const vHero = (await asSitusOwner(env, env.victim.tenantId, (db) => putSiteMedia(db, "hero", pngOf(2, 1, undefined, `iso-${v.slug}`), null))).ref;
+      let saveRes: Awaited<ReturnType<typeof savePublicWebField>> | null = null;
+      let saveVictimService: string;
       try {
-        const res = await asSitusOwner(env, env.actor.tenantId, (db) =>
+        saveRes = await asSitusOwner(env, env.actor.tenantId, (db) =>
           savePublicWebField(db, {
             itemId: v.serviceItemId,
             publicSlug: v.treatmentSlug,
@@ -260,11 +265,19 @@ export default defineCases(
             performedBy: "Dokter klinik",
           }),
         );
-        return { attempts: { saveVictimService: "done" }, body: res };
+        saveVictimService = "done";
       } catch (e) {
-        const code = ((e as { message?: string }).message ?? "").split(":")[0] || "ERR_REFUSED";
-        return { attempts: { saveVictimService: code }, body: null };
+        saveVictimService = ((e as { message?: string }).message ?? "").split(":")[0] || "ERR_REFUSED";
       }
+      let removeVictimHero: string;
+      try {
+        const out = await asSitusOwner(env, env.actor.tenantId, (db) => removeSiteMedia(db, "hero", vHero));
+        const stillSet = (await env.owner.query<{ hero_photo: string | null }>(`select hero_photo from public_sites where tenant_id = $1`, [env.victim.tenantId])).rows[0]?.hero_photo === vHero;
+        removeVictimHero = out.removed && !stillSet ? "done" : "not_seen";
+      } catch (e) {
+        removeVictimHero = (e as { code?: string }).code?.startsWith("ERR_") ? (e as { code: string }).code : ((e as { message?: string }).message ?? "").split(":")[0] || "ERR_REFUSED";
+      }
+      return { attempts: { saveVictimService, removeVictimHero }, body: saveRes };
     },
   },
   {

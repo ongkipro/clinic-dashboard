@@ -7,10 +7,12 @@ import { Suspense } from "react";
 import { ROLE_LABEL } from "../../../../../components/shell/nav";
 import { FormFoot, FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
+import { Notice } from "../../../../../components/ui/notice";
 import { LoadingList, PermissionState, SuccessNotice } from "../../../../../components/ui/states";
-import { DOCTOR_CONSENT_READERS, loadDoctorConsents } from "../data";
+import { hoursDiffer, readRoster } from "../../../../../modules/public-site";
+import { DOCTOR_CONSENT_READERS, loadDoctorConsents, loadDoctorHours } from "../data";
 import { DoctorConsentForm, WithdrawConsentForm } from "../forms";
-import { doctorNote, siteNote, suggestSlug, when } from "../labels";
+import { doctorNote, NO_PROPOSAL, siteNote, suggestSlug, when } from "../labels";
 import { PromoRules } from "../../../../../components/templates/promo-rules";
 
 export const metadata: Metadata = { title: "Persetujuan Dokter" };
@@ -28,6 +30,9 @@ async function Body({ params, searchParams }: { params: Promise<{ staffId: strin
   if (!x) notFound();
   const own = d.role === "doctor";
   const c = x.active;
+  const hours = x.isDoctor ? await loadDoctorHours(x.staffId) : null;
+  const roster = readRoster(hours);
+  const scheduleDiffers = roster.proposal !== null && hoursDiffer(c?.scheduleSummary, roster.parts, hours?.branches ?? []);
   const note = (c && doctorNote(x)) ?? siteNote(d.site);
   const done = typeof sp.ok === "string" && Object.hasOwn(DONE, sp.ok) ? DONE[sp.ok] : undefined;
   const titles = c?.showTitleAndSip ? (d.site && !d.site.titlesAllowed ? "Disetujui dokter, tetapi belum diizinkan di Situs Klinik" : "Ya, bila dinyalakan di Situs Klinik") : "Tidak";
@@ -53,6 +58,11 @@ async function Body({ params, searchParams }: { params: Promise<{ staffId: strin
       {c && (
         <FormSection title="Persetujuan sekarang" description={note ?? undefined} stacked
           foot={d.canRecord && <FormFoot><WithdrawConsentForm key={c.id} ctx={d.ctx} staffId={x.staffId} name={x.name} /></FormFoot>}>
+          {scheduleDiffers && (
+            <Notice tone="warning">
+              {`Jadwal Praktik sekarang: ${roster.proposal}. Berbeda dengan yang tertulis di situs.${d.canRecord && x.isDoctor ? " Perbarui persetujuan di bawah bila situs perlu ikut berubah." : ""}`}
+            </Notice>
+          )}
           <dl className="m-0 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-x-6 gap-y-4 text-sm">
             {facts.map(([k, v]) => (
               <div key={k} className="grid min-w-0 content-start gap-0.5">
@@ -63,7 +73,7 @@ async function Body({ params, searchParams }: { params: Promise<{ staffId: strin
         </FormSection>
       )}
       {d.canRecord && x.isDoctor ? (
-        <DoctorConsentForm key={c ? c.id : `baru-${x.history[0]?.id ?? ""}`} ctx={d.ctx} staffId={x.staffId} name={x.name} slug={suggestSlug(x.name)} own={own} current={c}
+        <DoctorConsentForm key={c ? c.id : `baru-${x.history[0]?.id ?? ""}`} ctx={d.ctx} staffId={x.staffId} name={x.name} slug={suggestSlug(x.name)} own={own} current={c} proposal={roster.proposal} noProposal={roster.proposal === null ? NO_PROPOSAL[roster.why] : undefined}
           intro={c ? undefined : [none, note].filter(Boolean).join(" ")} />
       ) : (
         <FormSection title={c ? "Perbarui persetujuan" : "Catat persetujuan"}

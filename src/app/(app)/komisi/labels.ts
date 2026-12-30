@@ -27,3 +27,4 @@ export const overdue = (b: { state: string; pay_on?: string | null }) => b.state
 export const METHOD: Record<string, string> = { transfer: "Transfer", cash: "Tunai" };
 // The closing date of a batch period (period_end is the next period's start, exclusive).
 export const closes = (end: string) => day(new Date(new Date(end).getTime() - 1).toISOString());
+export const HALF = "Utang lama dipotong paling banyak setengah dari komisi bulan itu. Sisanya dibawa ke batch berikutnya.";

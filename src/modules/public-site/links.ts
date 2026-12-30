@@ -4,8 +4,31 @@ import { LINK_CHANNELS } from "../crm/sources/labels";
 
 export const PAGES = ["beranda", "perawatan", "cabang", "dokter"] as const;
 export type Page = (typeof PAGES)[number];
+export type LinkChannel = (typeof LINK_CHANNELS)[number];
 export type LegalKind = "kebijakan-privasi" | "syarat-ketentuan" | "kebijakan-pembatalan";
 export type BookingContext = { page: Page | null; treatment?: string | null; branch?: string | null; doctor?: string | null; without?: string | null };
+
+export function channelOf(v: unknown): LinkChannel | null {
+  const raw = typeof v === "string" ? v : Array.isArray(v) && typeof v[0] === "string" ? v[0] : "";
+  const p = raw.trim().toLowerCase();
+  const stripped = p.startsWith("situs-") ? p.slice("situs-".length) : p;
+  return (LINK_CHANNELS as readonly string[]).includes(stripped) ? (stripped as LinkChannel) : null;
+}
+
+export function keepChannel(channel: unknown): (path: string) => string {
+  const ch = channelOf(channel);
+  if (!ch) return (path) => path;
+  return (path: string) => {
+    const hashAt = path.indexOf("#");
+    const withoutHash = hashAt === -1 ? path : path.slice(0, hashAt);
+    const hash = hashAt === -1 ? "" : path.slice(hashAt);
+    const qAt = withoutHash.indexOf("?");
+    const base = qAt === -1 ? withoutHash : withoutHash.slice(0, qAt);
+    const params = new URLSearchParams(qAt === -1 ? "" : withoutHash.slice(qAt + 1));
+    params.set("sumber", ch);
+    return `${base}?${params}${hash}`;
+  };
+}
 
 // page null = a page outside PAGES (the policy pages): the generic "situs" source tag.
 export function bookingHref(ctx: BookingContext): string {
@@ -57,11 +80,24 @@ export type WaLink = { href: string; label: string } | null;
 // Finding #3: neutral wording + coarse page ref ONLY (never leaks treatment/medical specifics or PII).
 export function whatsappLink(
   raw: string | null | undefined,
-  ctx: { brand: string; page: Page | null; deposit?: boolean },
+  ctx: { brand: string; page: Page | null; deposit?: boolean; book?: boolean; branch?: string | null; askBranch?: boolean },
 ): WaLink {
   const n = waNumber(raw);
   if (!n) return null;
   const cleanBrand = ctx.brand.trim() || "Klinik";
+  if (ctx.book) {
+    const cleanBranch = ctx.askBranch ? "" : (ctx.branch ?? "").trim();
+    const at = cleanBranch && cleanBranch.toLowerCase() !== cleanBrand.toLowerCase() ? ` di ${cleanBranch}` : "";
+    const lines = [
+      `Halo ${cleanBrand}, saya ingin membuat janji${at}.`,
+      ...(ctx.askBranch ? ["Cabang:"] : []),
+      "Nama:",
+      "Nomor HP:",
+      "Hari dan jam yang saya inginkan:",
+      `(ref: ${normalizeSourceHint(ctx.page)})`,
+    ];
+    return { href: `https://wa.me/${n}?text=${encodeURIComponent(lines.join("\n"))}`, label: "Buat Janji lewat WhatsApp" };
+  }
   const topic = ctx.deposit ? "cara membayar DP" : "jadwal kunjungan";
   const text = `Halo ${cleanBrand}, saya ingin menanyakan ${topic} (ref: ${normalizeSourceHint(ctx.page)})`;
   return { href: `https://wa.me/${n}?text=${encodeURIComponent(text)}`, label: ctx.deposit ? "Tanya Cara Bayar DP lewat WhatsApp" : "Tanya lewat WhatsApp" };

@@ -4,7 +4,8 @@
 import { useId, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { Button } from "../ui/button";
-import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../ui/form-styles";
+import { FIELD_HINT, FIELD_LABEL } from "../ui/form-styles";
+import { SearchInput } from "../ui/search-input";
 import { MORE_PATIENTS, patientLine } from "./label";
 import { patientSearchAction, type PatientSearchState } from "./search-action";
 
@@ -40,7 +41,7 @@ export function InviterField({ value, name, mayKnow = false, label = "Diajak ole
         <>
           <label id={`${id}-l`} htmlFor={id} className={FIELD_LABEL}>{label}</label>
           <div className="grid min-w-0 gap-2 @[24rem]:grid-cols-[minmax(0,1fr)_auto]">
-            <input id={id} value={q} onChange={(e) => setQ(e.target.value)} maxLength={80} autoComplete="off" placeholder="Nama, No. RM atau nomor HP" aria-describedby={`${id}-h`} className={FIELD_INPUT}
+            <SearchInput id={id} value={q} onChange={(e) => setQ(e.target.value)} maxLength={80} autoComplete="off" placeholder="Nama, No. RM atau nomor HP" aria-describedby={`${id}-h`}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); search(); } }} />
             <Button type="button" variant="outline" aria-disabled={pending} onClick={() => { if (!pending) search(); }}>{pending ? "Mencari…" : "Cari Pasien"}</Button>
           </div>

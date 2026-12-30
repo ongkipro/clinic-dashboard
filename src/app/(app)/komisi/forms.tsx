@@ -111,7 +111,7 @@ function ValueFields({ v, type, first, rows = false, children }: { v: Record<str
       )}</Field>
       {kind === "percent"
         ? <Field key="percent" label="Persen">{(c) => <FormInput {...c} lock="decimal" name="percent" defaultValue={v.percent ?? ""} placeholder="Contoh: 5" required />}</Field>
-        : <Field key="fixed" label="Nominal (Rp)">{(c) => <FormInput {...c} lock="rupiah" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50.000" required className="tabular-nums" />}</Field>}
+        : <Field key="fixed" label="Nominal (Rp)">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="amount" defaultValue={v.amount ?? ""} placeholder="Contoh: 50.000" required className="tabular-nums" />}</Field>}
       <Field label="Berlaku mulai (opsional)" help="Kosong: sejak diberlakukan. Penjualan sebelumnya tetap memakai nilai lama.">{(c) => (
         <FormDatePicker {...c} name="effective_from" defaultValue={v.effective_from ?? ""} min={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })} />
       )}</Field>
@@ -260,7 +260,7 @@ export function SimulatorForm({ ctx, items, staff }: { ctx: RenderedContext; ite
               {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormCombobox>
           )}</Field>
-          <Field label="Harga per unit (Rp)">{(c) => <FormInput {...c} lock="rupiah" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500.000" required className="tabular-nums" />}</Field>
+          <Field label="Harga per unit (Rp)">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="price" defaultValue={v.price ?? ""} placeholder="Contoh: 500.000" required className="tabular-nums" />}</Field>
           <Field label="Jumlah unit">{(c) => <FormInput {...c} lock="digits" name="quantity" maxLength={5} defaultValue={v.quantity ?? "1"} placeholder="1" className="tabular-nums" />}</Field>
           <Field label="Tanggal penjualan (opsional)">{(c) => <FormDatePicker {...c} name="at" defaultValue={v.at ?? ""}  />}</Field>
         </FormSection>

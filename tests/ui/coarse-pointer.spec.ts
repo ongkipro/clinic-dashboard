@@ -1,6 +1,6 @@
 // HYG-AUDIT-16 browser evidence (NFR-4, DEC-138 (9), DESIGN.md Spacing): on a coarse pointer (touch tablet, 820 px)
 // every visible interactive control on seven representative clinic pages has a hit area of at least 44 × 44 px; with a
-// fine pointer (mouse, 1440 px) the DEC-135 desktop precision stays (36 px fields and buttons, 32 px toolbar chips).
+// fine pointer (mouse, 1440 px) the DEC-135 desktop precision stays (36 px fields and buttons, 32 px toolbar chips and the search of a list's toolbar).
 // Hit area = the control's box, grown by an absolutely positioned ::before/::after (the checkbox pattern); a native
 // checkbox or radio is measured by its <label>. Inline text links inside a sentence are exempt (WCAG 2.5.8 "inline").
 // Runs on request against a running build with the demo accounts (synthetic data only):
@@ -188,21 +188,24 @@ async function run() {
       await mp.goto(`${BASE}${path}`, { waitUntil: "load" });
       await settle(mp);
       await openPanel(mp);
-      // Fine pointer keeps DEC-135 precision: fields 36 px (clinical 52 px), buttons at most 40 px, shell menu rows 32 px
+      // Fine pointer keeps DEC-135 precision: fields 36 px (clinical 52 px), the search in a list's toolbar 32 px (DESIGN.md, List page order), buttons at most 40 px, shell menu rows 32 px
       // (a two-line menu label wraps taller, so the shortest row is checked).
       // Only the current page's group starts open (UX4D-03), and a page outside the role's menu has none: open the first group.
       if (await mp.evaluate(() => !document.querySelector("nav[aria-label='Menu utama'] section a[href]"), null)) await mp.click("nav[aria-label='Menu utama'] section > button");
       const f = await mp.evaluate(() => {
-        const h = (sel: string) => [...document.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().height)).filter((v) => v > 0);
+        // the search row of a ListPage, and the same row of Pasien, which stands in its filter form
+        const search = "main :is([data-slot=list-toolbar] > form[role=search], form[aria-label='Cari pasien']) [data-slot=form-input][type=search]";
+        const h = (sel: string, not = "") => [...document.querySelectorAll(sel)].filter((e) => !not || !e.matches(not)).map((e) => Math.round(e.getBoundingClientRect().height)).filter((v) => v > 0);
         return {
-          fields: h("main :is([data-slot=input], [data-slot=form-input], [data-slot=select-trigger], [data-slot=combobox-trigger], [data-slot=native-select], [data-slot=form-date-wrapper], [data-slot=date-range-trigger])"),
+          fields: h("main :is([data-slot=input], [data-slot=form-input], [data-slot=select-trigger], [data-slot=combobox-trigger], [data-slot=native-select], [data-slot=form-date-wrapper], [data-slot=date-range-trigger])", search),
+          search: h(search),
           buttons: h("main [data-slot=button]"),
           menu: h("nav[aria-label='Menu utama'] a[href]"),
           coarse: matchMedia("(pointer: coarse)").matches,
         };
       }, null);
       (report.fine as Record<string, unknown>)[path] = f;
-      flow.push([`fine 1440 ${path}: fields 36 px, buttons ≤ 40 px, menu 32 px`, !f.coarse && f.fields.every((v) => v === 36 || v === 52) && f.buttons.every((v) => v <= 40) && f.menu.length > 0 && Math.min(...f.menu) === 32]);
+      flow.push([`fine 1440 ${path}: fields 36 px, search of the list 32 px, buttons ≤ 40 px, menu 32 px`, !f.coarse && f.fields.every((v) => v === 36 || v === 52) && f.search.every((v) => v === 32) && (!["/stok", "/pasien"].includes(path) || f.search.length === 1) && f.buttons.every((v) => v <= 40) && f.menu.length > 0 && Math.min(...f.menu) === 32]);
       await mp.screenshot({ path: `${OUT}/fine-1440-${key}.png` });
     }
   } catch (e) {

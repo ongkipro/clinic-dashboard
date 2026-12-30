@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { Button } from "../../../../../components/ui/button";
+import { Notice } from "../../../../../components/ui/notice";
 import { BlockedState, LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { QUESTIONS } from "../../../../../modules/treatment/call-questions";
 import { CopyButton } from "../../../../(auth)/copy-button";
@@ -44,7 +45,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         {yes.some((q) => q.triage === "merah") && <Emergency />}
         {!closed && !c.phone && <BlockedState reason="Nomor telepon pasien belum ada" unblock={missingPhoneUnblock(d.role)} />}
         {!closed && !due && c.state === "open" && <BlockedState reason={`Telepon ini dijadwalkan ${day(c.due_on)}`} unblock={c.missed >= 2 ? "Bila pasien menelepon balik, catat jawabannya di bawah" : "Catat hasilnya pada hari itu"} />}
-        {c.ahead && <p role="note" className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm">{AHEAD}</p>}
+        {c.ahead && <Notice tone="todo">{AHEAD}</Notice>}
         {callable && c.phone && <FormSection title="Kalimat pembuka" description="Jangan menyebut tindakan sebelum pasien sendiri yang bicara." stacked><p className="m-0 text-sm [overflow-wrap:anywhere]">{opening(d.me, d.branch, c.patient_name, plus(c.treated_on, 1) === d.today)}</p></FormSection>}
         {c.test_spots && c.visit_id && <FormSection title="Tes spot" description={`Lihat hasilnya hari ini: ${c.test_spots}.`} stacked><Suspense fallback={null}><CallSpots ctx={d.ctx} visit={c.visit_id} /></Suspense></FormSection>}
         {c.state === "waiting_doctor" && !DECIDERS.has(d.role) && <BlockedState reason="Pasien tidak terhubung dua kali" unblock="Dokter memutuskan apakah pasien ditelepon lagi. Bila pasien menelepon balik, catat jawabannya di bawah" />}

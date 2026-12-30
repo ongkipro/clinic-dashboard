@@ -6,8 +6,11 @@
 // input clears it (a click during the round counts as use), and it ends by itself after 5 s if the round never reports back.
 // Before each round the liveness address is asked first. A refresh whose request fails (no network, a gateway page during a restart) makes
 // the router load the whole page again, which would drop the typed text; such a round is skipped and the next one tries again.
-// lazy: a page of an older release still reloads in full when a new one goes live (the router compares build ids); upgrade: hold the round
-// while a field of the page has unsent text.
+// A round is also held while a sheet or dialog is open (`layerOpen`), so a refresh cannot take away the row a dialog belongs to along with
+// text typed inside it (`last` stays unchanged, so the next beat runs once it closes).
+// lazy: a page of an older release still reloads in full when a new one goes live (the router compares build ids); a page that always
+// holds a role="dialog" would never refresh (only the console's menu, src/app/vendor/_lib/shell.tsx, does, and WorklistRefresh does not
+// stand there); upgrade: hold the round while a field of the page has unsent text.
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
 import { PASSIVE_COOKIE } from "../../auth/policy";
@@ -16,6 +19,8 @@ import { idle } from "../shell/idle-left";
 const INPUT = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 /** Covered, or so close to the limit that the answer would be the lock page. */
 const locks = () => "screenLocked" in document.documentElement.dataset || idle.left() < 10_000;
+export const layerOpen = (page: Pick<ParentNode, "querySelector">) =>
+  page.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 const passive = (on: boolean) => {
   const secure = location.protocol === "https:" ? "; secure" : "";
   document.cookie = `${PASSIVE_COOKIE}=${on ? "1; max-age=5" : "; max-age=0"}; path=/; samesite=strict${secure}`;
@@ -43,11 +48,11 @@ export function WorklistRefresh({ every = 30_000 }: { every?: number }) {
     };
     const round = async () => {
       // under the lock cover (shell/activity.tsx) an answer of the server would be the lock page, and what was typed would be gone
-      if (document.visibilityState !== "visible" || asking || locks()) return;
+      if (document.visibilityState !== "visible" || asking || locks() || layerOpen(document)) return;
       asking = true;
       const up = await reachable();
       asking = false;
-      if (gone || !up || locks()) return; // the lock may have come while it asked
+      if (gone || !up || locks() || layerOpen(document)) return; // the lock or a dialog may have come while it asked
       last = Date.now();
       // Real input is reported by the shell itself (shell/activity.tsx).
       passive(true);

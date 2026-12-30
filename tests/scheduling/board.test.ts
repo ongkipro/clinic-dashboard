@@ -13,7 +13,8 @@ import { addClosure, setDeviceActive, setHours, setServices, upsertDevice, upser
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { cancelAppointment } from "../../src/modules/scheduling/appointments/appointments";
 import { type Board, dayCounts, scheduleBoard } from "../../src/modules/scheduling/board/board";
-import { book, openings, slots } from "../../src/modules/scheduling/booking/booking";
+import { book, noneWhy, openings, slots } from "../../src/modules/scheduling/booking/booking";
+import { endOutage, startOutage } from "../../src/modules/scheduling/outages/outages";
 import { addLeave, setWeek, type ShiftRow } from "../../src/modules/scheduling/rosters/rosters";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -274,5 +275,322 @@ describe("who may read", () => {
     expect((await as(BOWN, (db) => dayCounts(db, B.b1, D(0), D(0))))[0].count).toBe(0);
     expect(await code(as(BOWN, (db) => openings(db, { branchId: B.b1, versionId: consult.versionId, from: D(0), to: D(0), moving: [theirs] })))).toBe("ERR_NOT_FOUND");
     expect(await code(as(CS, (db) => openings(db, { branchId: A.b1, versionId: consult.versionId, from: D(0), to: plus(D(0), 32) })))).toBe("ERR_INVALID_INPUT");
+  });
+});
+
+describe("noneWhy: why a day has no free booking hour (0670)", () => {
+  it("matches slots() emptiness across every service, both branches and seven days, and explains each cause", async () => {
+    for (const [b, list] of [[A.b1, [consult, facial, laser]], [A.b2, [consult]]] as const) {
+      for (const s of list) {
+        for (let k = 0; k < 7; k++) {
+          const free = await as(CS, (db) => slots(db, { branchId: b, versionId: s.versionId, date: D(k) }));
+          const why = await as(CS, (db) => noneWhy(db, { branchId: b, versionId: s.versionId, date: D(k) }));
+          expect(why !== null, `${b === A.b1 ? "K1" : "K2"} day ${k}`).toBe(free.length === 0);
+        }
+      }
+    }
+
+    // Closed Thursday -> closure with reason
+    expect(await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(3) }))).toEqual({
+      why: "closure",
+      note: "Libur nasional",
+    });
+    // Facial not offered at branch 2 -> not_here
+    expect(await as(FO2, (db) => noneWhy(db, { branchId: A.b2, versionId: facial.versionId, date: D(0) }))).toEqual({
+      why: "not_here",
+    });
+    // Nurse on leave on Wednesday -> away
+    expect(await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: facial.versionId, date: D(2), staffId: NUR.staffId }))).toEqual({
+      why: "away",
+    });
+    // Week without shifts -> nobody_on
+    expect(await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(7) }))).toEqual({
+      why: "nobody_on",
+    });
+    // Auth & tenant boundaries
+    expect(await code(as(BOWN, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(3) })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FO2, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(3) })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(FIN, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(3) })))).toBe("ERR_FORBIDDEN");
+
+    // Partial-day closures on D(6) leaving only 45 min windows (< 65 min for laser): the closures are the cause, not the opening hours
+    await as(OWN, (db) => addClosure(db, A.b1, { date: D(6), from: "09:00", until: "12:15", reason: "Perbaikan pagi" }));
+    await as(OWN, (db) => addClosure(db, A.b1, { date: D(6), from: "14:00", until: "19:15", reason: "Perbaikan sore" }));
+    expect(await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: laser.versionId, date: D(6) }))).toEqual({
+      why: "closure_part",
+      minutes: 65,
+      note: "Perbaikan pagi, Perbaikan sore",
+    });
+
+    // All devices "laser" inactive -> no_place with kind and code
+    await as(OWN, (db) => setDeviceActive(db, laserDev, false));
+    expect(await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: laser.versionId, date: D(5) }))).toEqual({
+      why: "no_place",
+      kind: "device",
+      code: "laser",
+    });
+    await as(OWN, (db) => setDeviceActive(db, laserDev, true));
+
+    // Book the single laser all day on D(5) -> place_full or staff_full
+    for (let i = 0; i < 20; i++) {
+      const s = await as(FO, (db) => slots(db, { branchId: A.b1, versionId: laser.versionId, date: D(5) }));
+      if (s.length === 0) break;
+      const pt = await patient(A);
+      await as(FO, (db) => book(db, key(), { branchId: A.b1, patientId: pt, versionId: laser.versionId, startsAt: s[0].startsAt, staffId: s[0].staffId, channel: "phone" }));
+    }
+    const full = await as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: laser.versionId, date: D(5) }));
+    expect(["place_full", "staff_full"]).toContain(full?.why);
+    if (full?.why === "place_full") expect(full).toEqual({ why: "place_full", kind: "device", code: "laser" });
+  });
+
+  it("a new branch in WIT, step by step: each missing piece has its own reason, on the clock of that branch", async () => {
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'K3', 'K3', 'Asia/Jayapura') returning id`, [A.tenantId])).rows[0].id as string;
+    const ask = (date: string, staffId?: string) => as(CS, (db) => noneWhy(db, { branchId: b, versionId: consult.versionId, date, staffId }));
+    const free = (date: string) => as(CS, (db) => slots(db, { branchId: b, versionId: consult.versionId, date }));
+    expect(await ask(D(0))).toEqual({ why: "not_here" });
+    await as(OWN, (db) => setServices(db, b, [consult.itemId]));
+    expect(await ask(D(0))).toEqual({ why: "no_place", kind: "room", code: "consultation" });
+    const room = await as(OWN, (db) => upsertRoom(db, b, { name: "Konsul K3", kind: "consultation" }));
+    expect(await ask(D(0))).toEqual({ why: "nobody_may", item: consult.itemId });
+    const doc = await person(A, "doctor", b);
+    expect(await ask(D(0))).toEqual({ why: "no_hours" });
+    await as(OWN, (db) => setHours(db, b, [1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "08:00", closes: "08:45" }))));
+    expect(await ask(D(0))).toEqual({ why: "too_long", minutes: 50 });
+    await as(OWN, (db) => setHours(db, b, [1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "08:00", closes: "10:00" }))));
+    expect(await ask(D(6))).toEqual({ why: "closed_day" });
+    expect(await ask(D(0))).toEqual({ why: "nobody_on" });
+    expect(await ask(D(-21))).toEqual({ why: "over" });
+    const week = (ends: string) => as(OWN, (db) => setWeek(db, b, W, [doc.staffId], [{ staffId: doc.staffId, date: D(0), starts: "08:00", ends, kind: "work" }]));
+    await week("08:30");
+    expect(await ask(D(0))).toEqual({ why: "shift_short" });
+    await week("10:00");
+    expect(await ask(D(0))).toBeNull();
+    expect((await free(D(0)))[0].startsAt.toISOString()).toBe(new Date(`${D(0)}T08:00:00+09:00`).toISOString());
+    // a person of this branch only is nobody at another branch
+    expect(await as(CS, (db) => noneWhy(db, { branchId: A.b1, versionId: consult.versionId, date: D(0), staffId: doc.staffId }))).toEqual({ why: "nobody_may", item: consult.itemId });
+    const out = await as(OWN, (db) => startOutage(db, key(), { branchId: b, kind: "room", resourceId: room, from: `${D(0)} 00:00`, until: null, note: "AC mati" }));
+    expect(await ask(D(0))).toEqual({ why: "place_out", kind: "room", code: "consultation" });
+    await as(OWN, (db) => endOutage(db, key(), out.id, b));
+
+    // One visit at 08.30 leaves no 50 minutes: the doctor is full. For the visit that moves, her own time is free.
+    const pt = await patient(A);
+    const mine = await as(CS, (db) => book(db, key(), { branchId: b, patientId: pt, versionId: consult.versionId, startsAt: new Date(`${D(0)}T08:30:00+09:00`), staffId: doc.staffId, channel: "phone" }));
+    expect(await free(D(0))).toEqual([]);
+    expect(await ask(D(0))).toEqual({ why: "staff_full" });
+    const move = { branchId: b, versionId: consult.versionId, date: D(0), moving: mine.appointmentId };
+    expect((await as(CS, (db) => slots(db, move))).length).toBeGreaterThan(0);
+    expect(await as(CS, (db) => noneWhy(db, move))).toBeNull();
+    // an appointment of another branch frees nothing and is not confirmed to exist
+    expect(await code(as(FO, (db) => noneWhy(db, { ...move, branchId: A.b1 })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(CS, (db) => noneWhy(db, { ...move, moving: crypto.randomUUID() })))).toBe("ERR_NOT_FOUND");
+
+    await h.admin.query(`update branches set closes_on = $2 where id = $1`, [b, D(-1)]);
+    expect(await ask(D(0))).toEqual({ why: "branch_ends" });
+  });
+
+  it("a closure of part of the day that takes every start, or every start of the shift, is the reason", async () => {
+    const d = D(8);
+    const ask = (s: Service, staffId?: string) => as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: s.versionId, date: d, staffId }));
+    const doc = await person(A, "doctor", A.b1);
+    await as(OWN, (db) => setWeek(db, A.b1, plus(W, 7), [doc.staffId], [{ staffId: doc.staffId, date: d, starts: "09:00", ends: "12:00", kind: "work" }]));
+    expect(await ask(consult)).toBeNull();
+    await as(OWN, (db) => addClosure(db, A.b1, { date: d, from: "09:00", until: "12:30", reason: "Listrik padam" }));
+    expect(await ask(consult)).toEqual({ why: "closure_shift", note: "Listrik padam" });
+    await as(OWN, (db) => addClosure(db, A.b1, { date: d, from: "12:30", until: "20:00", reason: "Rapat" }));
+    expect(await ask(consult)).toEqual({ why: "closure_part", minutes: 50, note: "Listrik padam, Rapat" });
+    expect(await as(FO, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: d }))).toEqual([]);
+  });
+
+  it("a shift of today that has ended is over, not too short", async () => {
+    // a clock that is far from midnight: Jayapura, or Jakarta while it is late there
+    const local = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+    const tz = local("Asia/Jayapura") > "00:40" && local("Asia/Jayapura") < "22:30" ? "Asia/Jayapura" : "Asia/Jakarta";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'K4', 'K4', $2) returning id`, [A.tenantId, tz])).rows[0].id as string;
+    await as(OWN, (db) => setServices(db, b, [consult.itemId]));
+    await as(OWN, (db) => upsertRoom(db, b, { name: "Konsul K4", kind: "consultation" }));
+    await as(OWN, (db) => setHours(db, b, [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" }))));
+    const doc = await person(A, "doctor", b);
+    await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, $4, '00:00', '00:30', 'work', $5)`, [A.tenantId, b, doc.staffId, today, OWN.staffId]);
+    const q = { branchId: b, versionId: consult.versionId, date: today };
+    expect(await as(CS, (db) => slots(db, q))).toEqual([]);
+    expect(await as(CS, (db) => noneWhy(db, q))).toEqual({ why: "shift_over" });
+  });
+
+  it("a device that nobody booked is out while the doctor is free, not full; booked for the rest, it is both", async () => {
+    const d = D(9);
+    const [doc, other] = [await person(A, "doctor", A.b1), await person(A, "doctor", A.b1)];
+    await as(OWN, (db) => setWeek(db, A.b1, plus(W, 7), [doc.staffId, other.staffId], [doc, other].map((x) => ({ staffId: x.staffId, date: d, starts: "09:00", ends: "13:00", kind: "work" as const }))));
+    const q = { branchId: A.b1, versionId: laser.versionId, date: d, staffId: doc.staffId };
+    const take = async (s: Service, time: string, p: P) => { const pt = await patient(A); await as(FO, (db) => book(db, key(), { branchId: A.b1, patientId: pt, versionId: s.versionId, startsAt: at(d, time), staffId: p.staffId, channel: "phone" })); };
+    await take(consult, "09:00", doc);
+    expect(await as(FO, (db) => noneWhy(db, q))).toBeNull();
+    const out = await as(OWN, (db) => startOutage(db, key(), { branchId: A.b1, kind: "device", resourceId: laserDev, from: `${d} 10:05`, until: `${d} 13:00`, note: "Servis" }));
+    expect(await as(FO, (db) => slots(db, q))).toEqual([]);
+    expect(await as(FO, (db) => noneWhy(db, q))).toEqual({ why: "place_out_free", kind: "device", code: "laser" });
+    await as(OWN, (db) => endOutage(db, key(), out.id, A.b1));
+    const half = await as(OWN, (db) => startOutage(db, key(), { branchId: A.b1, kind: "device", resourceId: laserDev, from: `${d} 10:05`, until: `${d} 11:00`, note: "Servis" }));
+    await take(laser, "11:15", other);
+    expect(await as(FO, (db) => noneWhy(db, q))).toEqual({ why: "place_full", kind: "device", code: "laser", out: true });
+    await as(OWN, (db) => endOutage(db, key(), half.id, A.b1));
+  });
+
+  it("a closed branch says so, whatever else is put away already", async () => {
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone, closes_on) values ($1, 'K5', 'K5', 'Asia/Makassar', $2) returning id`, [A.tenantId, D(-1)])).rows[0].id as string;
+    const ask = () => as(CS, (db) => noneWhy(db, { branchId: b, versionId: consult.versionId, date: D(0) }));
+    const noService = await ask();
+    await h.admin.query(`insert into branch_services (tenant_id, branch_id, item_id) values ($1, $2, $3)`, [A.tenantId, b, consult.itemId]);
+    const noRoom = await ask();
+    await h.admin.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, 'Konsul K5', 'consultation')`, [A.tenantId, b]);
+    expect([noService, noRoom, await ask()]).toEqual([1, 2, 3].map(() => ({ why: "branch_ends" }))); // the third: a room, and nobody who may
+  });
+
+  it("a shift of today whose last start has passed is over; a coming shift that never fitted is too short", async () => {
+    // from the minute 00:25 on a visit of 50 minutes did fit into 00:00 to now + 30, and now + 55 is still today
+    const local = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+    const tz = local("Asia/Jayapura") > "00:25" && local("Asia/Jayapura") < "23:00" ? "Asia/Jayapura" : "Asia/Jakarta";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+    const now = Number(local(tz).slice(0, 2)) * 60 + Number(local(tz).slice(3));
+    const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'K6', 'K6', $2) returning id`, [A.tenantId, tz])).rows[0].id as string;
+    await as(OWN, (db) => setServices(db, b, [consult.itemId]));
+    await as(OWN, (db) => upsertRoom(db, b, { name: "Konsul K6", kind: "consultation" }));
+    await as(OWN, (db) => setHours(db, b, [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" }))));
+    const [early, late] = [await person(A, "doctor", b), await person(A, "doctor", b)];
+    const shift = (p: P, from: number, until: number) => h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, $4, $5, $6, 'work', $7)`,
+      [A.tenantId, b, p.staffId, today, clock(from), clock(until), OWN.staffId]);
+    const ask = (staffId?: string) => as(CS, (db) => noneWhy(db, { branchId: b, versionId: consult.versionId, date: today, staffId }));
+    await shift(early, 0, now + 30);
+    expect(await as(CS, (db) => slots(db, { branchId: b, versionId: consult.versionId, date: today }))).toEqual([]);
+    expect(await ask()).toEqual({ why: "shift_over" });
+    await shift(late, now + 35, now + 55);
+    expect([await ask(), await ask(early.staffId), await ask(late.staffId)]).toEqual([{ why: "shift_short" }, { why: "shift_over" }, { why: "shift_short" }]);
+  });
+
+  it("a doctor recorded as out is away, also while the laser is taken; one who left is on no shift; a product is no service", async () => {
+    const d = D(10);
+    const [doc, other] = [await person(A, "doctor", A.b1), await person(A, "doctor", A.b1)];
+    await as(OWN, (db) => setWeek(db, A.b1, plus(W, 7), [doc.staffId, other.staffId], [doc, other].map((x) => ({ staffId: x.staffId, date: d, starts: "09:00", ends: "11:00", kind: "work" as const }))));
+    const ask = (s: Service, staffId?: string) => as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: s.versionId, date: d, staffId }));
+    const pt = await patient(A);
+    await as(FO, (db) => book(db, key(), { branchId: A.b1, patientId: pt, versionId: laser.versionId, startsAt: at(d, "09:30"), staffId: other.staffId, channel: "phone" }));
+    await h.admin.query(`insert into resource_outages (tenant_id, branch_id, kind, resource_id, starts_at, ends_at, recorded_by, recorded_as) values ($1, $2, 'staff', $3, $4, $5, $6, 'owner')`,
+      [A.tenantId, A.b1, doc.staffId, at(d, "09:00"), at(d, "11:00"), OWN.staffId]);
+    expect(await as(FO, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: d, staffId: doc.staffId }))).toEqual([]);
+    expect([await ask(consult, doc.staffId), await ask(laser, doc.staffId)]).toEqual([{ why: "away" }, { why: "away" }]);
+
+    // The last day is the day before: the shift that still stands in the roster is nobody's.
+    const end = (p: P, t: Date) => h.admin.query(`update memberships m set effective_to = $2 from staff s where s.tenant_id = m.tenant_id and s.membership_id = m.id and s.id = $1`, [p.staffId, t]);
+    await end(other, at(d, "00:00"));
+    expect(await ask(consult, other.staffId)).toEqual({ why: "nobody_on" });
+    await end(other, new Date());
+    expect(await ask(consult, other.staffId)).toEqual({ why: "nobody_may", item: consult.itemId });
+
+    // Only services carry minutes (catalog_publish), so a product is refused by both.
+    const serum = await as(OWN, (db) => publish(db, { kind: "product", code: "SERUM-PAPAN" }, { name: "Serum Papan", tax_category: "taxable_goods", tax_basis: "Barang kena pajak", normal_price: 100_000 } as never, "Produk baru"));
+    const q = { branchId: A.b1, versionId: serum.versionId, date: d };
+    expect([await code(as(FO, (db) => slots(db, q))), await code(as(FO, (db) => noneWhy(db, q)))]).toEqual(["ERR_NOT_FOUND", "ERR_NOT_FOUND"]);
+  });
+
+  it("room out in the first half and laser in the second: never together, however full the doctor is", async () => {
+    const d = D(11), doc = await person(A, "doctor", A.b1);
+    await as(OWN, (db) => setWeek(db, A.b1, plus(W, 7), [doc.staffId], [{ staffId: doc.staffId, date: d, starts: "09:00", ends: "13:00", kind: "work" }]));
+    for (const time of ["09:00", "10:00", "11:00", "12:00"]) {
+      const pt = await patient(A);
+      await as(FO, (db) => book(db, key(), { branchId: A.b1, patientId: pt, versionId: consult.versionId, startsAt: at(d, time), staffId: doc.staffId, channel: "phone" }));
+    }
+    const ask = () => as(FO, (db) => noneWhy(db, { branchId: A.b1, versionId: laser.versionId, date: d, staffId: doc.staffId }));
+    expect(await ask()).toEqual({ why: "staff_full" });
+    const rooms = (await h.admin.query(`select id from rooms where branch_id = $1 and kind = 'treatment'`, [A.b1])).rows.map((r) => r.id as string);
+    for (const [kind, id, from, until] of [...rooms.map((r) => ["room", r, "09:00", "11:00"]), ["device", laserDev, "11:00", "13:00"]]) {
+      await h.admin.query(`insert into resource_outages (tenant_id, branch_id, kind, resource_id, starts_at, ends_at, recorded_by, recorded_as) values ($1, $2, $3, $4, $5, $6, $7, 'owner')`, [A.tenantId, A.b1, kind, id, at(d, from), at(d, until), OWN.staffId]);
+    }
+    expect(await ask()).toEqual({ why: "no_match" });
+  });
+
+  it("the last day of a branch is still open, and a branch closed before its last day has ended", async () => {
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone, closes_on) values ($1, 'K7', 'K7', 'Asia/Jakarta', $2) returning id`, [A.tenantId, D(0)])).rows[0].id as string;
+    await as(OWN, (db) => setServices(db, b, [consult.itemId]));
+    await as(OWN, (db) => upsertRoom(db, b, { name: "Konsul K7", kind: "consultation" }));
+    await as(OWN, (db) => setHours(db, b, [1, 2].map((weekday) => ({ weekday, opens: "09:00", closes: "12:00" }))));
+    const doc = await person(A, "doctor", b);
+    const ask = (date: string) => as(CS, (db) => noneWhy(db, { branchId: b, versionId: consult.versionId, date }));
+    expect([await ask(D(0)), await ask(D(1))]).toEqual([{ why: "nobody_on" }, { why: "branch_ends" }]);
+    await as(OWN, (db) => setWeek(db, b, W, [doc.staffId], [{ staffId: doc.staffId, date: D(0), starts: "09:00", ends: "12:00", kind: "work" }]));
+    expect(await ask(D(0))).toBeNull();
+    await h.admin.query(`update branches set closed_at = now() + interval '1 hour', closed_by = $2 where id = $1`, [b, OWN.staffId]);
+    expect(await as(CS, (db) => slots(db, { branchId: b, versionId: consult.versionId, date: D(0) }))).toEqual([]);
+    expect(await ask(D(0))).toEqual({ why: "branch_ends" });
+  });
+
+  it("four weeks of chance: a reason exactly when nothing is free, and 'full' only when the bookings are the cause", async () => {
+    let seed = Number(process.env.NONE_WHY_SEED ?? 39); // mulberry32: the same weeks every time
+    const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const upto = (k: number) => Math.floor(rnd() * k);
+    const q15 = (i: number) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`;
+    const b = (await h.admin.query(`insert into branches (tenant_id, code, name, timezone) values ($1, 'K8', 'K8', 'Asia/Jakarta') returning id`, [A.tenantId])).rows[0].id as string;
+    await as(OWN, (db) => setServices(db, b, [consult.itemId, facial.itemId, laser.itemId]));
+    const places: ["room" | "device", string][] = [
+      ["room", await as(OWN, (db) => upsertRoom(db, b, { name: "Konsul K8", kind: "consultation" }))], ["room", await as(OWN, (db) => upsertRoom(db, b, { name: "Tindakan K8", kind: "treatment" }))],
+      ["device", await as(OWN, (db) => upsertDevice(db, b, { type: "laser", label: "Laser K8" }))]];
+    await as(OWN, (db) => setHours(db, b, [1, 2, 3, 4, 5, 6].flatMap((weekday) => [{ weekday, opens: "09:00", closes: "12:00" }, { weekday, opens: "13:00", closes: "18:00" }])));
+    const docs = [await person(A, "doctor", b), await person(A, "doctor", b)], nurse = await person(A, "nurse", b), all = [...docs, nurse];
+    const days = Array.from({ length: 28 }, (_, i) => D(i)), booked = new Map<string, { id: string; s: Service; who: string }[]>();
+    const services: [Service, P[]][] = [[consult, docs], [laser, docs], [facial, [nurse]]];
+    const pt = await patient(A);
+    for (const d of days) {
+      for (const p of all) {
+        const from = 34 + upto(30), until = Math.min(from + 2 + upto(18), 76); // from 08.30 on, half an hour to five hours
+        if (rnd() < 0.8) for (const [x, y, kind] of [[from, until, "work"], ...(rnd() < 0.3 && until - from > 3 ? [[from + 1, from + 2 + upto(2), "break"]] : [])]) {
+          await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, $4, $5, $6, $7, $8)`, [A.tenantId, b, p.staffId, d, q15(x as number), q15(y as number), kind, OWN.staffId]);
+        }
+      }
+      booked.set(d, []);
+      for (let i = upto(7); i > 0; i--) {
+        const [s] = services[upto(3)];
+        const free = await as(CS, (db) => slots(db, { branchId: b, versionId: s.versionId, date: d }));
+        if (free.length === 0) continue;
+        const x = free[upto(free.length)];
+        // each visit its own patient: one patient has one visit at a time
+        const made = await as(CS, async (db) => book(db, key(), { branchId: b, patientId: i === 1 ? pt : await patient(A), versionId: s.versionId, startsAt: x.startsAt, staffId: x.staffId, channel: "phone" }));
+        booked.get(d)!.push({ id: made.appointmentId, s, who: x.staffId });
+      }
+      if (rnd() < 0.35) {
+        const from = 36 + upto(24);
+        const [x, y] = rnd() < 0.2 ? [null, null] : [q15(from), q15(from + 4 + upto(16))];
+        await h.admin.query(`insert into branch_closures (tenant_id, branch_id, closed_on, from_time, until_time, reason, created_by) values ($1, $2, $3, $4, $5, 'Acak', $6)`, [A.tenantId, b, d, x, y, OWN.staffId]);
+      }
+      if (rnd() < 0.15) await h.admin.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'leave', $4, $4, 'Acak', $5)`, [A.tenantId, b, all[upto(3)].staffId, d, OWN.staffId]);
+      for (const [kind, id] of [...places, ...all.map((p) => ["staff", p.staffId] as const)]) {
+        if (rnd() > 0.3) continue;
+        const from = 32 + upto(28);
+        await h.admin.query(`insert into resource_outages (tenant_id, branch_id, kind, resource_id, starts_at, ends_at, recorded_by, recorded_as) values ($1, $2, $3, $4, $5, $6, $7, 'owner')`, [A.tenantId, b, kind, id, at(d, q15(from)), at(d, q15(from + 4 + upto(24))), OWN.staffId]);
+      }
+    }
+    const FULL = ["staff_full", "place_full", "place_out_free"];
+    const seen: Record<string, number> = {}, wrong: string[] = [];
+    await as(CS, async (db) => {
+      for (const d of days) {
+        for (const [s, people] of services) {
+          for (const staffId of [undefined, ...people.map((p) => p.staffId)]) {
+            const q = { branchId: b, versionId: s.versionId, date: d, staffId };
+            const none = (await slots(db, q)).length === 0, w = await noneWhy(db, q);
+            const empty = none && (await openings(db, { ...q, from: d, to: d, moving: booked.get(d)!.map((x) => x.id) })).starts.length === 0; // nothing even without the bookings
+            seen[w?.why ?? "free"] = (seen[w?.why ?? "free"] ?? 0) + 1;
+            if (none !== (w !== null) || (w && w.why !== "no_match" && FULL.includes(w.why) === empty)) wrong.push(`${d} ${s.minutes} ${staffId ? "one" : "any"}: none ${none}, empty ${empty}, ${JSON.stringify(w)}`);
+          }
+        }
+        for (const x of booked.get(d)!) {
+          for (const staffId of [undefined, x.who]) {
+            const q = { branchId: b, versionId: x.s.versionId, date: d, staffId, moving: x.id };
+            const none = (await slots(db, q)).length === 0, w = await noneWhy(db, q);
+            seen[`move ${w?.why ?? "free"}`] = (seen[`move ${w?.why ?? "free"}`] ?? 0) + 1;
+            if (none !== (w !== null)) wrong.push(`${d} ${x.s.minutes} move ${staffId ? "one" : "any"}: none ${none}, ${JSON.stringify(w)}`);
+          }
+        }
+      }
+    });
+    if (process.env.NONE_WHY_SEED) console.log(JSON.stringify(seen));
+    expect(wrong).toEqual([]);
+    expect(Object.keys(seen).length, JSON.stringify(seen)).toBeGreaterThan(10);
   });
 });

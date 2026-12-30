@@ -67,10 +67,6 @@ async function Body({ searchParams }: { searchParams?: Promise<Q> }) {
   const here = "/kasir/paket-saldo/belum-dijadwalkan";
   const tabs = <SecondTrack label="Yang belum dijadwalkan" short="Daftar" items={[{ label: "Paket", href: here, active: !plan, count: d.total }, { label: "Rencana Dokter", href: `${here}?daftar=rencana`, active: plan, count: d.plans.total }]} />;
   if (plan) return <Plans plans={d.plans} role={d.role} back={back} tabs={tabs} />;
-  // What cannot wait stands first: the package that ends before its next session, then what is due, then by day.
-  const rank = (x: UnscheduledPackage) => (tooLate(x) ? 0 : x.due ? 1 : 2);
-  const rows = [...d.rows].sort((a, b) => rank(a) - rank(b)); // stable: the order by day of the list stays
-  const ending = rows.filter(tooLate).length;
   const next = (x: UnscheduledPackage) => {
     if (!x.patient) return null;
     const of = <span className="sr-only">{` ${x.patient.name ?? x.patient.mrn}`}</span>;
@@ -90,13 +86,13 @@ async function Body({ searchParams }: { searchParams?: Promise<Q> }) {
   ];
   return (
     <ListPage noun="paket" as="section" title={TITLE} back={back}
-      subtitle={d.total === 0 ? "Paket yang masih punya sesi, tetapi pasiennya belum punya janji berikutnya." : `${d.total} paket masih punya sesi tanpa janji berikutnya, ${d.due} sudah waktunya${ending ? `, ${ending} habis sebelum sesi berikutnya` : ""}.`}
+      subtitle={d.total === 0 ? "Paket yang masih punya sesi, tetapi pasiennya belum punya janji berikutnya." : `${d.total} paket masih punya sesi tanpa janji berikutnya, ${d.due} sudah waktunya${d.ending ? `, ${d.ending} habis sebelum sesi berikutnya` : ""}.`}
       toolbar={<>{tabs}{d.rows.length > 0 && <p className="m-0 text-sm text-muted-foreground">{d.role === "bc" ? "Buka nama pasien untuk menghubunginya, lalu minta front office membuat janjinya." : "Buka nama pasien untuk menghubunginya, lalu tekan tombol di barisnya. Paketnya hilang dari daftar ini setelah janji disimpan."}</p>}</>}
       state={d.rows.length ? { kind: "rows" } : { kind: "empty", message: "Semua paket yang masih punya sesi sudah punya janji berikutnya." }}>
-      <TableOrRows label="Paket belum dijadwalkan" from="64em" columns={columns} rows={rows} rowKey={(x) => x.id}
+      <TableOrRows label="Paket belum dijadwalkan" from="64em" columns={columns} rows={d.rows} rowKey={(x) => x.id}
         row={(x) => <WorkRow key={x.id} person name={x.patient?.name ?? "Pasien"} href={x.patient ? `/pasien/${x.patient.id}` : undefined} badge={state(x)} next={next(x)}
           detail={`${x.name} · sisa ${x.left} sesi · ${x.last_on ? `sesi terakhir ${day(x.last_on)}` : x.not_started ? "belum mulai" : "sesi terakhir tidak tercatat"} · berlaku sampai ${day(x.last_day)} · ${x.branch}`} />} />
-      {d.total > d.rows.length && <p role="status" className="m-0 text-sm text-muted-foreground">{`Menampilkan ${d.rows.length} paket yang paling dulu waktunya.`}</p>}
+      {d.total > d.rows.length && <p role="status" className="m-0 text-sm text-muted-foreground">{`Menampilkan ${d.rows.length} dari ${d.total} paket, yang paling mendesak lebih dulu.`}</p>}
     </ListPage>
   );
 }
