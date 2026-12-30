@@ -24,6 +24,7 @@ export type Visit = {
   id: string; kind: "booked" | "walk_in"; checkedInAt: Date; appointmentId: string | null; startsAt: Date | null;
   patientId: string; patientName: string; patientMrn: string; blocker: string | null; closedAt: Date | null;
   left?: LeftReason | null; // she went home before anything was done (0574)
+  doctorId?: string | null; doctorName?: string | null; // whose patient she is (0673)
 } & Record<Column, Step>;
 export type Arrival = {
   id: string; state: "booked" | "confirmed"; startsAt: Date; checkInFrom: Date; patientId: string; patientName: string; patientMrn: string; serviceName: string;
@@ -39,6 +40,7 @@ export async function today(db: pg.ClientBase, branchId: string): Promise<Today>
       id: x.id as string, kind: x.kind as Visit["kind"], checkedInAt: new Date(x.checked_in_at as string), appointmentId: (x.appointment_id as string | null) ?? null,
       startsAt: d(x.starts_at), patientId: x.patient_id as string, patientName: x.patient_name as string, patientMrn: x.patient_mrn as string,
       blocker: (x.blocker as string | null) ?? null, closedAt: d(x.closed_at), left: (x.left_reason as LeftReason | null) ?? null,
+      doctorId: (x.doctor_id as string | null) ?? null, doctorName: (x.doctor_name as string | null) ?? null,
       ...(Object.fromEntries(STEP_COLUMNS.map((c) => [c, x[c] as Step])) as Record<Column, Step>),
     })),
     arrivals: (r.arrivals as Record<string, unknown>[]).map((x) => ({
@@ -93,6 +95,9 @@ export const joinVisit = (db: pg.ClientBase, key: string, visitId: string, appoi
 export type ClosingOpen = { doctor: string | null; undone: { name: string; quantity: number; package: boolean }[]; requests: { kind: string; item: string; by: string }[] };
 export const closingOpen = async (db: pg.ClientBase, visitId: string): Promise<ClosingOpen> =>
   (await call(() => db.query(`select visit_closing_open($1) as r`, [visitId]))).rows[0].r;
+
+/** The open visits of the branch with something paid here and not done yet (0673): the `undone` of closingOpen, for all of them in one read. */
+export const visitsUndone = async (db: pg.ClientBase, branchId: string): Promise<string[]> => (await call(() => db.query(`select visits_undone($1) as r`, [branchId]))).rows[0].r;
 
 // What stands beside a name on Hari Ini and Antrean (0229). `servedAt`: the latest start of an intake, examination or treatment of the visit.
 // `missing`: the parts of the patient's record nobody filled in, by the rule the profile uses, per patient of today's visits and arrivals.

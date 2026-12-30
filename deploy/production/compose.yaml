@@ -74,6 +74,8 @@ services:
       # app. and vendor. are DNS-only: the vendor console reads x-real-ip in production whatever this says (src/app/vendor/_lib/server.ts).
       TRUSTED_IP_HEADER: cf-connecting-ip
       APP_DATABASE_URL: postgres://clinic_app_login:${APP_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
+      # Connections of the app pool, 5 to 50 (src/db/rls/share.ts); unset = 20, of which one clinic holds at most 12.
+      APP_POOL_MAX: ${APP_POOL_MAX:-}
       AUTH_DATABASE_URL: postgres://clinic_auth_login:${AUTH_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       VENDOR_DATABASE_URL: postgres://clinic_vendor_login:${VENDOR_DB_PASSWORD:?}@klinikmu-db:5432/clinic_dashboard
       # Read-only login of a running support session (VW-5); row security admits only the clinic and the data the session was approved for.

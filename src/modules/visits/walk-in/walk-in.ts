@@ -50,3 +50,7 @@ export type Room = { id: string; name: string };
 // Rooms that are booked for somebody else before a treatment that starts now would be over: room id to time.
 export const roomsBookedSoon = async (db: pg.ClientBase, visitId: string, itemId: string): Promise<Record<string, Date>> =>
   Object.fromEntries(Object.entries((await call(() => db.query(`select rooms_booked_soon($1, $2) as r`, [visitId, itemId]))).rows[0].r as Record<string, string>).map(([k, v]) => [k, new Date(v)]));
+// Rooms where another patient is under treatment now (`since`), or that are kept for one who has arrived (`held_from`). No name (0674).
+export type InUse = Record<string, { since?: string; held_from?: string }>;
+export const roomsInUse = async (db: pg.ClientBase, visitId: string, itemId: string): Promise<InUse> =>
+  (await call(() => db.query(`select rooms_in_use($1, $2) as r`, [visitId, itemId]))).rows[0].r as InUse;

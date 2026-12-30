@@ -22,7 +22,7 @@ async function run() {
   const { chromium } = await import(process.env.PLAYWRIGHT_CORE ? `${process.env.PLAYWRIGHT_CORE}/index.mjs` : "playwright-core");
   const BASE = process.env.BASE_URL ?? "http://localhost:3911";
   const OUT = process.argv[2] ?? "/tmp/t031ui";
-  const seed = JSON.parse(readFileSync(process.env.STAF_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; newEmail: string; crossInviteToken: string };
+  const seed = JSON.parse(readFileSync(process.env.STAF_SEED ?? `${OUT}/seed.json`, "utf8")) as { ownerEmail: string; admin_pusatEmail: string; newEmail: string; crossInviteToken: string };
   const PASSPHRASE = "kuda-laut berenang 2026"; // synthetic
   const NEW_PASSPHRASE = "camar putih terbang 2026"; // synthetic
   mkdirSync(OUT, { recursive: true });
@@ -65,6 +65,21 @@ async function run() {
     await page.goto(`${BASE}/staf`);
     await page.getByRole("button", { name: "Undang" }).click();
     const sheet = page.getByRole("dialog", { name: "Undang Staf" });
+    // Wave 40 (DEC-156 (1) ended): the Owner is offered every role, those of a branch first and the central ones under "Pusat".
+    const offered = (await sheet.getByRole("group", { name: "Peran", exact: true }).getByRole("checkbox").evaluateAll((e: Element[]) => e.map((x) => (x as HTMLInputElement).value))) as string[];
+    flow.push(["the Owner may invite all 16 roles, the central ones under Pusat", offered.length === 16 && new Set(offered).size === 16 && (await sheet.getByRole("group", { name: "Pusat", exact: true }).getByRole("checkbox").count()) === 7 ? true : { ok: false, offered }]);
+    for (const w of [390, 820, 1440]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await page.waitForTimeout(400);
+      (report.layout as Record<string, unknown>)[`undang-peran-${w}`] = await page.evaluate(() => ({ overflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth) }));
+      Object.assign((report.layout as Record<string, object>)[`undang-peran-${w}`], await targets(page));
+      await page.screenshot({ path: `${OUT}/undang-peran-${w}.png` });
+      await sheet.getByText("Pusat", { exact: true }).evaluate((e: Element) => e.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: `${OUT}/undang-peran-pusat-${w}.png` });
+      await sheet.getByLabel("Nama").evaluate((e: Element) => e.scrollIntoView({ block: "center" }));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
     await sheet.getByLabel("Nama").fill("Dewi FO Baru");
     await sheet.getByLabel("Email").fill(seed.newEmail);
     await sheet.getByRole("button", { name: "Buat Undangan" }).click(); // no role yet: refused, and what was typed stays
@@ -196,6 +211,33 @@ async function run() {
     flow.push(["G-30: accepted into the second clinic", await pg.getByText("PT Klinik Bintang Sintetis").first().waitFor({ timeout: 15_000 }).then(() => true, () => false)]);
     flow.push(["G-30: the tab's copy of the token is gone", (await pg.evaluate(() => sessionStorage.getItem("link-token:/undangan"))) === null]);
     await g.close();
+    // Admin Pusat: the seven roles of a branch, and no word about central ones.
+    const pusat = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ap = await pusat.newPage();
+    ap.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200)));
+    await ap.goto(`${BASE}/masuk`);
+    await ap.getByLabel("Email").fill(seed.admin_pusatEmail);
+    await ap.getByLabel("Kata sandi").fill(PASSPHRASE);
+    await ap.getByRole("button", { name: "Masuk" }).click();
+    await ap.waitForURL(new RegExp(`^${BASE}/(?!masuk)[^?#]`));
+    await ap.goto(`${BASE}/staf`);
+    await ap.waitForURL(`${BASE}/aktifkan-2fa`);
+    await ap.getByLabel("Kata sandi").fill(PASSPHRASE);
+    await ap.getByRole("button", { name: "Lanjut" }).click();
+    await ap.getByLabel("Masukkan kode 6 digit").fill(totp((await ap.getByLabel("Kunci autentikator").textContent())!.trim()));
+    await ap.getByRole("button", { name: "Aktifkan" }).click();
+    await ap.getByRole("checkbox", { name: "Kode sudah saya simpan" }).click();
+    await ap.getByRole("button", { name: "Selesai" }).click();
+    await ap.waitForURL(new RegExp(`^${BASE}/(?!masuk|aktifkan-2fa)[^?#]`));
+    await ap.goto(`${BASE}/staf`);
+    await ap.getByRole("button", { name: "Undang" }).click();
+    const apSheet = ap.getByRole("dialog", { name: "Undang Staf" });
+    await apSheet.getByLabel("Nama").waitFor();
+    const seven = (await apSheet.getByRole("group", { name: "Peran", exact: true }).getByRole("checkbox").evaluateAll((e: Element[]) => e.map((x) => (x as HTMLInputElement).value))) as string[];
+    flow.push(["Admin Pusat may invite the seven roles of a branch, without Pusat", [...seven].sort().join() === "bc,doctor,fo_cashier,manager,nurse,pharmacist,therapist" && (await apSheet.getByText("Pusat", { exact: true }).count()) === 0 ? true : { ok: false, seven }]);
+    await ap.waitForTimeout(400);
+    await ap.screenshot({ path: `${OUT}/undang-peran-admin-pusat-1440.png` });
+    await pusat.close();
     await ctx.storageState({ path: `${OUT}/state.json` });
     await ctx.close();
   } catch (e) {

@@ -7,6 +7,8 @@
 // HYG-AUDIT-17 (E1-17, at 390/1440): the cashier sells a package (a non-visit sale) with a closing BC, pays it, corrects the BC with a
 // reason, the manager approves the correction in Persetujuan, and the Atribusi BC card names the corrected BC; Paket & Saldo shows one
 // prominent button in every state reached (Jual Paket, and Jual Paket beside a package that can take Pesan Sesi).
+// Wave 40 (0675): a discount request rings the manager and stands first in Persetujuan; the bill names who decides, follows by itself, and what the cashier
+// typed in the payment sheet stays, with the line about the new balance; an untouched sheet takes the new amount; Tarik Permintaan is for who asked.
 // The seed adds a second BC and the package (tests/ui/seeds/kasir.seed.ts).
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/kasir.spec.ts out-dir
 // Seed: tests/ui/seeds/kasir.seed.ts — run: pnpm ui:run tests/ui/kasir.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
@@ -387,6 +389,153 @@ try {
   await mgr.p.getByRole("button", { name: "Setujui" }).first().waitFor();
   await mgr.p.getByRole("button", { name: "Setujui" }).first().click();
   await mgr.p.waitForTimeout(1500);
+  // PIM-01 (0675): a discount over the cashier's limit. The manager stays signed in from above.
+  const ask = await open("fo2", "203.0.113.208");
+  const discounted = async (alone = false) => {
+    await ask.p.goto(`${BASE}/kasir/jual-cepat`);
+    await ask.p.getByRole("heading", { name: "Jual Cepat", exact: true, level: 1 }).waitFor(); await loaded(ask.p);
+    const sale = ask.p.getByRole("form", { name: "Jual cepat" });
+    await ask.p.getByRole("button", { name: "Tambah Serum Vitamin C Rp333.000" }).click();
+    await sale.getByLabel("Jumlah Serum Vitamin C", { exact: true }).waitFor();
+    if (!alone) {
+      await ask.p.getByRole("button", { name: "Tambah Tabir Surya SPF 50 Rp222.000" }).click();
+      await sale.getByLabel("Jumlah Tabir Surya SPF 50", { exact: true }).waitFor();
+    }
+    await sale.getByRole("button", { name: "Tambah diskon atau promo untuk Serum Vitamin C" }).click();
+    await sale.getByLabel("Diskon Serum Vitamin C").fill("33000");
+    await pickOption(sale.getByLabel("Alasan diskon Serum Vitamin C"), { label: "Pasien langganan" });
+    await sale.getByLabel("Catatan diskon Serum Vitamin C").fill("Dijanjikan manajer");
+    await sale.getByRole("button", { name: "Terbitkan Tagihan" }).click();
+    await ask.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor(); await loaded(ask.p);
+    return ask.p.url().replace(BASE, "");
+  };
+  const dinv = await discounted();
+  const waitsNow = await main(ask.p);
+  flow.push(["PIM-01: the bill says that the discount waits, who decides and since when", { waits: /Diskon menunggu persetujuan/.test(waitsNow) && /Diminta Rp33\.000/.test(waitsNow), who: /Manajer cabang atau Owner memutuskan/.test(waitsNow),
+    since: /Ditunggu di kasir, (baru saja|\d+ menit)/.test(waitsNow) }]);
+  await layouts(ask.p, dinv, "diskon-menunggu");
+  // a colleague at the same desk reads it, but cannot take it back
+  const mate = await open("fo", "203.0.113.209");
+  await mate.p.goto(`${BASE}${dinv}`);
+  await mate.p.getByRole("heading", { name: /^INV-KMG-/, level: 1 }).waitFor(); await loaded(mate.p);
+  flow.push(["PIM-01: a colleague sees that it waits, without Tarik Permintaan", /Manajer cabang atau Owner memutuskan/.test(await main(mate.p)) && (await mate.p.getByRole("button", { name: "Tarik Permintaan" }).count()) === 0]);
+  // The cashier has begun with the payment.
+  await loaded(ask.p);
+  const half = ask.p.getByRole("form", { name: "Terima pembayaran" });
+  // The line that waits cannot be paid yet: the sheet proposes the rest and says why.
+  await half.getByRole("button", { name: "Terima Rp222.000" }).waitFor();
+  const offer = await half.innerText();
+  flow.push(["PIM-01: the sheet proposes what can be paid now and says why it is less than the balance", offer.includes("Baru Rp222.000 yang bisa dibayar: diskon di tagihan ini masih menunggu persetujuan.") && /Sisa setelah pembayaran ini\s*Rp333\.000/.test(offer) ? true : { ok: false, offer }]);
+  await half.getByRole("group", { name: "Metode bayar 1" }).getByRole("button", { name: "EDC" }).click();
+  await half.getByLabel("Jumlah EDC").fill("100000");
+  await half.getByLabel("Bank").first().fill("BCA");
+  await half.getByLabel("Nomor trace").fill("000123");
+  // The rest in a second row: again only what can be paid now. The answer arrives while both rows stand here.
+  await half.getByRole("button", { name: "Bagi Pembayaran" }).click();
+  await half.getByLabel("Dibayar tunai").waitFor();
+  // The manager: the notice, the request on top, the yes.
+  await mgr.p.goto(`${BASE}/saya/notifikasi`);
+  await mgr.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mgr.p);
+  const rang = await main(mgr.p);
+  flow.push(["PIM-01: the manager is told at once", /[Dd]itunggu|menunggu/.test(rang) ? true : { ok: false, rang: rang.slice(0, 600) }]);
+  await mgr.p.screenshot({ path: `${OUT}/notifikasi-manajer-1440.png`, fullPage: true });
+  await layouts(mgr.p, "/persetujuan", "persetujuan-ditunggu");
+  const top = await mgr.p.getByRole("table", { name: "Permintaan menunggu" }).getByRole("row").filter({ hasText: "Serum" }).first().innerText();
+  flow.push(["PIM-01: Persetujuan says that somebody waits at the desk", /Ditunggu di kasir/.test(top) ? true : { ok: false, top }]);
+  await mgr.p.getByRole("table", { name: "Permintaan menunggu" }).getByRole("row").filter({ hasText: "Ditunggu di kasir" }).first().getByRole("link").first().click();
+  await mgr.p.getByRole("button", { name: "Setujui" }).first().waitFor();
+  await mgr.p.getByRole("button", { name: "Setujui" }).first().click();
+  // Nobody touches the cashier's page: it reads the bill again within half a minute.
+  current = ask.p;
+  await ask.p.getByText("Sekarang bisa dibayar Rp522.000. Isian Anda tetap. Sesuaikan jumlahnya sebelum menerima uang.").waitFor({ timeout: 60_000 });
+  const value = (label: string) => half.getByLabel(label).first().evaluate((e: Element) => (e as HTMLInputElement).value);
+  const kept = [await value("Jumlah EDC"), await value("Bank"), await value("Nomor trace"), await value("Dibayar tunai")];
+  flow.push(["PIM-01: the bill follows by itself; both rows of Bagi Pembayaran stay as typed, with the line about the new amount", kept.join("|").replaceAll(".", "") === "100000|BCA|000123|122000" && !/[Dd]iskon (di tagihan ini masih )?menunggu persetujuan/.test(await main(ask.p)) ? true : { ok: false, kept }]);
+  for (const w of [390, 820, 1180, 1440]) {
+    await ask.p.setViewportSize({ width: w, height: 900 });
+    await ask.p.waitForTimeout(250);
+    await measure(ask.p, `diskon-dijawab-${w}`, `diskon-dijawab-${w}`);
+  }
+  // A second request, taken back by who asked; nobody has touched this sheet, so it takes the new amount.
+  await discounted();
+  await ask.p.getByRole("button", { name: "Tarik Permintaan" }).click();
+  const take = ask.p.getByRole("alertdialog");
+  await take.getByText("Baris ini kembali ke harga normal dan bisa dibayar.").waitFor();
+  for (const w of [390, 1440]) {
+    await ask.p.setViewportSize({ width: w, height: 900 });
+    await ask.p.waitForTimeout(400);
+    await measure(ask.p, `tarik-permintaan-${w}`);
+    await ask.p.screenshot({ path: `${OUT}/tarik-permintaan-${w}.png` });
+  }
+  await take.getByRole("button", { name: "Biarkan Menunggu" }).click();
+  await take.waitFor({ state: "detached" });
+  flow.push(["PIM-01: Biarkan Menunggu leaves the request", /Diskon menunggu persetujuan/.test(await main(ask.p))]);
+  await ask.p.waitForTimeout(600); // one place pressed twice within 450 ms is one press (components/ui/layer-press.ts)
+  await ask.p.getByRole("button", { name: "Tarik Permintaan" }).click();
+  await take.getByRole("button", { name: "Tarik Permintaan" }).click();
+  await ok(ask.p, "Permintaan diskon ditarik. Baris ini kembali ke harga normal.");
+  await ask.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp555.000" }).waitFor();
+  flow.push(["PIM-01: Tarik Permintaan: the normal price is back and the untouched sheet takes the whole amount", !/Diskon menunggu persetujuan|Isian Anda tetap/.test(await main(ask.p))]);
+  // Only the line that waits: nothing can be paid yet, so there is no button that must fail.
+  await discounted(true);
+  await ask.p.getByText("Belum ada yang bisa dibayar: diskon di tagihan ini masih menunggu persetujuan.").waitFor();
+  flow.push(["PIM-01: nothing can be paid yet: a sentence and no Terima", (await ask.p.getByRole("button", { name: /^Terima / }).count()) === 0]);
+  for (const w of [390, 1440]) {
+    await ask.p.setViewportSize({ width: w, height: 900 });
+    await ask.p.waitForTimeout(250);
+    await measure(ask.p, `diskon-belum-bisa-${w}`, `diskon-belum-bisa-${w}`);
+  }
+  await ask.p.getByRole("button", { name: "Tarik Permintaan" }).click();
+  await take.getByRole("button", { name: "Tarik Permintaan" }).click();
+  await ask.p.getByRole("form", { name: "Terima pembayaran" }).getByRole("button", { name: "Terima Rp333.000" }).waitFor();
+  flow.push(["PIM-01: the withdrawn request opens the payment of the whole line", true]);
+  // A colleague takes a part on another screen; this page has not read it yet, so its press is refused. The refusal leaves when the page has the new balance.
+  const third = await discounted();
+  await mate.p.goto(`${BASE}${third}`);
+  const other = mate.p.getByRole("form", { name: "Terima pembayaran" });
+  await other.waitFor(); await loaded(mate.p);
+  const swipe = async (at: typeof other, amount: string, trace: string) => {
+    await at.getByRole("group", { name: "Metode bayar 1" }).getByRole("button", { name: "EDC" }).click();
+    await at.getByLabel("Jumlah EDC").fill(amount);
+    await at.getByLabel("Bank").first().fill("BCA");
+    await at.getByLabel("Nomor trace").fill(trace);
+  };
+  await swipe(other, "100000", "000201");
+  await ask.p.reload();
+  await half.waitFor(); await loaded(ask.p);
+  await swipe(half, "222000", "000202");
+  await other.getByRole("button", { name: "Terima Rp100.000" }).click();
+  await mate.p.getByRole("region", { name: "Pembayaran diterima" }).waitFor();
+  await half.getByRole("button", { name: "Terima Rp222.000" }).click();
+  const no = ask.p.getByText("Jumlah melebihi yang bisa dibayar sekarang. Baris yang diskonnya masih menunggu persetujuan belum bisa dibayar.");
+  await no.waitFor();
+  await ask.p.getByText("Baru Rp122.000 yang bisa dibayar: diskon di tagihan ini masih menunggu persetujuan.").waitFor({ timeout: 60_000 });
+  const after = [(await no.count()) === 0, (await value("Jumlah EDC")).replace(".", ""), await value("Nomor trace"), await half.getByText("Jumlahnya melebihi yang bisa dibayar sekarang.").count()];
+  flow.push(["PIM-01: the refusal leaves with the balance it spoke of; what was typed stays", after.join("|") === "true|222000|000202|1" ? true : { ok: false, after }]);
+  // The manager says no: the line is at its normal price and can be paid.
+  await mgr.p.goto(`${BASE}/persetujuan`);
+  await mgr.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(mgr.p);
+  await mgr.p.getByRole("table", { name: "Permintaan menunggu" }).getByRole("row").filter({ hasText: "Ditunggu di kasir" }).first().getByRole("link").first().click();
+  await mgr.p.getByRole("button", { name: "Tolak" }).first().waitFor(); await loaded(mgr.p);
+  await mgr.p.getByRole("button", { name: "Tolak" }).first().click();
+  await mgr.p.getByLabel("Alasan penolakan").first().fill("Diskon tidak sesuai aturan");
+  await mgr.p.waitForTimeout(600);
+  await mgr.p.getByRole("button", { name: "Tolak" }).last().click();
+  current = ask.p;
+  await ask.p.getByText("Sekarang bisa dibayar Rp455.000. Isian Anda tetap. Sesuaikan jumlahnya sebelum menerima uang.").waitFor({ timeout: 60_000 });
+  const refused = await main(ask.p);
+  flow.push(["PIM-01: the manager rejects: the normal price stays, the typed fields too, and no refusal is left", !/[Dd]iskon (di tagihan ini masih )?menunggu persetujuan|melebihi/.test(refused) && (await value("Nomor trace")) === "000202" && (await value("Jumlah EDC")).replace(".", "") === "222000" ? true : { ok: false, refused }]);
+  for (const w of [390, 1440]) {
+    await ask.p.setViewportSize({ width: w, height: 900 });
+    await ask.p.waitForTimeout(250);
+    await measure(ask.p, `diskon-ditolak-${w}`, `diskon-ditolak-${w}`);
+  }
+  await half.getByLabel("Jumlah EDC").fill("455000");
+  await half.getByRole("button", { name: "Terima Rp455.000" }).click();
+  await ask.p.getByRole("region", { name: "Pembayaran diterima" }).waitFor();
+  flow.push(["PIM-01: after the no the whole rest is taken", /Lunas/.test(await main(ask.p))]);
+  await mate.c.close();
+  await ask.c.close();
   await mgr.c.close();
 
   // The cashier sees the corrected BC on the Atribusi BC card, at 390 and 1440.

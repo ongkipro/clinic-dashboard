@@ -14,6 +14,9 @@ import { patientMedicines } from "../../src/modules/clinical/intake/medicines";
 import { activeContext } from "../../src/modules/org/context/context";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { dayList } from "../../src/modules/visits/day-list";
+import { arrivalFacts, closingOpen, today, visitsUndone } from "../../src/modules/visits/visits";
+import { examQueue } from "../../src/modules/clinical/exam/exam";
+import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -154,5 +157,58 @@ describe("Daftar Cadangan", () => {
     const list = await as(who.doc, (db) => dayList(db, A.b1, day(0)));
     const p = (await h.admin.query(`select id from patients where tenant_id = $1 and full_name = 'Pasien Alergi'`, [A.tenantId])).rows[0].id as string;
     expect(list.rows.find((r) => r.patient_name === "Pasien Alergi")!.medicines).toEqual(await as(who.doc, (db) => patientMedicines(db, p)));
+  });
+});
+
+// RAM-09 (0673): the lists of today read a range of time; what "today" is stays the day of the branch, to the minute, two hours ahead of Jakarta.
+describe("the edges of the day", () => {
+  it.each(["Asia/Jayapura", "Asia/Jakarta"])("closed yesterday 23.59 is not of today, today 00.00 is; an open visit of yesterday stays on Hari Ini only (%s)", async (tz) => {
+    const t = await tenant();
+    await h.admin.query(`update branches set timezone = $2 where id = $1`, [t.b1, tz]);
+    const mgr = await person(t, "manager"), doc = await person(t, "doctor"), bc = await person(t, "bc");
+    const at = async (name: string, inAt: string, outAt: string | null) => {
+      const pt = await patient(t, name);
+      const clock = `((now() at time zone '${tz}')::date::timestamp`; // midnight of the branch
+      const id = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, ${clock} + $5::interval) at time zone '${tz}') returning id`,
+        [t.tenantId, t.b1, pt, mgr.staffId, inAt])).rows[0].id as string;
+      if (outAt) await h.admin.query(`update visits set closed_at = ${clock} + $2::interval) at time zone '${tz}', closed_by = checked_in_by where id = $1`, [id, outAt]);
+      return id;
+    };
+    const old = await at("Tutup Kemarin", "-3 hours", "-1 second"), edge = await at("Tutup Awal Hari", "-3 hours", "0"), open = await at("Buka Kemarin", "-3 hours", null), now = await at("Datang Awal Hari", "0", null);
+    const name = (id: string) => ({ [old]: "old", [edge]: "edge", [open]: "open", [now]: "now" })[id];
+    const names = (ids: string[]) => ids.map(name).sort();
+    expect(names((await as(mgr, (db) => today(db, t.b1))).visits.map((v) => v.id))).toEqual(["edge", "now", "open"]);
+    expect(names(Object.keys((await as(mgr, (db) => arrivalFacts(db, t.b1))).visits))).toEqual(["edge", "now", "open"]);
+    expect(names((await as(doc, (db) => examQueue(db, t.b1))).visits.map((v) => v.id))).toEqual(["edge", "now"]);
+    expect(names((await as(bc, (db) => db.query(`select pendampingan_visits($1) as r`, [t.b1]))).rows[0].r.visits.map((v: { id: string }) => v.id))).toEqual(["edge", "now"]);
+  });
+  it("visits_undone is the old loop in one read: the same visits, for the readers of Hari Ini at their branch", async () => {
+    const t = await tenant();
+    const own = await person(t, "owner"), fo = await person(t, "fo_cashier"), fo2 = await person(t, "fo_cashier", t.b2), doc = await person(t, "doctor"), fh = await person(t, "facility_head");
+    const v = await as(own, (db) => publish(db, { kind: "service", code: "BELUM" }, { name: "Facial Belum", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 100_000, category: "facial", prep_min: 0, treatment_min: 30,
+      buffer_min: 0, indications: "Indikasi", consent_template: "Templat", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan baru"));
+    if (v.approvalId) await as(fh, (db) => db.query(`select approval_decide($1, true, null)`, [v.approvalId]));
+    const visits: string[] = [];
+    for (const paid of [true, true, false]) {
+      const pt = await patient(t, `Belum ${n}`), visit = await walkIn(t, pt, t.b1);
+      visits.push(visit);
+      if (!paid) continue;
+      const { invoiceId } = await as(fo, (db) => openKasirInvoice(db, key(), { patientId: pt, visitId: visit }));
+      await as(fo, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: v.itemId, quantity: 1 }]));
+      await as(fo, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 100_000, cashTendered: 100_000 }]));
+    }
+    // paid and nothing owed: asked, and answered with nothing
+    const plain = await walkIn(t, await patient(t, "Tanpa Sisa"), t.b1);
+    await h.admin.query(`update visits set payment = 'done' where id = $1`, [plain]);
+    const loop = await as(fo, async (db) => {
+      const out: string[] = [];
+      for (const x of (await today(db, t.b1)).visits) if (!x.closedAt && x.payment === "done" && x.treatment === "not_started" && (await closingOpen(db, x.id)).undone.length > 0) out.push(x.id);
+      return out;
+    });
+    expect(loop.sort()).toEqual(visits.slice(0, 2).sort()); // the old loop finds the two that were paid
+    expect((await as(fo, (db) => visitsUndone(db, t.b1))).sort()).toEqual(loop);
+    expect(await code(as(doc, (db) => visitsUndone(db, t.b1)))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(fo2, (db) => visitsUndone(db, t.b1)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(who.bown, (db) => visitsUndone(db, t.b1)))).toBe("ERR_NOT_FOUND");
   });
 });

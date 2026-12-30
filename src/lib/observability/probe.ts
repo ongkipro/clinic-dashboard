@@ -13,8 +13,8 @@ const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosnif
 export const OPS_SQL = `SELECT jsonb_set(ops_health_snapshot(), '{backup,wal_stats_reset_at}', coalesce(to_jsonb(a.stats_reset), 'null'::jsonb)) AS s
   FROM pg_catalog.pg_stat_archiver a`;
 
-// The connect is bounded like probeDatabase (src/app/api/health/db/check.ts): the shared app pool has no connectionTimeoutMillis, so a
-// saturated pool must not queue a probe without limit. A connection that arrives after the deadline is released at once.
+// The connect is bounded like probeDatabase (src/app/api/health/db/check.ts): the shared app pool (20 connections unless
+// APP_POOL_MAX says otherwise) lets a caller wait 8 s, longer than a probe may take. A connection that arrives after the deadline is released at once.
 export async function readOps(pool: pg.Pool, timeoutMs = 2500): Promise<OpsSnapshot | null> {
   const limit = Math.max(100, Math.min(10_000, Math.floor(timeoutMs)));
   let timer: ReturnType<typeof setTimeout> | undefined;

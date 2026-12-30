@@ -12,12 +12,13 @@ import { BRANCH_CLOSED, CLINIC_CLOSED, SENT_BEFORE } from "../../../lib/refusal-
 import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { callTicket, type Found, pairDisplay, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../../modules/visits/queue/queue";
+import { callTicket, type Found, pairDisplay, queueBoard, revokeDisplay, searchPatients, seenCall, skipTicket, walkIn } from "../../../modules/visits/queue/queue";
 import { setDelay } from "../../../modules/visits/waiting/waiting";
 import { type Places, walkInBooked, walkInPlaces } from "../../../modules/visits/walk-in/walk-in";
 import { arrivalFactsOrNull, setPurpose, today, type VisitFacts } from "../../../modules/visits/visits";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
+import { calledMeanwhile } from "./call-again-text";
 import { PURPOSE, time, ZONE } from "./labels";
 import { nAfter } from "../kasir/retry";
 
@@ -28,7 +29,7 @@ export type Arrived = { patient: string; missing: string[]; complaint?: string |
 // `asked`: the service and the count of answers the places were read for, so a late answer for another service is never shown.
 export type PlacesState = { asked?: string; places?: Places; error?: string };
 // `given`: the last answer (`n`) of a walk-in that gave a number; it stays through later refusals (purposeNow, labels.ts).
-export type QueueState = { arrived?: Arrived; given?: number; error?: string; ok?: string; n?: number; number?: string; starts?: string; link?: string; booking?: Booking };
+export type QueueState = { arrived?: Arrived; given?: number; error?: string; ok?: string; n?: number; number?: string; starts?: string; link?: string; booking?: Booking; again?: string }; // `again`: the room of the question after called_meanwhile
 export type FindState = { error?: string; matches?: Found[]; more?: boolean; q?: string; n?: number };
 
 const COPY: Record<string, string> = {
@@ -45,6 +46,7 @@ const COPY: Record<string, string> = {
   booked_visit: "Pasien ini datang untuk janji, jadi keperluannya mengikuti layanan janjinya.",
   already_closed: "Kunjungan ini sudah ditutup. Muat ulang halaman.",
   already_skipped: "Nomor ini sudah dilewati.",
+  called_meanwhile: "Nomor ini baru saja dipanggil orang lain. Muat ulang halaman sebelum memanggil lagi.",
   ticket_done: "Kunjungan nomor ini sudah selesai.",
   already_revoked: "Layar ini sudah dicabut.",
   slot_taken: "Tempat itu baru saja terisi. Pilih waktu lain di daftar yang baru.",
@@ -162,7 +164,21 @@ export async function callAction(prev: QueueState, f: FormData): Promise<QueueSt
   const ticket = str(f, "ticket");
   const room = str(f, "room");
   if (!UUID.test(ticket) || !UUID.test(room)) return stay(prev, { error: COPY.ERR_NOT_FOUND });
-  return write(prev, f, async (db, key) => { await callTicket(db, key, ticket, room); }, "Dipanggil.");
+  let meanwhile = false;
+  const s: QueueState = await write(prev, f, async (db, key) => {
+    try {
+      await callTicket(db, key, ticket, room, seenCall(str(f, "seen_at"), str(f, "seen_room")), str(f, "again") === "on");
+    } catch (e) {
+      meanwhile = (e as { reason?: string }).reason === "called_meanwhile";
+      throw e;
+    }
+  }, "Dipanggil.");
+  if (!meanwhile) return s;
+  // Who called it, where to and when: read after the refusal, in a transaction of its own. A failed read keeps the plain sentence.
+  const c = await ctxOr(prev, f);
+  const board = "stop" in c ? null : await withTenantContext(await appPool(), c.ctx, (db) => queueBoard(db, branchOf(f))).catch(() => null);
+  const t = board?.tickets.find((x) => x.id === ticket);
+  return { ...s, ...calledMeanwhile(t && { number: t.number, room: t.roomName, by: t.calledBy ?? null, at: t.calledAt && time(t.calledAt, board!.timezone) }, board?.rooms.find((r) => r.id === room)) };
 }
 export async function skipAction(prev: QueueState, f: FormData): Promise<QueueState> {
   const ticket = str(f, "ticket");

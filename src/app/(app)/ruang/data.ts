@@ -43,18 +43,19 @@ async function optional<T>(db: Db, reader: string, fn: () => Promise<T>): Promis
 // `waits`: what each start still waits for (null: nobody is called ready, arrival decides). `allergies`: the recorded allergy answers of each open
 // visit's patient, by visit (null: not read, the page says so). `answers`: for one without any, whether the patient was asked.
 // `additions`: plan_item_ids added by an approved mid-visit addition request (never treated as not_chosen when the initial bill is already paid).
-export type ListData = Base | { kind: "ok"; list: RoomList; waits: Waits | null; allergies: Map<string, string[]> | null; answers?: Map<string, AllergyAnswer> | null; additions?: Set<string> | null };
+// `ctx`: the context the buttons of a row post.
+export type ListData = Base | { kind: "ok"; ctx?: RenderedContext; list: RoomList; waits: Waits | null; allergies: Map<string, string[]> | null; answers?: Map<string, AllergyAnswer> | null; additions?: Set<string> | null };
 export async function loadList(): Promise<ListData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   return withTenantContext(await appPool(), x.c, async (db) => {
     const list = await roomList(db);
     const open = list.visits.filter((v) => !v.closed).map((v) => v.visit_id);
-    if (open.length === 0) return { kind: "ok" as const, list, waits: null, allergies: null, additions: new Set<string>() };
+    if (open.length === 0) return { kind: "ok" as const, ctx: renderedContext(x.c), list, waits: null, allergies: null, additions: new Set<string>() };
     // Reuse only a successful lookup in this transaction. Each optional reader can still fail independently.
     let rows: VisitPatient[] | undefined;
     const patients = async () => rows ??= (await db.query<VisitPatient>(`select id, patient_id from visits where id = any($1::uuid[])`, [open])).rows;
-    return { kind: "ok" as const, list, waits: await optional(db, "waits", () => treatmentWaits(db)),
+    return { kind: "ok" as const, ctx: renderedContext(x.c), list, waits: await optional(db, "waits", () => treatmentWaits(db)),
       allergies: await optional(db, "allergies", async () => allergiesOf(db, await patients())),
       answers: await optional(db, "allergy-answers", async () => answersOf(db, await patients())),
       additions: await optional(db, "additions", () => additionsOf(db, x.c.tenantId, open)) };

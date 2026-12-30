@@ -10,7 +10,7 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { arrivalFacts, cancelArrival, checkIn, checkInFriends, closeVisit, closingOpen, today } from "../../../src/modules/visits/visits";
+import { arrivalFacts, cancelArrival, checkIn, checkInFriends, closeVisit, closingOpen, today, visitsUndone } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -136,12 +136,13 @@ export default defineCases(
       const v = await victim(env);
       const me = env.actor.tenantId;
       const left = await outcome(as(env, me, (db) => closingOpen(db, v.visit))); // 0229: before the visit closes below
+      const undone = await outcome(as(env, me, (db) => visitsUndone(db, env.victim.branchId))); // 0673
       const c = as(env, me, (db) => checkIn(db, crypto.randomUUID(), v.appt));
       const check = await outcome(c);
       const close = await outcome(as(env, me, (db) => closeVisit(db, crypto.randomUUID(), v.visit)));
       const undo = await outcome(as(env, me, (db) => cancelArrival(db, crypto.randomUUID(), v.undoVisit, "wrong_patient")));
       const friends = await outcome(as(env, me, (db) => checkInFriends(db, crypto.randomUUID(), v.pair))); // 0560: Datang Semua
-      return { attempts: { left, check, close, undo, friends }, body: { left, check, close, undo, friends, appt: check === "done" ? v.appt : null } };
+      return { attempts: { left, undone, check, close, undo, friends }, body: { left, undone, check, close, undo, friends, appt: check === "done" ? v.appt : null } };
     },
   },
 );

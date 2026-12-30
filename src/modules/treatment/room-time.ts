@@ -8,10 +8,14 @@ import type { ExecutionState, Stage } from "./treatment";
 import { signNote, type TreatmentRecord } from "./record";
 
 export const TIMED: readonly Stage[] = ["anesthesia", "recovery"];
+/** Its minutes count and can be set: the two stages, and a drip that runs (0674). */
+export const timed = (r: Pick<Running, "stage" | "infusion_started_at">) => TIMED.includes(r.stage) || !!r.infusion_started_at;
 export type Running = {
   execution_id: string; visit_id: string; plan_item_id: string; patient_name: string; treatment: string; state: ExecutionState; stage: Stage; stage_started_at: string; paused_at: string | null;
   room: string | null; performer: string | null; assistant_id: string | null; assistant: string | null; /** The target of this stage. */ minutes: number | null;
   /** The minutes this clinic used last for the same service and stage. */ usual: number | null; may_assist: boolean; waits_doctor: string | null;
+  /** Where she is now (0674); `room` is its name. */ room_id: string | null; /** Who has the patient; performer and commission stay as they are. */ holder_id: string | null; holder: string | null; holder_since: string | null; holder_note: string | null; holder_note_by: string | null;
+  due_at: string | null; infusion_started_at: string | null; last_observed_at: string | null;
 };
 export type RunningNow = { now: string; running: Running[] };
 export const runningNow = (db: pg.ClientBase, visitId?: string) => read<RunningNow>(db, `select treatment_running($1) as r`, [visitId ?? null]);

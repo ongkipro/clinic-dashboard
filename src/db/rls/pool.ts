@@ -2,15 +2,17 @@
 // passes assertAppRole; otherwise it is closed and startup fails.
 import pg from "pg";
 import { APP_GROUP_ROLE, assertAppRole, type GroupRole, withoutRow } from "./context";
+import { setShare, type Share } from "./share";
 
 type Kept = { of: string; pool: Promise<pg.Pool> };
-const HOLDER = Symbol.for("clinic-dashboard.dev-pools");
+const HOLDER = Symbol.for("clinic-dashboard.pools");
 
-/** One pool per process and `name` under `next dev`. A saved file evaluates its importers again; each evaluation opened pools of its own beside
- *  the old ones, until the database had no connection left. The kept pool is the one that passed its role check; other settings (`of`: login,
- *  limit, group) open a new one and close the old. Outside development this only calls `open`: a server evaluates a module once. */
+/** One pool per process and `name`. The built server holds this module twice, once for pages and actions and once for route handlers (two runtimes
+ *  in .next/server/chunks), and `next dev` evaluates it again after every saved file; each evaluation opened pools of its own beside the others.
+ *  The kept pool is the one that passed its role check; other settings (`of`: login, limit, group, share) open a new one and close the old.
+ *  In tests this only calls `open`: every test file has its own database. */
 export function onePool(name: string, of: unknown, open: () => Promise<pg.Pool>): Promise<pg.Pool> {
-  if (process.env.NODE_ENV !== "development") return open();
+  if (process.env.NODE_ENV === "test") return open();
   const holder = globalThis as { [HOLDER]?: Map<string, Kept> };
   const kept = (holder[HOLDER] ??= new Map<string, Kept>());
   const was = kept.get(name);
@@ -25,9 +27,14 @@ export function onePool(name: string, of: unknown, open: () => Promise<pg.Pool>)
   return pool;
 }
 
-/** `name`: this pool's own name in the process (onePool). Without it every call opens a pool. */
-export function openAppPool(config: pg.PoolConfig, group: GroupRole = APP_GROUP_ROLE, name?: string): Promise<pg.Pool> {
-  return name ? onePool(name, [config, group], () => open(config, group)) : open(config, group);
+/** `name`: this pool's own name in the process (onePool). Without it every call opens a pool. `share`: how much of it one clinic may hold (share.ts). */
+export function openAppPool(config: pg.PoolConfig, group: GroupRole = APP_GROUP_ROLE, name?: string, share?: Share): Promise<pg.Pool> {
+  const checked = async () => {
+    const pool = await open(config, group);
+    if (share) setShare(pool, share);
+    return pool;
+  };
+  return name ? onePool(name, [config, group, share], checked) : checked();
 }
 
 /** No wait without end: a screen that waits for a free connection, or a save that waits for a lock somebody forgot, gets its answer ("belum

@@ -20,7 +20,7 @@ import { helperAction, targetAction, waitAction } from "./room-time-actions";
 
 const MINUTES = [20, 30, 45, 60];
 /** `usual`: the minutes this clinic used last for the same service; without it the field starts empty. */
-export function TargetForm({ ctx, execution, minutes, usual, name }: { ctx: RenderedContext; execution: string; minutes: number | null; usual: number | null; name: string }) {
+export function TargetForm({ ctx, execution, minutes, usual, name, drip = false }: { ctx: RenderedContext; execution: string; minutes: number | null; usual: number | null; name: string; /** counted from Mulai Infus */ drip?: boolean }) {
   const [s, act] = useActionState<PaperState, FormData>(useSaid(targetAction), {});
   const [typed, setTyped] = useState(String(minutes ?? usual ?? ""));
   const [open, setOpen] = useState(false);
@@ -29,7 +29,7 @@ export function TargetForm({ ctx, execution, minutes, usual, name }: { ctx: Rend
   if (!open) return <Button ref={openerRef} type="button" variant="outline" aria-label={`${word} ${name}`} onClick={() => setOpen(true)} className={CLINICAL_CONTROL}>{word}</Button>;
   return (
     <form ref={formRef} action={act} aria-label={`Waktu ${name}`} className="order-last grid min-w-0 basis-full gap-2 border-t border-border pt-4">
-      <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="execution" value={execution} />
+      <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="execution" value={execution} />{drip && <input type="hidden" name="drip" value="1" />}
       <div className="flex min-w-0 flex-wrap items-end gap-2">
         <Field label="Berapa menit" className="w-32">{(c) => <FormInput {...c} name="minutes" lock="digits" maxLength={3} value={typed} onChange={(e) => setTyped(e.target.value)} className="min-h-[var(--target-clinical)]" />}</Field>
         <span role="group" aria-label="Pilihan menit" className="flex min-w-0 flex-wrap gap-2">

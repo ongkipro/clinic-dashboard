@@ -152,7 +152,7 @@ try {
   current = d;
   d.on("console", onConsole);
   await signIn(d, seed.people.doc.email, true);
-  await d.goto(`${BASE}/pemeriksaan`);
+  await d.goto(`${BASE}/pemeriksaan?tampil=semua`);
   await d.getByRole("heading", { name: "Antrean Dokter", level: 1 }).waitFor();
   await d.getByRole("link", { name: /Dewi Diperiksa/ }).first().waitFor(); await loaded(d);
   const list = await main(d);

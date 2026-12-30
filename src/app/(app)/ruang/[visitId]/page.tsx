@@ -32,7 +32,7 @@ import { clockAt } from "../../branch-time";
 import { loadRunning, RunningNow, runningOf } from "../running";
 import { loadSpots, SpotLine, TestSpotSection } from "../test-spot";
 import { ExtraMaterialForm, FinishForm, OpenRequestForm, StartForm, TimerControls } from "../forms";
-import { ADDITIONS_UNREAD, BLOCKER_LABEL, consentOpen, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { ADDITIONS_UNREAD, BLOCKER_LABEL, consentOpen, hour, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
 import { RoomSoon } from "../../antrean/room-soon";
 import { AboutPatient } from "../../pasien/about";
 import { FreeCareMark } from "../free-care";
@@ -40,6 +40,7 @@ import { PaidEarlierNote } from "../../paid-earlier";
 import { KitNotice } from "../kit-notice";
 import { NoBranch } from "../no-branch";
 import { VisitRoomForm } from "../record-forms";
+import { HandForm } from "../take-forms";
 import { FinishedRecord, loadRecord } from "../record-sections";
 import { hasAuthenticator } from "../step-up";
 import { batchText, openVialLine, withChoice } from "../record-text";
@@ -51,7 +52,7 @@ import { DoctorOrder, LastTreatments, loadLast, loadSessionPhotos } from "../las
 import { laterStage, mayBeAdded } from "../order";
 import { track } from "../track";
 import { Observations } from "../observations";
-import { REPORT_DEVICE } from "../../logbook/alat/link";
+import { reportDevice } from "../../logbook/alat/link";
 import { MadeNotice } from "../made-notice";
 import { VialNotices } from "./vial";
 import { VisitStartCard, VisitStartProvider } from "../visit-start";
@@ -126,7 +127,6 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   // A product nobody started is handed over by the pharmacy, so it is no treatment card. A doctor, or a nurse under a doctor, may still use it here (DEC-065).
   const products = v.items.filter((i) => i.kind === "product" && !i.execution);
   const treatments = v.items.filter((i) => !products.includes(i));
-  const waitingRoom = !v.visit.closed && treatments.length > 0 && treatments.every((i) => !i.execution);
   const isAddition = (i: Item) => mayBeAdded(i.plan_item_id, d.additions);
   const refused = (i: Item) => i.blockers.includes("consent_refused"); // 0248: nothing to start, and nothing else is asked for it
   const skipped = (i: Item) => refused(i) || withChoice(i.blockers, v.visit.steps, isAddition(i)).includes("not_chosen"); // planned, but not on the paid bill: only Tanpa Tagihan stays
@@ -134,6 +134,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   // What unstarted treatments still wait for (whether none began yet, or another waits after one finished), without refused or not-taken ones and those of a later stage.
   const later = laterStage(treatments, d.additions);
   const leftToStart = !v.visit.closed && running.length === 0 ? treatments.filter((i) => !i.execution && !skipped(i) && !later(i)) : [];
+  // Also between two treatments: she waits in a room, with somebody or free.
+  const waitingRoom = !v.visit.closed && treatments.length > 0 && (treatments.every((i) => !i.execution) || leftToStart.length > 0);
+  // Who has her and where she is (0674); before anybody touched the visit nothing is set.
+  const has = v.held;
+  const placed = has?.room_id ?? v.assigned?.room_id ?? null;
+  const keeper = has !== undefined ? has?.staff_id ?? null : v.assigned?.staff_id ?? null;
+  const used = new Set(running.flatMap((i) => notes?.items.find((x) => x.plan_item_id === i.plan_item_id)?.lines.map((l) => l.device_id) ?? []));
   const waitsFor = leftToStart.flatMap((i) => withChoice(i.blockers, v.visit.steps, isAddition(i)));
   const t = track({ steps: v.visit.steps, closed: v.visit.closed, blocker: v.visit.blocker }, waitsFor, leftToStart.some((i) => i.blockers.length === 0), leftToStart.length > 0);
   const live = running.length > 0 && !v.visit.closed ? await loadRunning(v.visit.id) : null;
@@ -307,7 +314,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       {/* The room's 52 px targets (--target-clinical) for the header's back link too. */}
       <div className="min-w-0 [--target:var(--target-clinical)]">
         <PageTitle avatar title={v.patient.name} subtitle={[v.patient.mrn, born ? `Lahir ${born}` : "Tanggal lahir belum tercatat"].join(" · ")} back={{ label: "Ruang Tindakan", href: "/ruang" }}
-          secondary={[...visitLinks(d.role, v.visit.id, v.patient.id, "ruang"), REPORT_DEVICE]}
+          secondary={[...visitLinks(d.role, v.visit.id, v.patient.id, "ruang"), reportDevice(v.visit.id, used.size === 1 ? [...used][0] : undefined)]}
           status={v.visit.closed ? { tone: "neutral", label: "Kunjungan selesai" } : undefined} />
       </div>
       <Suspense fallback={null}><OpenComplaint patient={v.patient.id} name={v.patient.name} /></Suspense>
@@ -333,11 +340,18 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           </div>
           {waitingRoom && (
             <div className={`${CLINICAL_CARD} gap-3 ${ROOM_BUTTONS} @t3/page:grid-cols-[minmax(0,1fr)_auto] @t3/page:items-center`}>
-              <p className={muted}>{[roomName(v.assigned?.room_id) ?? "Ruang belum ditentukan", v.assistants.find((p) => p.staff_id === v.assigned?.staff_id)?.name ?? "petugas belum ditentukan"].join(", ")}</p>
-              <VisitRoomForm ctx={d.ctx} visit={v.visit.id} rooms={v.rooms} people={v.assistants.map((p) => ({ id: p.staff_id, name: p.name }))} now={v.assigned} />
+              <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+                <p className={muted}>{[roomName(placed) ?? "Ruang belum ditentukan", keeper === d.staffId && has ? `Anda, ${hour(has.since, tz)}` : has?.name ?? v.assistants.find((p) => p.staff_id === keeper)?.name ?? "petugas belum ditentukan"].join(", ")}</p>
+                {has?.note && <p className="m-0 text-sm">{`Pesan dari ${has.note_by}: ${has.note}`}</p>}
+              </div>
+              <div className="flex min-w-0 flex-wrap items-start gap-2">
+                <VisitRoomForm ctx={d.ctx} visit={v.visit.id} rooms={v.rooms} people={v.assistants.map((p) => ({ id: p.staff_id, name: p.name }))} now={{ room_id: placed, staff_id: keeper }} seen={has === undefined ? undefined : keeper ?? ""} />
+                {has && keeper === d.staffId && <HandForm ctx={d.ctx} visit={v.visit.id} name={v.patient.name} me={d.staffId} people={v.assistants.filter((p) => p.staff_id !== d.staffId).map((p) => ({ id: p.staff_id, name: p.name }))} />}
+              </div>
             </div>
           )}
-          <RunningNow view={v} live={live} ctx={d.ctx} />
+          <RunningNow view={v} live={live} ctx={d.ctx} me={d.staffId} tz={tz}
+            warn={running[0] && <Suspense fallback={null}><RoomSoon visit={v.visit.id} item={running[0].plan_item_id} rooms={v.rooms.filter((r) => r.id !== live?.running[0]?.room_id)} tz={tz} /></Suspense>} />
         </div>
       </header>
       <VialNotices ctx={d.ctx} vials={d.vials} />
@@ -345,7 +359,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
       {!v.visit.closed && treatments.some((i) => i.execution?.state !== "finished") && <Suspense fallback={null}><KitNotice /></Suspense>}
       <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4", vials && "@t3/page:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]", beside && "@t5/page:grid-cols-[minmax(0,1fr)_26em] @t6/page:grid-cols-[minmax(0,1fr)_34em]")}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <VisitStartProvider key={v.visit.id} planned={v.rooms.some((r) => r.id === v.assigned?.room_id) ? v.assigned!.room_id! : ""}>
+      <VisitStartProvider key={v.visit.id} planned={v.rooms.some((r) => r.id === placed) ? placed! : ""}>
       {!v.visit.closed && <SameVisitOrder notes={notes} open={treatments.filter((i) => i.execution?.state !== "finished" && !(!i.execution && skipped(i))).map((i) => i.plan_item_id)} />}
       {treatments.length === 0 && <p className={`${muted} ${CLINICAL_CARD}`}>Belum ada item rencana tindakan untuk pasien ini.</p>}
       {(treatments.some(canStart) || products.some(canStart) && ["doctor", "nurse"].includes(d.role)) && <VisitStartCard rooms={v.rooms} follows={v.items.some((i) => canStart(i) && startable(v, i.plan_item_id).length > 0)} />}

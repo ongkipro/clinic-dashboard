@@ -41,6 +41,7 @@ const ring: Case = {
 
 const CASES: Record<string, Case> = {
   leave_requested: state("leave_requests", "pending", "approved"),
+  approval_waiting_now: state("approvals", "pending", "approved"),
   commission_question: state("commission_questions", "open", "answered"),
   credential_expiry: {
     make: (x) => x.add("staff_credentials", { id: x.s, state: "verified" }),
@@ -130,9 +131,9 @@ const CASES: Record<string, Case> = {
 // Kinds that end by a function of their own; a kind nobody ends is a decision, named here with its reason.
 const OWN = ["allergy_reported", "breach_late", "breach_near", "clinical_request_pending", "complaint_contact_due", "complaint_contact_late", "complaint_klinis", "complaint_layanan", "complaint_overdue",
   "contact_request_new", "control_asked", "credential_waiting", "data_request_late", "data_request_near", "exam_handed_over", "followup_unreached", "goods_request", "incident_reported", "intake_ready",
-  "lead_given", "lead_waiting", "online_check_late", "online_check_new", "online_check_red", "patient_page_request", "record_copy_checked", "record_copy_wanted", "resource_out", "room_refill", "site_domain_broken",
+  "lead_given", "lead_waiting", "online_check_late", "online_check_new", "online_check_red", "patient_page_request", "record_copy_checked", "record_copy_wanted", "resource_out", "room_patient_changed", "room_refill", "site_domain_broken",
   "site_domain_failed", "staff_left", "stock_arrived", "stock_empty", "stock_low", "stock_near_expiry", "stock_registration", "stock_vial_lapsed", "supervisor_chosen", "waba_name_declined", "waba_quality_low",
-  "waba_restricted"];
+  "waba_restricted", "visit_doctor_changed"]; // the last: visit_doctor_notices (0673), its case in tests/visits/visit-doctor.test.ts
 const BY_HAND: Record<string, string> = {
   account_recovery_issued: "somebody must look whether this was asked for", account_recovery_used: "somebody must look whether this was asked for",
   platform_recovery_issued: "somebody must look whether this was asked for", platform_recovery_used: "somebody must look whether this was asked for",
@@ -219,6 +220,27 @@ describe("one case per kind", () => {
       await set(table, s, change);
       expect(await open(id), kind).toBe(false);
     }
+  });
+
+  it("the time of a drip stays open in the treatment stage and ends with Selesai Infus (0674)", async () => {
+    const s = randomUUID();
+    const x: Ctx = { ...clinic, s, r: {}, add: add(clinic.t, clinic.b), set };
+    const item = await x.add("plan_items", { catalog_version_id: await x.add("catalog_versions", { category: "infusion" }) });
+    await x.add("visits", { id: s });
+    const e = await x.add("treatment_executions", { visit_id: s, plan_item_id: item, state: "started", stage: "procedure", stage_started_at: AGO(70) });
+    await x.add("treatment_observations", { visit_id: s, execution_id: e, kind: "start", recorded_at: AGO(60) });
+    const id = await x.add("notifications", { type: "room_time_over", recipient_role: "nurse", subject_kind: "visit", subject_id: s, created_at: AGO(5) });
+    await x.add("treatment_marks", { visit_id: s, execution_id: e, kind: "wait_doctor", is_on: true, set_at: new Date() }); // asks again, and it is still waited for
+    expect(await open(id)).toBe(true);
+    await x.add("treatment_observations", { visit_id: s, execution_id: e, kind: "end", recorded_at: new Date() });
+    expect(await open(id)).toBe(false);
+  });
+
+  it("notice_done keeps what 0674 and 0675 each put in: the later body holds the drip and the desk", async () => {
+    const body = (await h.admin.query(`select pg_get_functiondef('public.notice_done(public.notifications)'::regprocedure) as f`)).rows[0].f as string;
+    const line = (kind: string) => body.split(/^ +WHEN '/m).find((x) => x.startsWith(`${kind}'`)) ?? "";
+    expect(line("room_time_over")).toContain("treatment_infusion_since(e)");
+    expect(line("approval_waiting_now")).toContain("x.state = 'pending'");
   });
 
   it("a decision that is refused, or a money step that is taken back, asks again", async () => {

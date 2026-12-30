@@ -78,10 +78,18 @@ export async function followReaction(db: pg.ClientBase, key: string, executionId
   return { day: out.result, replayed: out.replayed };
 }
 
-/** The room and the person for a waiting patient; null takes one back. */
-export async function setVisitRoom(db: pg.ClientBase, key: string, visitId: string, roomId: string | null, staffId: string | null) {
-  const p = { room_id: roomId, staff_id: staffId };
+/** The room and the person; null takes one back. `seen`: who had the patient on the screen, so that a colleague's press in between refuses (0674); with it an
+ *  undefined room leaves her where she is. `note`: a message for who gets her, read in the room only. */
+export async function setVisitRoom(db: pg.ClientBase, key: string, visitId: string, roomId: string | null | undefined, staffId: string | null, more: { seen?: string | null; note?: string } = {}) {
+  const p: Record<string, Json> = { ...(roomId === undefined ? {} : { room_id: roomId }), staff_id: staffId, ...(more.seen === undefined ? {} : { seen_staff: more.seen }), ...(more.note ? { note: more.note } : {}) };
   const out = await command<string>(db, "treatment_room_set", key, { visit_id: visitId, room: p }, `select treatment_room_set($1, $2::jsonb) as r`, [visitId, JSON.stringify(p)]);
+  return { id: out.result, replayed: out.replayed };
+}
+
+/** Ambil, Ambil Alih and Lepas (0674): who has the patient; never who performed. `seen`: who had her on the screen. */
+export type Take = "take" | "over" | "release";
+export async function takeVisit(db: pg.ClientBase, key: string, visitId: string, what: Take, seen: string | null = null, note: string | null = null) {
+  const out = await command<string>(db, "treatment.take", key, { visit_id: visitId, do: what, seen, note }, `select treatment_take($1, $2, $3, $4) as r`, [visitId, seen, what, note]);
   return { id: out.result, replayed: out.replayed };
 }
 

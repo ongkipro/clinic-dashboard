@@ -11,6 +11,7 @@ const gate = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
 // redirect() / notFound() throw Next's control-flow errors in a request; here they throw a plain, recognisable error (as the T-113 / T-116 route tests do).
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }), // WorklistRefresh: the summary follows the day
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT ${to}`); },
   notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
   usePathname: () => "/ringkasan/cabang",

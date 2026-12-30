@@ -12,6 +12,7 @@ import { buttonVariants } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { BillSearch } from "./bill-search";
 import { loadQueue } from "./data";
 import { FindPatient, Found } from "./find-patient";
@@ -160,7 +161,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       </ListCard>
       </div>
   );
+  // Who is ready to pay appears by itself. FindPatient stands around the lists also when nothing waits: a refresh that brings the first
+  // patient, or takes the last, would otherwise draw the lists anew and drop what is typed in them.
   return (
+    <>
+    <WorklistRefresh />
     <ListPage as="section" title="Kasir" subtitle="Kunjungan yang siap ditagih dan tagihan yang baru selesai." tabs={SEGMENTS("kasir", d.role, keep)}
       branch={wide(d.role) && <BranchSelect ctx={d.ctx} branches={d.branches} active={q.branch.id} path="/kasir" />} state={{ kind: "rows" }}>
       {d.notes > 0 && (
@@ -175,8 +180,9 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           <Link href={`/piutang?${new URLSearchParams({ lihat: "refund", status: "siap", ...(wide(d.role) ? { cabang: q.branch.id } : {}) })}`} className={`${buttonVariants({ variant: "outline", size: "sm" })} no-underline`}>Buka Refund</Link>
         </p>
       )}
-      {waiting.length + unpaid.length === 0 ? lists : <FindPatient of={[...waiting, ...unpaid].map(key)} open={`/kasir/terbuka${keep}`}>{lists}</FindPatient>}
+      <FindPatient of={[...waiting, ...unpaid].map(key)} open={`/kasir/terbuka${keep}`}>{lists}</FindPatient>
     </ListPage>
+    </>
   );
 }
 

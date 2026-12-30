@@ -25,7 +25,7 @@ export async function noteAction(p: PaperState, f: FormData): Promise<PaperState
 export async function visitRoomAction(p: PaperState, f: FormData): Promise<PaperState> {
   const [visit, room, staff] = ["visit", "room", "staff"].map((k) => str(f, k));
   if (!UUID.test(visit)) return stay(p, "Kunjungan tidak ditemukan. Muat ulang halaman.");
-  return runPaper(p, f, "Ruang dan petugas disimpan.", { path, reasons }, (db, key) => setVisitRoom(db, key, visit, UUID.test(room) ? room : null, UUID.test(staff) ? staff : null));
+  return runPaper(p, f, "Ruang dan petugas disimpan.", { path, reasons }, (db, key) => setVisitRoom(db, key, visit, UUID.test(room) ? room : null, UUID.test(staff) ? staff : null, f.has("seen") ? { seen: str(f, "seen") || null } : {}));
 }
 
 export async function controlAction(p: PaperState, f: FormData): Promise<PaperState> {

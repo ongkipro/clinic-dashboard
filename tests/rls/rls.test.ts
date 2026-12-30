@@ -478,6 +478,10 @@ describe("functions (TEN-16)", () => {
     "pendampingan_visit(uuid)",
     "patient_cautions(uuid)",
     "patient_allergy_answers(uuid[])",
+    "exam_start(uuid,uuid,boolean)", // 0673: Mulai Pemeriksaan takes the patient, and the doctor of a visit
+    "visit_doctor_set(uuid,uuid,uuid,text)",
+    "visit_doctor_get(uuid)",
+    "room_call(uuid,uuid,timestamp with time zone,uuid,boolean)",
     "exam_open(uuid)", // T-052: Lembar Pemeriksaan (PR-10, CLIN-004, CLIN-012)
     "exam_save(uuid,jsonb)",
     "exam_save(uuid,jsonb,timestamp with time zone)", // 0662 (1a): refuses a draft changed since the page showed it
@@ -1201,6 +1205,7 @@ describe("functions (TEN-16)", () => {
     "kasir_queue(uuid)",
     "kasir_open_bills(uuid,integer)",
     "kasir_invoice_get(uuid)",
+    "kasir_waiting(uuid)", // 0675: what waits on one bill and who decides; the id and time only as approvals_read would show them
     "kasir_visit_lines(uuid)",
     "kasir_counter_items(uuid,text)",
     "kasir_former_prices(uuid,uuid[])", // P09 (0284): the old prices of a printed list
@@ -1386,6 +1391,7 @@ describe("functions (TEN-16)", () => {
     "processor_upsert(uuid,jsonb)",
     "queue_board(uuid)", // T-048: queue numbers, walk-in, paired displays (PR-71, DEC-058)
     "queue_call(uuid,uuid)",
+    "queue_call_seen(uuid,uuid,timestamp with time zone,uuid,boolean)", // 0673: refuses a call made since the page showed the number
     "queue_display_feed(text)",
     "queue_display_pair(uuid,text,text)",
     "queue_display_revoke(uuid)",
@@ -1414,6 +1420,7 @@ describe("functions (TEN-16)", () => {
     "visit_purpose_set(uuid,text)",
     "report_left_unserved(date,date,uuid)",
     "visits_today(uuid)",
+    "visits_undone(uuid)", // 0673: the readers of visits_today
     "booking_confirm(uuid)", // T-044: booking engine (PR-6, DEC-054)
     "booking_create(uuid,uuid,uuid,timestamp with time zone,uuid,text,text,text,text,boolean)",
     "appointment_move_slots(uuid,uuid,date,uuid)",
@@ -1434,7 +1441,8 @@ describe("functions (TEN-16)", () => {
     "visit_waits(uuid)", // 0539: who waits for whom, minutes only; front office, managers, Central CS, BC
     "visit_walk_in_booked(uuid,uuid,uuid,timestamp with time zone,uuid,boolean)", // 0530: a walk-in with a place, visit_actor and the booking writers
     "booking_first_elsewhere(uuid,uuid,date)", // 0530: first free time per other branch, the five booking writers
-    "rooms_booked_soon(uuid,uuid)", // 0530: doctor, nurse, therapist at the branch of the visit
+    "rooms_booked_soon(uuid,uuid)", // 0530, 0676: doctor, nurse, therapist; a visit of the active branch
+    "rooms_in_use(uuid,uuid)", // 0674: the same readers; rooms and times, no name
     "patient_last_with(uuid,uuid,uuid)", // 0520: who did it last, name and day
     "course_sources(uuid,uuid)", // 0560: what of a patient can be scheduled, the five booking roles; numbers, days and service names
     "course_book(uuid,uuid,text,uuid,uuid,jsonb,text,text)", // 0560: at most what is open, booking_create each, all or none
@@ -1667,6 +1675,7 @@ describe("functions (TEN-16)", () => {
     "control_lines(uuid)",
     "patient_treatment_records(uuid)",
     "treatment_room_set(uuid,jsonb)",
+    "treatment_take(uuid,uuid,text,text)", // 0674: who has the patient; doctor, nurse, therapist at their active branch
     "treatment_control_ask(uuid,text)",
     "control_request_close(uuid,text)",
     "control_request_list(uuid)",

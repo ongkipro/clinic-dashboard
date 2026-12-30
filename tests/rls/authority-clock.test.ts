@@ -189,6 +189,8 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["visit_walk_in/3", async () => ["select visit_walk_in(gen_random_uuid(), null, true)", []], ["fo_cashier"]],
     ["visit_walk_in/4", async () => ["select visit_walk_in(gen_random_uuid(), null, true, 'kontrol')", []], ["fo_cashier"]],
     ["queue_call", async () => ["select queue_call($1, gen_random_uuid())", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["queue_call_seen", async () => ["select queue_call_seen($1, gen_random_uuid(), null, null, false)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]], // 0673
+    ["visit_doctor_set", async () => ["select visit_doctor_set($1, null, null, null)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["queue_skip", async () => ["select queue_skip($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["queue_display_pair", async (t) => ["select queue_display_pair($1, 'TV uji', repeat('a', 64))", [t.branch]], ["manager"]],
     ["queue_display_revoke", async () => ["select queue_display_revoke($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
@@ -250,6 +252,8 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["intake_save (0662)", async () => ["select intake_save($1, '{}'::jsonb, '{}'::jsonb, now())", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["intake_send", async () => ["select intake_send($1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["exam_open", async () => ["select exam_open($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["exam_start", async () => ["select exam_start($1, null, false)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]], // 0673
+    ["room_call", async () => ["select room_call($1, gen_random_uuid(), null, null, false)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["exam_save", async () => ["select exam_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["exam_save (0662)", async () => ["select exam_save($1, '{}'::jsonb, now())", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["allergy_add", async () => ["select allergy_add($1, 'Penisilin')", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
@@ -363,6 +367,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["treatment_timer", async () => ["select treatment_timer('k-0000000009', $1, 'pause', null)", ["00000000-0000-7000-8000-000000000000"]], ["therapist"]],
     ["treatment_finish", async () => ["select treatment_finish('k-0000000010', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["treatment_room_list", async () => ["select treatment_room_list()", []], ["nurse"]],
+    ["treatment_take", async () => ["select treatment_take($1, null, 'take', null)", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
     ["treatment_get", async () => ["select treatment_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     // T-065 (PR-18): pharmacy writers and readers take the actor lock first.
     ["selection_confirm", async () => ["select selection_confirm('k-0000000011', $1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
@@ -795,6 +800,7 @@ describe("2.18 the lists and sheets that only read judge the actor on the wall c
     ["kasir_counter_items", async () => ["select kasir_counter_items(null, null)", []], ["manager"]],
     ["kasir_former_prices", async () => ["select kasir_former_prices(null, '{}'::uuid[])", []], ["manager"]],
     ["kasir_invoice_get", async () => ["select kasir_invoice_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
+    ["kasir_waiting", async () => ["select kasir_waiting($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]], // 0675
     ["kasir_queue", async () => ["select kasir_queue(null)", []], ["manager"]],
     ["kasir_open_bills", async () => ["select kasir_open_bills(null, 1)", []], ["manager"]],
     ["kasir_visit_lines", async () => ["select kasir_visit_lines($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],

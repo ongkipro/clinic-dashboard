@@ -121,13 +121,15 @@ describe("the control visit on the aftercare print", () => {
 describe("Ruang: a visit with one treatment done", () => {
   const visit = ({ visit_id: "v", checked_in_at: "2026-12-24T01:00:00Z", closed: false, blocker: null, steps: { treatment: "done" },
     items: [{ execution: { state: "finished" } }, { execution: null }] }) as never;
-  it("is finished when the patient refused the rest, and not while one the doctor added is still to do; it is never the next patient", () => {
+  it("is finished when the patient refused the rest, and not while one the doctor added is still to do; it is the next patient only while something is left to start", () => {
     const waits = (codes: string[]) => new Map([["v", codes]]) as never;
     expect(finished(visit, waits(["consent_refused"]))).toBe(true);
     expect(finished(visit, waits(["consent_mismatch", "payment_unpaid"]))).toBe(false);
     expect(finished(visit, null)).toBe(false);
     expect(isReady(visit, null)).toBe(false); // what could not be read calls nobody ready
-    expect(nextPatient([visit], waits([]))).toBeNull();
+    expect(nextPatient([visit], waits([]))?.visit_id).toBe("v"); // PRW-02: a finished facial and an open peeling: she waits for the peeling
+    expect(nextPatient([visit], waits(["consent_refused"]))).toBeNull();
+    expect(nextPatient([visit], waits(["not_chosen"]))).toBeNull();
   });
 });
 

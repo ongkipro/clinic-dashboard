@@ -12,17 +12,19 @@ import { Suspense } from "react";
 import { HariTenangScene, PilihCabangScene } from "../../../components/art/scenes";
 import { BranchSelect } from "../../../components/shell/branch-select";
 import { FormSection } from "../../../components/templates/form-page";
+import { splitName } from "../../../components/shell/sidebar";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { Announcement, Announcer } from "../../../components/ui/announcer";
 import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { waited } from "../../../modules/visits/waiting/estimate";
-import { listOf, type Ticket } from "../../../modules/visits/queue/queue";
+import { listOf, roomsFor, type Ticket } from "../../../modules/visits/queue/queue";
 import { Empty } from "../jadwal/daftar/view";
 import { ArrivalBadges, PACK } from "./badges";
 import { LateForm } from "./late-form";
 import { LateNow, WaitBadge, waitText } from "./waiting";
 import { Board } from "./board";
+import { calledText } from "./call-again-text";
 import { DISPLAY, loadAntrean, REGISTRARS } from "./data";
 import { PairDisplay, RevokeDisplay, TicketActions, WalkIn } from "./forms";
 import { dayLabel, PURPOSE, time, ZONE } from "./labels";
@@ -52,8 +54,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   // Whose care has begun is not in the room she was called to any more: the row says since when instead.
   const said = (t: Ticket) => {
     const since = list(t) === "dilayani" ? fact(t)?.servedAt : null;
-    return since ? [`dilayani sejak ${time(since, tz)}\u00a0${zone}`] : t.roomName ? [t.roomName, ...(t.calledAt ? [`dipanggil ${time(t.calledAt, tz)}\u00a0${zone}`] : [])] : [];
+    return since ? [`dilayani sejak ${time(since, tz)}\u00a0${zone}`] : t.roomName ? [calledText({ room: t.roomName, by: t.calledBy ?? null, at: t.calledAt && time(t.calledAt, tz) })] : [];
   };
+  // Whose patient she is: only where there is somebody to choose between (0673).
+  const doctors = p.board.doctors ?? [];
+  const whose = (t: Ticket) => (doctors.length < 2 ? [] : t.doctorName ? [`Dokter: ${splitName(t.doctorName, "Dokter")[0]}`] : t.needsDoctor ? ["Belum ada dokter"] : []);
   const row = (t: Ticket) => {
     const w = p.waits?.[t.visitId], wait = waitText(w), with_ = wait.join(" ");
     // One badge beside the name, the most urgent: an open complaint, then the wait, then missing data, then a package. The others are words of the
@@ -64,11 +69,13 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     return (
     // the state is the heading above the list; what the wait says already (how she came, since when she is served) is not said twice
     <WorkRow key={t.id} work={t.id} ownStep person name={t.patientName} lead={<span className="text-xl font-bold leading-7">{t.number}</span>}
-      detail={[t.patientMrn, ...(/janji/.test(with_) ? [] : [t.kind === "walk_in" ? "tanpa janji" : "dengan janji"]), ...(why(t) ? [why(t)] : []), ...(/ sejak /.test(with_) ? [] : said(t)), ...wait, ...others].join(" · ")}
+      detail={[t.patientMrn, ...(/janji/.test(with_) ? [] : [t.kind === "walk_in" ? "tanpa janji" : "dengan janji"]), ...(why(t) ? [why(t)] : []), ...whose(t), ...(/ sejak /.test(with_) ? [] : said(t)), ...wait, ...others].join(" · ")}
       more={<TicketActions links={[
         ...(missing.length > 0 ? [{ label: "Lengkapi Data", href: `/pasien/${t.patientId}?bagian=data-diri`, icon: <ClipboardPen />, record: true }] : []),
         ...(pack && p.openPack ? [{ label: "Paket & Saldo", href: `/kasir/paket-saldo/${t.patientId}`, icon: <Package />, record: true }] : []),
-      ]} ctx={p.ctx} ticket={t.id} visit={t.visitId} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state}
+      ]} ctx={p.ctx} ticket={t.id} visit={t.visitId} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={roomsFor(p.board.rooms, t).map((r) => (r.id === t.bookedRoom?.id ? { ...r, booked: true } : r))} room={t.roomId} branch={named} seen={{ at: t.calledText ?? null, room: t.roomId }}
+        doctor={doctors.length > 1 && t.needsDoctor ? { now: t.doctorId && t.doctorName ? { id: t.doctorId, name: t.doctorName } : null, doctors } : undefined}
+        state={list(t) === "dilayani" ? "serving" : t.state}
         ask={t.kind === "walk_in" && fact(t) && !fact(t)!.service && ["menunggu", "dipanggil", "dilewati"].includes(list(t)) ? { visit: t.visitId, purpose: fact(t)!.purpose } : undefined} />}
       badge={top === "tunggu" ? w?.waiting && <WaitBadge w={w} /> : <ArrivalBadges patientId={t.patientId} name={t.patientName} complaint={top === "keluhan" ? complaint : undefined} missing={top === "data" ? missing : []} pack={top === "paket" ? pack : null} openPack={p.openPack} />} />
     );

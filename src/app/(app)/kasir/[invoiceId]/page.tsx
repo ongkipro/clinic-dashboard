@@ -10,11 +10,14 @@ import { type DataColumn, DataTable } from "../../../../components/templates/dat
 import { FormSection } from "../../../../components/templates/form-page";
 import { ItemCell } from "../../../../components/templates/person";
 import { PageTitle } from "../../../../components/templates/templates";
+import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { buttonVariants } from "../../../../components/ui/button";
 import { NotActive } from "../../../../components/ui/not-active";
 import { Notice } from "../../../../components/ui/notice";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
+import { type Waiting, waitingText } from "../../../../modules/approvals/desk";
 import { whatsappSending } from "../../../../lib/sending";
 import { CONTROL_ROLES } from "../../jadwal/kontrol/labels";
 import { PROFILE_READERS } from "../../../../modules/patients/profile";
@@ -30,6 +33,8 @@ import { Steps } from "../steps";
 import { nameParts } from "../tutup/labels";
 import { VisitDeposit } from "../dp/visit-deposit";
 import { VisitNextCard } from "../visit-next-card";
+import { loadWaiting } from "./waiting";
+import { KeepTyped, WithdrawRequest } from "./withdraw";
 
 const REFUND_STEP: Record<string, string> = { requested: "Menunggu persetujuan", approved: "Disetujui, belum dibayarkan", paid: "Sudah dibayarkan" };
 type Asked = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["refunds"][number];
@@ -42,7 +47,9 @@ const refundRows = (r: Asked): [string, number][] => {
 };
 
 export const metadata: Metadata = { title: "Tagihan · Kasir" };
-type Line = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["inv"]["lines"][number] & { taken?: number; why?: string; listed?: string; atDesk?: boolean; owed?: boolean };
+type Line = Extract<Awaited<ReturnType<typeof loadInvoice>>, { kind: "ok" }>["inv"]["lines"][number] & { taken?: number; why?: string; listed?: string; atDesk?: boolean; owed?: boolean; asked?: React.ReactNode };
+const decides = (w: Waiting) => `${w.managerDecides ? "Manajer cabang atau Owner" : "Owner"} memutuskan`;
+const since = (w: Waiting, type: string) => w.requestedAt && waitingText(type, w.requestedAt, new Date());
 const bcName = (b: { name: string } | null | undefined) => (b ? nameParts(b.name)[0] : "Belum ditentukan");
 const HANDOVER: Record<string, string> = { handed: "Sudah diserahkan", cancelled: "Penyerahan dibatalkan" };
 // As the items of Volum's order page: what, how many, the price of one, the total.
@@ -61,6 +68,7 @@ const LINES: [DataColumn<Line>, ...DataColumn<Line>[]] = [
         <span className="grid min-w-0 justify-items-start gap-1 pt-1">
           <StatusBadge tone="warning">Diskon menunggu persetujuan</StatusBadge>
           <span className="text-xs font-normal tabular-nums text-muted-foreground">{`Diminta ${rp(l.discount_requested)}; baris ini belum bisa dibayar.`}</span>
+          {l.asked}
         </span>
       )}
     </span>
@@ -76,6 +84,11 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan" />;
   const tz = d.tz ?? "Asia/Jakarta";
   const i = d.inv;
+  // A discount or a cancellation waits for its answer: who decides, since when, and the bill follows by itself (PIM-01). Without one it stays still.
+  const asking = i.lines.filter((l) => Number(l.discount_requested ?? 0) > 0).map((l) => l.id);
+  const waits = asking.length > 0 || i.void?.state === "pending";
+  const waiting = waits ? await loadWaiting(i.id) : [];
+  const voiding = waiting.find((w) => w.line === null);
   // Received on the lines, not total − outstanding: a remainder made a receivable, or cancelled with its package, leaves the outstanding
   // amount without a payment (kasir_outstanding), and "Lunas" or "Dibayar" would claim money nobody paid.
   const paid = i.lines.reduce((t, l) => t + Number(l.paid), 0);
@@ -102,13 +115,21 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   // q-market-2: a code comes off while no payment stands on this bill (a DP of the booking may already be on it)
   const coded = owed && !i.void_pending && i.receipts.every((r) => r.cancelled) && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending") ? i.lines.filter((l) => l.promo_code && Number(l.discount) > 0) : [];
   const refund = i.state === "issued" && i.outstanding === 0 && i.total > 0 && i.receipts.some((r) => !r.cancelled) && i.patient && PAYERS.has(d.role) && !onlyPackage;
-  return (
+  const asked = (w: Waiting | undefined) => w && (
     <>
+      <span className="text-xs font-normal text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{[decides(w), since(w, "manual_discount")].filter(Boolean).join(". ")}</span>
+      {w.mine && w.approvalId && <WithdrawRequest ctx={d.ctx} approval={w.approvalId} invoice={i.id} what="discount" />}
+    </>
+  );
+  return (
+    <Announcer>
+      {waits && <WorklistRefresh />}
       <PageTitle title={i.number ?? "Tagihan draf"} status={st} back={{ label: "Kasir", href: "/kasir" }}
         subtitle={[i.patient ? i.patient.name ?? "Pasien" : "Penjualan langsung", i.branch.name, i.issued_at && when(i.issued_at, tz)].filter(Boolean).join(" · ")}
         secondary={refund ? [{ label: "Ajukan Refund", href: `/piutang/refund/baru?tagihan=${i.id}`, icon: <Undo2 aria-hidden="true" /> }]
           : owed ? [...(takeOff ? [{ label: "Batalkan Item", href: `/kasir/${i.id}/batalkan-item`, icon: <ListX aria-hidden="true" /> }] : []), { label: "Cetak Tagihan", href: `/kasir/${i.id}/cetak`, icon: <Printer aria-hidden="true" />, download: true /* a plain link: opening writes an audit row, so nothing prefetches it */ }] : []}
         actionSlot={last && <Link href={`/kasir/struk/${last.id}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}><Receipt aria-hidden="true" /> Buka Struk</Link>} />
+      <Announcement />
       <Split pay={owed}
         side={(
           <>
@@ -160,10 +181,16 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
             {/* GF-1: somebody else may have paid for the last one since this bill was made */}
             {d.short.length > 0 && i.state === "issued" && <Notice tone="todo" role="status">{`Stok tidak cukup. ${d.short.map(shortLine).join(" ")} Beri tahu pasien bahwa barangnya diambil nanti.`}</Notice>}
             {i.state === "void" ? <BlockedState reason="Tagihan dibatalkan" unblock="Buat tagihan baru bila perlu" />
-              : i.void?.state === "pending" ? <BlockedState reason="Pembatalan tagihan sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau Owner memutuskan di Persetujuan"} />
+              : i.void?.state === "pending" ? (
+                <div className="grid min-w-0 gap-2">
+                  <BlockedState reason="Pembatalan tagihan sedang diajukan" unblock={voiding ? `${decides(voiding)} di Persetujuan` : "Keputusannya di Persetujuan"} />
+                  {voiding && since(voiding, "invoice_void") && <p className={`${muted} tabular-nums`}>{since(voiding, "invoice_void")}</p>}
+                  {voiding?.mine && voiding.approvalId && <WithdrawRequest ctx={d.ctx} approval={voiding.approvalId} invoice={i.id} what="void" />}
+                </div>
+              )
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).
               : i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending")
-                ? <TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} anonymous={!i.patient} />
+                ? <KeepTyped waits={asking.join(" ")} payable={d.payable}><TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} payable={d.payable} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} anonymous={!i.patient} /></KeepTyped>
               : null}
             {coded.length > 0 && (
               <FormSection title="Kode promo" description="Pasien tidak jadi memakai promo? Lepas kodenya sebelum menerima pembayaran." stacked>
@@ -256,11 +283,11 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           {i.state === "issued" && !owed && i.patient && d.care && CONTROL_ROLES.includes(d.role) && (
             <Link href={`/jadwal/kontrol/gratis?pasien=${i.patient.id}`} prefetch={false} className={`${buttonVariants({ variant: "outline", size: "sm" })} justify-self-start no-underline`}><CalendarCheck aria-hidden="true" /> Jadwalkan Kontrol</Link>
           )}
-          <DataTable caption="Item" rows={i.lines.map((l) => ({ ...l, taken: d.taken[l.id]?.quantity, why: d.why[l.id], listed: d.listed[l.id], atDesk: d.atDesk.some((x) => x.id === l.dispensing?.id), owed: i.outstanding > 0 && Number(l.paid) < Number(l.line_total) }))} rowKey={(l) => l.id} columns={LINES} from="32em" />
+          <DataTable caption="Item" rows={i.lines.map((l) => ({ ...l, asked: asked(waiting.find((w) => w.line === l.id)), taken: d.taken[l.id]?.quantity, why: d.why[l.id], listed: d.listed[l.id], atDesk: d.atDesk.some((x) => x.id === l.dispensing?.id), owed: i.outstanding > 0 && Number(l.paid) < Number(l.line_total) }))} rowKey={(l) => l.id} columns={LINES} from="32em" />
           {onlyPackage && paid > 0 && i.state === "issued" && PAYERS.has(d.role) && <p className={muted}><PackageLine patient={i.patient?.id} role={d.role} /></p>}
         </FormSection>
       </Split>
-    </>
+    </Announcer>
   );
 }
 

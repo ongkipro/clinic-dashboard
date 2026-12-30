@@ -3,14 +3,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import { PoolBusyError } from "../../src/db/rls/share";
+import { BUSY, NOT_READ, UNSURE, unsure } from "../../src/lib/unsure";
+import { nAfter } from "../../src/modules/retry";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => {}, get: () => undefined }), headers: async () => new Headers() }));
+const io = vi.hoisted(() => ({ error: new Error("connection lost") as Error }));
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: async () => ({ kind: "ok", accountId: "a", sessionId: "s", active: { context: { tenantId: "00000000-0000-4000-8000-000000000001", staffId: "00000000-0000-4000-8000-000000000003", actingRole: "owner", activeBranchId: "00000000-0000-4000-8000-000000000002" } } }),
-  appPool: async () => { throw new Error("connection lost"); },
+  appPool: async () => { throw io.error; },
 }));
 vi.mock("../../src/auth/instance", () => ({ getAuth: async () => ({ checkSession: async () => ({ gate: "ok", userId: "a" }) }) }));
 
@@ -49,6 +53,31 @@ describe("the connection to the database breaks", () => {
   ];
   it.each(ANSWERED)("%s: answers in the form", async (_n, load, name, o) => {
     expect((await run(load, name, o)).error).toMatch(/belum/i);
+  });
+});
+
+describe("no connection in time (POOL_BUSY)", () => {
+  const busy = (nothingSaved: boolean) => Object.assign(new PoolBusyError(), { nothingSaved });
+  const call = async (e: Error) => {
+    io.error = e;
+    try { return await run(() => import("../../src/app/(app)/antrean/actions"), "callAction", { ticket: U(5), room: U(6) }); } finally { io.error = new Error("connection lost"); }
+  };
+  it("nothing was stored: the form says so and keeps its key", async () => {
+    expect(await call(busy(true))).toMatchObject({ error: "Sistem sedang ramai. Belum ada yang tersimpan. Coba lagi.", n: 4 });
+  });
+  it("something may be stored: the words of before, and the same key", async () => {
+    const before = await call(new Error("connection lost"));
+    expect(await call(busy(false))).toEqual(before);
+    expect(before).toMatchObject({ error: expect.not.stringContaining("Belum ada yang tersimpan"), n: 4 });
+  });
+  it("a search had nothing to store: its own words", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(unsure("uji", busy(true), NOT_READ)).toBe(NOT_READ);
+    expect(unsure("uji", busy(true))).toBe(BUSY);
+    expect(unsure("uji", null)).toBe(UNSURE);
+  });
+  it("is no refusal: the key of the form stays", () => {
+    expect(nAfter({ n: 4 }, busy(true))).toBe(4);
   });
 });
 

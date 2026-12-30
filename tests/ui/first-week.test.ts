@@ -21,6 +21,7 @@ const { nextStep } = await import("../../src/app/(app)/kepatuhan/wording");
 const { consentTextStarter } = await import("../../src/modules/privacy/consent-text-starters");
 const { draftRefusal } = await import("../../src/modules/catalog/service/consent-starters");
 const { roleChoices } = await import("../../src/app/(app)/staf/roles");
+const { RolesAndBranches } = await import("../../src/app/(app)/staf/forms");
 const { trendFinding } = await import("../../src/app/(app)/ringkasan/owner/model");
 const { OPENING_SHEETS, templateOf } = await import("../../src/modules/import/opening-sheet");
 
@@ -133,12 +134,27 @@ describe("something to start from", () => {
     const roles = roleChoices(true);
     for (const r of roles) expect(r.hint, r.value).toBeTruthy();
     const hint = (role: string) => roles.find((r) => r.value === role)!.hint;
-    for (const role of ["owner", "manager", "facility_head", "records_officer", "doctor", "finance"]) expect(hint(role), role).toContain("Masuk memakai aplikasi autentikator");
+    for (const role of ["owner", "manager", "facility_head", "records_officer", "doctor", "finance", "admin_pusat", "central_cs", "auditor"]) expect(hint(role), role).toContain("Masuk memakai aplikasi autentikator");
     for (const role of ["nurse", "therapist"]) expect(hint(role), role).toContain("untuk menandatangani catatan tindakan");
-    for (const role of ["fo_cashier", "bc", "pharmacist", "purchasing"]) expect(hint(role), role).not.toContain("autentikator");
+    for (const role of ["fo_cashier", "bc", "pharmacist", "purchasing", "marketing"]) expect(hint(role), role).not.toContain("autentikator");
     for (const s of OPENING_SHEETS) { expect(templateOf(s, "BDG")).toContain("BDG"); expect(templateOf(s, "BDG")).not.toContain("CAB01"); }
     const nil = { state: "value" as const, rp: 0 };
     expect(trendFinding([{ label: "a", k1: nil, k2: nil }] as never)).toBe("Belum ada uang masuk atau layanan selesai");
+  });
+});
+
+describe("Undang Staf: the roles of a branch, then those of the whole clinic", () => {
+  const form = (isOwner: boolean) => renderToStaticMarkup(h(RolesAndBranches, { roles: roleChoices(isOwner), branches: [{ id: "b", name: "Cabang Uji" }] }));
+  const offered = (html: string) => [...html.matchAll(/name="roles"[^>]*value="([a-z_]+)"/g)].map((m) => m[1]);
+  it("the Owner sees all sixteen, the central ones once under Pusat", () => {
+    const [branch, central, ...rest] = form(true).split(">Pusat<");
+    expect(rest).toEqual([]);
+    expect(offered(branch)).toEqual(["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"]);
+    expect(offered(central)).toEqual(["owner", "admin_pusat", "central_cs", "finance", "marketing", "purchasing", "auditor"]);
+  });
+  it("Admin Pusat sees the seven of a branch and no heading above nothing", () => {
+    expect(form(false)).not.toContain("Pusat<");
+    expect(offered(form(false))).toHaveLength(7);
   });
 });
 

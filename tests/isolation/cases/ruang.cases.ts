@@ -18,13 +18,14 @@ import { correctPerformer, performerTasks } from "../../../src/modules/commissio
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { competenceOverview, delegationOverview, recordCompetence, recordDelegation, recordDeviceLine, recordDeviceLines, revokeDelegation, roomNotes, setDelegationHold, setPracticePlaces } from "../../../src/modules/safety/delegation";
 import { read as readOne } from "../../../src/modules/safety/safety";
-import { askControl, closeControl, controlRequests, keepNote, lastSessions, notesDue, patientTreatments, recordObservation, followReaction, setVisitRoom, signNote, visitRecord } from "../../../src/modules/treatment/record";
+import { askControl, closeControl, controlRequests, keepNote, lastSessions, notesDue, patientTreatments, recordObservation, followReaction, setVisitRoom, signNote, takeVisit, visitRecord } from "../../../src/modules/treatment/record";
 import { marksFromSession, pointSessions, savePoints, treatmentPoints } from "../../../src/modules/treatment/points";
 import { correctRecordPerformer, performerChoices } from "../../../src/modules/treatment/performer";
 import { addEvaluation, patientProgress } from "../../../src/modules/clinical/progress/progress";
 import { doctorBrief, givePlans, leftPlans, mainDoctor, setMainDoctor, toldPatient } from "../../../src/modules/clinical/doctors/doctors";
 import { notesWaiting, runningNow, setAssistant, setTarget, setWait, signNotes } from "../../../src/modules/treatment/room-time";
 import { addSpot, recordSpot, testSpots } from "../../../src/modules/treatment/test-spots";
+import { roomsInUse } from "../../../src/modules/visits/walk-in/walk-in";
 import { addMedia } from "../../../src/modules/clinical/media/media";
 import { addResult, resultDown, resultPage, resultPicture, resultsShown, stopResult, takeResult } from "../../../src/modules/clinical/results/results";
 import { currentText, grantConsent, publishConsentText } from "../../../src/modules/patients/consents/consents";
@@ -438,6 +439,26 @@ export default defineCases(
         sign: await own((db) => signNotes(db as never, k(), [{ execution: f.execution, seen: waiting.note!.written_at, points: waiting.points_version }], stepUpForTests())).then((r) => (r.signed.length ? "done" : r.left[0].reason === "gone" ? "not_seen" : r.left[0].reason)), // gone: not among the notes that wait for this person
       };
       return { attempts, body: { ...attempts, read: (await own((db) => runningNow(db as never))).running.map((r) => r.patient_name) } };
+    },
+  },
+  // 0674: who has B's patient and where she is; the running treatment of the victim is held by B's doctor, who started it
+  {
+    kind: "action", id: "app/(app)/ruang/take-actions", marker,
+    async run(env) {
+      const [t, k] = [env.victim.tenantId, () => crypto.randomUUID()];
+      const v = await victim(env);
+      await member(env, t, env.victim.branchId, "nurse");
+      const [doctor, nurse] = [staffOf.get(`${t}:doctor`)!, staffOf.get(`${t}:nurse`)!];
+      const own = <T>(fn: (db: never) => Promise<T>) => asMine(env, fn);
+      const room = (await env.owner.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, $3, 'treatment') returning id`, [t, env.victim.branchId, `Ruang ${k().slice(0, 8)}`])).rows[0].id as string;
+      env.victimSecret(room);
+      const attempts = {
+        over: await outcome(own((db) => takeVisit(db as never, k(), v.visit, "over", doctor))),
+        move: await outcome(own((db) => setVisitRoom(db as never, k(), v.visit, room, nurse, { seen: nurse }))),
+        hand: await outcome(own((db) => setVisitRoom(db as never, k(), v.visit, undefined, doctor, { seen: nurse, note: "Pesan uji" }))),
+        used: await outcome(own((db) => roomsInUse(db as never, v.visit, v.item))),
+      };
+      return { attempts, body: { ...attempts, read: (await own((db) => runningNow(db as never))).running.map((r) => `${r.patient_name} ${r.holder}`) } };
     },
   },
   {

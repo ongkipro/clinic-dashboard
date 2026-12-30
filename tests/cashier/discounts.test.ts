@@ -13,7 +13,7 @@ import { cancelApproval, decideApproval } from "../../src/modules/approvals/appr
 import { inboxDetail, listInbox } from "../../src/modules/approvals/inbox";
 import { ownRequests } from "../../src/modules/approvals/own-requests";
 import { publish } from "../../src/modules/catalog/catalog";
-import { issueKasirInvoice, kasirInvoice, KasirError, openKasirInvoice, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
+import { issueKasirInvoice, kasirInvoice, KasirError, openKasirInvoice, payableNow, receivePayment, requestVoid } from "../../src/modules/cashier/kasir/kasir";
 import { listManualDiscounts, withinDiscountLimit } from "../../src/modules/cashier/discounts/discounts";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { setPackageContents } from "../../src/modules/packages/packages";
@@ -164,6 +164,18 @@ describe("scenario PR-72: an over-limit manual discount waits for approval", () 
     const ev = (await h.admin.query(`select payload from domain_events where type = 'DiscountApproved' and aggregate_id = $1`, [l.id])).rows;
     expect(ev.map((e) => Object.keys(e.payload).sort())).toEqual([["approval_id", "invoice_id", "invoice_line_id"]]);
     await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 850_000, cashTendered: 850_000 }]));
+  });
+
+  it("what the payment sheet proposes is the figure of kasir_payable: the waiting line out, then in again after a yes and after a no", async () => {
+    const both = async (id: string) => [await as(FO, async (db) => payableNow(db, await kasirInvoice(db, id))), Number((await h.admin.query(`select kasir_payable(tenant_id, id) as n from invoices where id = $1`, [id])).rows[0].n)];
+    for (const [yes, after] of [[true, 5_850_000], [false, 6_000_000]] as const) {
+      const { invoiceId } = await issue(FO, [{ item: serum, discount: 150_000 }, { item: big }]);
+      expect(await both(invoiceId)).toEqual([8_000_000, 8_000_000]);
+      await as(FO, (db) => receivePayment(db, key(), invoiceId, [{ method: "cash", amount: 3_000_000, cashTendered: 3_000_000 }]));
+      expect(await both(invoiceId)).toEqual([5_000_000, 5_000_000]);
+      await as(OWN, async (db) => decideApproval(db, (await line(invoiceId, serum)).discount_approval_id, yes, yes ? undefined : "Terlalu besar"));
+      expect(await both(invoiceId)).toEqual([after, after]);
+    }
   });
 
   it("within the limit the discount applies at issue (no approval); the default SET-12 (FO 0 %) sends any FO discount to approval", async () => {

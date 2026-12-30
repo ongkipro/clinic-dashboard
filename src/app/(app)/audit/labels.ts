@@ -191,6 +191,9 @@ const REASON_LABEL: Record<string, string> = {
   deposit_forfeit_corrected: "Mengoreksi DP hangus", deposit_correction_reversed: "Membatalkan koreksi DP hangus", no_show_corrected: "Mengoreksi tanda Tidak Datang", no_show_restored: "Mengembalikan tanda Tidak Datang",
   appointment_visited_not_served: "Menutup janji: pasien datang, layanan tidak dilakukan",
   appointment_joined_visit: "Menggabungkan janji ke kunjungan pasien hari itu",
+  // Whose patient a visit is (0673), and a called number
+  visit_doctor_desk: "Dokter kunjungan dipilih front office", visit_doctor_taken: "Pasien diambil dokter", visit_doctor_handed: "Pasien diserahkan ke dokter lain", visit_doctor_released: "Pasien dilepas dokter",
+  queue_called: "Nomor antrean dipanggil",
   booking_deposit_refunded: "Mengembalikan DP reservasi", opening_deposit_refused: "Mencoba memasangkan DP awal, datanya tidak cocok", balance_topped_up: "Mengisi saldo", consultation_fee_charged: "Membebankan biaya konsultasi",
   consultation_fee_waived: "Membebaskan biaya konsultasi", consultation_fee_recharged: "Membebankan ulang biaya konsultasi",
   routine_cost_saved: "Biaya rutin disimpan", routine_cost_skipped: "Bulan tanpa biaya rutin", expense_recorded: "Mencatat biaya", expense_reversed: "Membatalkan biaya", commission_batch_paid: "Membayar batch komisi", pay_rate_set: "Mengatur uang duduk", pay_item_added: "Menambah bonus atau potongan", pay_item_removed: "Menghapus bonus atau potongan", pay_sheet_paid: "Membayar rekap bayaran", pay_sheet_exported: "Mengunduh rekap bayaran",
@@ -226,6 +229,7 @@ const REASON_LABEL: Record<string, string> = {
   patient_plans_viewed: "Rencana pasien dilihat", plan_details_set: "Jadwal tahap dan hasil rencana disimpan", plan_choice_think: "Pasien pikir dulu dicatat", plan_choice_silent: "Item rencana tidak ditawarkan lagi", plan_choice_offer: "Item rencana boleh ditawarkan lagi",
   delegated_treatment_confirmed: "Tindakan dengan supervisi dikonfirmasi dokter", device_line_recorded: "Alat dan setelan tindakan dicatat",
   treatment_target_set: "Waktu di ruang ditetapkan", treatment_waits_doctor: "Pasien ditandai menunggu dokter", treatment_waits_nobody: "Tanda menunggu dokter dilepas", treatment_assistant_set: "Asisten ditetapkan saat tindakan berjalan",
+  visit_room_taken: "Pasien diambil petugas ruang", visit_room_taken_over: "Pasien diambil alih petugas ruang", visit_room_released: "Pasien dilepas petugas ruang", visit_room_set: "Ruang dan petugas diatur",
   treatment_notes_waiting_viewed: "Catatan yang menunggu tanda tangan dilihat", test_spot_recorded: "Tes spot dicatat",
   result_pictures_viewed: "Gambar hasil pasien dilihat", result_picture_agreed: "Gambar hasil disimpan dengan izin pasien", result_list_viewed: "Daftar hasil perawatan dilihat",
   result_picture_viewed: "Gambar hasil dibuka", result_picture_taken: "Gambar hasil dicatat untuk dipasang", result_picture_downloaded: "Gambar hasil diunduh",

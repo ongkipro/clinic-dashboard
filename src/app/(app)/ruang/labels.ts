@@ -1,5 +1,7 @@
 // Ruang Tindakan copy (UX-9; T-064): stage, outcome and blocker words in Bahasa Indonesia; no clinical text.
+import type { Running } from "../../../modules/treatment/room-time";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
+import { time } from "../antrean/labels";
 
 export const READERS = new Set(["doctor", "nurse", "therapist"]);
 // The state of a page of one branch while the header names none (also Pendampingan and Permintaan Klinis).
@@ -18,6 +20,8 @@ export const OUTCOME_NOTE: Record<Outcome, string> = {
   clinic_stop: "Sesi tidak terpakai; front office menjadwalkan ulang atau memindahkan ke saldo.",
   patient_stop: "Sesi terpakai.",
 };
+// Under clinic_stop while it is chosen: a broken device is no reason to end what can go on (ALT-9).
+export const OTHER_DEVICE = "Mau lanjut dengan alat lain? Jangan selesaikan dulu. Tekan Jeda, lalu Lanjutkan setelah alatnya siap.";
 // The additions of this visit could not be read (order.ts mayBeAdded): what is not paid may be one of them, or a treatment the patient left out.
 export const ADDITIONS_UNREAD = "Tindakan tambahan belum bisa dibaca, jadi daftar ini bisa kurang tepat. Muat ulang halaman, atau tanyakan ke kasir sebelum pasien pulang.";
 export const BLOCKER_LABEL: Record<string, string> = {
@@ -59,3 +63,9 @@ export const ROOM_BUTTONS = "[--target:var(--target-clinical)] [&_button]:min-h-
 export const clock = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, "0")).join(":");
 /** Past the minutes a person set: running seconds in the first hour, hours and minutes after it, so it never reads as a time of day. */
 export const lateBy = (s: number, minutes: number) => `Lewat ${s < 3600 ? clock(s) : [`${Math.floor(s / 3600)} jam`, Math.floor((s % 3600) / 60) > 0 && `${Math.floor((s % 3600) / 60)} menit`].filter(Boolean).join(" ")} dari batas ${minutes} menit`;
+/** An hour of today at the branch, "10.21". */
+export const hour = (iso: string, tz: string) => time(new Date(iso), tz);
+/** A drip that runs, in plain words; the app knows no right interval, so it calls nothing late. Null: none. */
+export const dripLine = (r: Pick<Running, "infusion_started_at" | "due_at" | "last_observed_at">, tz: string): string | null => (r.infusion_started_at === null || r.infusion_started_at === undefined ? null
+  : [`Infus sejak ${hour(r.infusion_started_at, tz)}`, r.due_at && `selesai sekitar ${hour(r.due_at, tz)}`,
+    r.last_observed_at && r.last_observed_at !== r.infusion_started_at ? `Terakhir dipantau ${hour(r.last_observed_at, tz)}` : "Belum dipantau"].filter(Boolean).join(" · "));

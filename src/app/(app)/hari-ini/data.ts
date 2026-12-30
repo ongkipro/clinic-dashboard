@@ -18,7 +18,7 @@ import type { Wish } from "../../../modules/patients/contact/words";
 import { waitingForChoice } from "../../../modules/pharmacy/choices";
 import { visitWaitsOrNull } from "../../../modules/visits/waiting/waiting";
 import { type Person, type Wait, waitsOf } from "../../../modules/visits/waiting/estimate";
-import { type ArrivalFacts, arrivalFactsOrNull, closingOpen, type SameDayFacts, sameDay, type Today, today } from "../../../modules/visits/visits";
+import { type ArrivalFacts, arrivalFactsOrNull, type SameDayFacts, sameDay, type Today, today, visitsUndone } from "../../../modules/visits/visits";
 import { affectedHref } from "../jadwal/janji-text";
 import { READERS as KASIR_READERS } from "../kasir/labels";
 import { READERS as PACKAGE_READERS } from "../kasir/paket-saldo/data";
@@ -82,12 +82,10 @@ export async function loadHariIni(q: { cabang?: string }): Promise<HariIniData> 
       }
     }
     // Paid here and not done yet: the row waits for the treatment and does not offer Tutup Kunjungan as its next step.
-    // lazy: one read per visit that is paid and not treated; one reader for the branch if a day has many.
-    const undone: string[] = [];
+    let undone: string[] = [];
     await db.query("savepoint hari_ini_undone");
     try {
-      for (const v of board.visits)
-        if (!v.closedAt && v.payment === "done" && v.treatment === "not_started" && (await closingOpen(db, v.id)).undone.length > 0) undone.push(v.id);
+      undone = await visitsUndone(db, branch.id);
       await db.query("release savepoint hari_ini_undone");
     } catch (e) {
       await db.query("rollback to savepoint hari_ini_undone");

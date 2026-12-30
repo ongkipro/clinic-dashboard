@@ -14,7 +14,7 @@ export async function visitWaits(db: pg.ClientBase, branchId: string): Promise<W
   const staff = (x: any) => ({ staffId: x.staff_id, minutes: x.minutes ?? null });
   return {
     now: new Date(r.now), timezone: r.timezone, people: r.people,
-    visits: r.visits.map((v: any) => ({ ...v, patientId: v.patient_id, checkedInAt: new Date(v.checked_in_at), startsAt: v.starts_at ? new Date(v.starts_at) : null, since: new Date(v.since), for: v.for.map(staff), with: v.with.map((x: any) => ({ staffId: x.staff_id, from: new Date(x.from) })) })),
+    visits: r.visits.map((v: any) => ({ ...v, patientId: v.patient_id, doctorId: v.doctor_id ?? null, checkedInAt: new Date(v.checked_in_at), startsAt: v.starts_at ? new Date(v.starts_at) : null, since: new Date(v.since), for: v.for.map(staff), with: v.with.map((x: any) => ({ staffId: x.staff_id, from: new Date(x.from) })) })),
     coming: r.coming.map((c: any) => ({ id: c.id, ...staff(c), startsAt: new Date(c.starts_at) })),
   };
 }

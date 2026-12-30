@@ -206,7 +206,10 @@ Every line must show a `max-size` (if Coolify drops our `logging` line, the same
 ## Variables
 
 Database resource: `DB_OWNER_PASSWORD` (`openssl rand -hex 32`) and `PGBACKREST_REPO1_CIPHER_PASS` (`openssl rand -base64 48`,
-kept in escrow), both required.
+kept in escrow), both required. Optional: `DB_MAX_CONNECTIONS` (unset = 120) and `DB_SHARED_BUFFERS` (unset = 256MB), which go with
+`APP_POOL_MAX` of the application resource (unset = 20): at least 2 x (`APP_POOL_MAX` + 31) + 10 connections. A server of 4 GB: `APP_POOL_MAX`
+10 and `DB_MAX_CONNECTIONS` 100; 8 GB: the defaults, `DB_SHARED_BUFFERS` up to 768MB (a quarter of the container's limit). A change of
+the two database values needs a restart of the database (a short stop), planned by the owner.
 
 Every database password goes unescaped into a `postgres://` URL, so it uses only `A-Z a-z 0-9 _ -`: generate it with
 `openssl rand -hex 32` (base64 contains `/`, which breaks the URL; `roles.sh` refuses such a login password).

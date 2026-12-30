@@ -10,17 +10,19 @@
 // creating a Resep on B's visit, adding to and removing from B's draft, and signing it. Synthetic data on a local database (MIG-2).
 import { CommandError } from "../../../src/lib/command";
 import {
-  addPlanItem, closePlan, createPlan, examEarlier, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact, visitCameFor,
+  addPlanItem, closePlan, createPlan, examEarlier, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, startExam, verifyFact, visitCameFor,
 } from "../../../src/modules/clinical/exam/exam";
 import { setPlanDetails } from "../../../src/modules/clinical/plans/plans";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { unsignedExams } from "../../../src/modules/clinical/exam/unsigned";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
 import { addRecordAddendum, correctRecord, getRecord, signRecord } from "../../../src/modules/clinical/records/records";
+import { upsertRoom } from "../../../src/modules/org/branches/branches";
 import { saveItem } from "../../../src/modules/inventory/stock";
 import { changePreset, fillPrescription, rxPresets, savePreset } from "../../../src/modules/pharmacy/presets";
 import { addPrescriptionItem, confirmSelection, createPrescription, getPrescription, removePrescriptionItem, setPrescriptionItemUse, signPrescription } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
+import { callToRoom, setVisitDoctor, visitDoctor } from "../../../src/modules/visits/doctor";
 import { defineCases, type IsolationEnv } from "../case";
 import { stepUpForTests } from "../../support/step-up";
 import { asStaff } from "../as-staff";
@@ -126,6 +128,24 @@ async function kasirVisit(env: IsolationEnv): Promise<{ visit: string; item: str
   for (const x of [patient, visit, examId, planId, item]) env.victimSecret(x);
   return { visit, item };
 }
+// 0673: a B patient booked for nobody, whom the desk gave to B's doctor, with today's number and a consultation room of B.
+async function doctorVisit(env: IsolationEnv) {
+  const t = env.victim.tenantId, b = env.victim.branchId;
+  const doc = (await env.owner.query(`select s.id from staff s join memberships m on m.id = s.membership_id where m.account_id = $1 and s.tenant_id = $2`, [await member(env, t, b, "doctor"), t])).rows[0].id as string;
+  const name = `Pasien Rahasia Dokter ${t.slice(0, 8)} ${++runs}`;
+  const patient = (await env.owner.query(
+    `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
+     values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1990-01-01', 'female', 'newborn_via_guardian', 'Fixture', 'islam', 'Karyawan', 's1', 'kawin', $3, $4, 'fo_cashier') returning id`, [t, name, b, doc])).rows[0].id as string;
+  const visit = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b, patient, doc])).rows[0].id as string;
+  await env.owner.query(`insert into visit_doctors (tenant_id, branch_id, visit_id, doctor_id, how, set_by, set_as) values ($1, $2, $3, $4, 'desk', $4, 'fo_cashier')`, [t, b, visit, doc]);
+  await env.owner.query(`insert into queue_tickets (tenant_id, branch_id, queue_date, seq, prefix, visit_id) values ($1, $2, stock_local_date($1, $2, now()), $3, 'P', $4)`, [t, b, 5000 + runs, visit]);
+  await as(env, t, b, "owner", (db) => upsertRoom(db, b, { name: `Periksa ${runs}`, kind: "consultation" }));
+  const room = (await env.owner.query(`select id from rooms where tenant_id = $1 and branch_id = $2 and name = $3`, [t, b, `Periksa ${runs}`])).rows[0].id as string;
+  for (const x of [name, patient, visit, room]) env.victimSecret(x);
+  latestDoctor.set(t, name);
+  return { visit, doc, room };
+}
+const latestDoctor = new Map<string, string>();
 const outcome = (p: Promise<unknown>) => p.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
 const notFound = (e: unknown) => (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN") ? { status: 404, body: null } : Promise.reject(e));
 const marker = (env: IsolationEnv) => latest.get(env.victim.tenantId)?.name ?? "";
@@ -210,6 +230,21 @@ export default defineCases(
     },
   },
   // Paket Resep (CW-9): B's draft filled from B's package, kept as one, and the package shared.
+  {
+    kind: "action", id: "app/(app)/pemeriksaan/doctor-actions",
+    marker: (env) => latestDoctor.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      const v = await doctorVisit(env);
+      const k = () => crypto.randomUUID();
+      const attempts = {
+        who: await outcome(asDoctor(env, (db) => visitDoctor(db, v.visit))),
+        call: await outcome(asDoctor(env, (db) => callToRoom(db, k(), v.visit, v.room, { at: null, room: null }))),
+        release: await outcome(asDoctor(env, (db) => setVisitDoctor(db, k(), v.visit, null, v.doc))),
+        start: await outcome(asDoctor(env, (db) => startExam(db, k(), v.visit))),
+      };
+      return { attempts, body: { ...attempts, name: await asDoctor(env, (db) => examSheet(db as never, v.visit).then((x) => x.patient.name, () => null)) } };
+    },
+  },
   {
     kind: "action", id: "app/(app)/pemeriksaan/preset-actions",
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",

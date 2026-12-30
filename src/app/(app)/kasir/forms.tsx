@@ -22,6 +22,7 @@ import {
 } from "./actions";
 import { BILL } from "../jadwal/permintaan-pasien/labels";
 import { listable, ListedPriceFields } from "./listed-price-fields";
+import { standing } from "./[invoiceId]/withdraw";
 import { dpBack, DP_NOT_IN_DRAWER, rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
@@ -386,10 +387,10 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
 const LOST: Record<string, string> = { promo_with_item: "item pasangannya dibatalkan", promo_min_items: "jumlah tindakannya sudah kurang" };
 // d: the EDC, transfer and QRIS details of the row, kept here so a refusal does not empty them (React resets the form after every answer).
 type Row = { k: number; method: TenderMethod; amount: string; tendered: string; d: Record<string, string> };
-export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false, anonymous = false }: {
+export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false, anonymous = false }: {
   /** a sale without a patient: no balance to pay from */ anonymous?: boolean;
   /** MF-6: the voucher platforms that are on */ platforms?: string[];
-  ctx: RenderedContext; invoice: string; outstanding: number; tenders: TenderOption[]; patient: string | null; /** a package sale: all sessions can be scheduled at once (FF-8) */ course?: boolean; /** promo codes that ask for a payment of their own */ due?: PromoDue[]; /** codes whose terms no longer hold: nothing can be paid until they are off */ lost?: PromoLost[]; /** the least first payment of a package; 0: none */ minDp?: number; /** what the patient has left in the clinic; null: not known here */ balance?: number | null;
+  ctx: RenderedContext; invoice: string; outstanding: number; /** what the server takes now: without a line whose discount waits */ payable: number; tenders: TenderOption[]; patient: string | null; /** a package sale: all sessions can be scheduled at once (FF-8) */ course?: boolean; /** promo codes that ask for a payment of their own */ due?: PromoDue[]; /** codes whose terms no longer hold: nothing can be paid until they are off */ lost?: PromoLost[]; /** the least first payment of a package; 0: none */ minDp?: number; /** what the patient has left in the clinic; null: not known here */ balance?: number | null;
 }) {
   const [s, act] = useActionState<KasirFormState, FormData>(receiveAction, {});
   // QRIS, VA and link are charges through the port (PortPanel), never a Terima row: the sheet names them only while the clinic has one that works (AU-money-16).
@@ -402,11 +403,11 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
     // MF-6: a voucher pays the item of its offer; what else is on the bill is paid beside it
     const vouchers = avail.includes("voucher") ? due.filter((x) => x.pay_method === "voucher") : [];
     if (vouchers.length) {
-      const own = vouchers.slice(0, 5).map((x, i): Row => ({ k: i, method: "voucher", amount: thousands(Math.min(x.amount, outstanding)), tendered: "", d: { provider: x.pay_bank ?? "" } }));
-      const rest = outstanding - own.reduce((t, r) => t + typedAmount(r.amount), 0);
+      const own = vouchers.slice(0, 5).map((x, i): Row => ({ k: i, method: "voucher", amount: thousands(Math.min(x.amount, payable)), tendered: "", d: { provider: x.pay_bank ?? "" } }));
+      const rest = payable - own.reduce((t, r) => t + typedAmount(r.amount), 0);
       return rest > 0 ? [...own, { k: own.length, method: avail[0], amount: thousands(rest), tendered: "", d: {} }] : own;
     }
-    return [{ k: 0, method: asked && avail.includes(asked) ? asked : avail[0] ?? "cash", amount: thousands(outstanding), tendered: "", d: (asked === "edc" && due[0].pay_bank ? { bank: due[0].pay_bank } : {}) as Row["d"] }];
+    return [{ k: 0, method: asked && avail.includes(asked) ? asked : avail[0] ?? "cash", amount: payable > 0 ? thousands(payable) : "", tendered: "", d: (asked === "edc" && due[0].pay_bank ? { bank: due[0].pay_bank } : {}) as Row["d"] }];
   });
   // The receipt panel stays until it is put away: after a part payment "Terima Sisa" opens the sheet again for the rest.
   const [seen, setSeen] = useState<string | null>(null);
@@ -414,6 +415,9 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
   const err = s.fields ?? {};
   const sum = useMemo(() => rows.reduce((t, r) => t + typedAmount(r.amount), 0), [rows]);
   const remaining = Math.max(0, outstanding - sum);
+  const room = Math.max(0, payable - sum);
+  const at = `${outstanding}:${payable}`;
+  const waits = payable < outstanding ? (payable > 0 ? `Baru ${rp(payable)} yang bisa dibayar: diskon di tagihan ini masih menunggu persetujuan.` : "Belum ada yang bisa dibayar: diskon di tagihan ini masih menunggu persetujuan.") : null;
   const short = balance !== null && rows.reduce((t, r) => t + (r.method === "balance" ? typedAmount(r.amount) : 0), 0) > balance; // more than the balance holds
   // Stays mounted after the page revalidates (fully paid): the receipt panel of this Terima, else nothing.
   if (!receipt && outstanding === 0) return null;
@@ -435,9 +439,9 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
           </p>
         )}
         <div className="flex min-w-0 flex-wrap gap-2">
-          {outstanding > 0 && (
-            <Button type="button" onClick={() => { setSeen(receipt); setRows([{ k: Date.now(), method: avail[0] ?? "cash", amount: thousands(outstanding), tendered: "", d: {} }]); }}>
-              {`Terima Sisa ${rp(outstanding)}`}
+          {payable > 0 && (
+            <Button type="button" onClick={() => { setSeen(receipt); setRows([{ k: Date.now(), method: avail[0] ?? "cash", amount: thousands(payable), tendered: "", d: {} }]); }}>
+              {`Terima Sisa ${rp(payable)}`}
             </Button>
           )}
           <PrintSlip receipt={receipt} main={outstanding === 0} />
@@ -450,6 +454,7 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
       </section>
     );
   }
+  if (payable === 0) return <FormSection title="Terima Pembayaran" stacked><p role="note" className="m-0 text-sm">{waits}</p></FormSection>;
   const next = avail.find((m) => m !== "cash" || !rows.some((y) => y.method === "cash")); // cash fits on one row only
   const set = (k: number, p: Partial<Row>) => setRows((x) => x.map((r) => (r.k === k ? { ...r, ...p } : r)));
   const detail = (r: Row, key: string) => ({ value: r.d[key] ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(r.k, { d: { ...r.d, [key]: e.target.value } }) });
@@ -458,19 +463,20 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
   const blocked = [...new Set(tenders.map(reason))].filter((x) => x !== null);
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran" onKeyDown={enterMoves} className="min-w-0">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="left" value={outstanding} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="left" value={outstanding} /><input type="hidden" name="at" value={at} />
       <FormSection title="Terima Pembayaran" description="Pilih cara bayar, lalu isi jumlah yang diterima." stacked foot={(
         <div className="grid min-w-0 gap-3">
           <p className={`m-0 text-sm ${sumLine}`}>
             <span className="text-muted-foreground">Sisa setelah pembayaran ini</span> <span className="font-semibold" aria-live="polite">{rp(remaining)}</span>
           </p>
-          {(s.error || !s.receipt) && <FormNotice answer={s} />}
-          <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > outstanding || short || lost.length > 0} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
-          {sum > outstanding && <p role="alert" className="m-0 text-sm text-destructive">Jumlahnya melebihi sisa tagihan.</p>}
+          {(s.error || !s.receipt) && <FormNotice answer={standing(s, at)} />}
+          <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > payable || short || lost.length > 0} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
+          {sum > payable && <p role="alert" className="m-0 text-sm text-destructive">{sum > outstanding ? "Jumlahnya melebihi sisa tagihan." : "Jumlahnya melebihi yang bisa dibayar sekarang."}</p>}
           {short && <p role="alert" className="m-0 text-sm text-destructive">{`Saldo pasien ${rp(balance!)}. Kurangi jumlahnya, sisanya lewat Bagi Pembayaran.`}</p>}
           {sum < 1 && <p className={hint}>Isi jumlah yang diterima dulu.</p>}
         </div>
       )}>
+      {waits && <p role="note" className="m-0 text-sm tabular-nums">{waits}</p>}
       {lost.map((x) => (
         <p key={x.line_id} role="alert" className="m-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm [overflow-wrap:anywhere]">
           {`Syarat kode ${x.code} tidak terpenuhi lagi: ${LOST[x.lost] ?? "item lain di tagihan ini dibatalkan"}. Lepas kodenya di bagian Kode promo, lalu terima pembayaran.`}
@@ -560,9 +566,9 @@ export function TenderSheet({ ctx, invoice, outstanding, tenders: given, patient
         <p key={why} className={hint}>{`${tenders.filter((t) => reason(t) === why).map((t) => TENDER[t.method]).join(", ")}: ${why}.`}</p>
       ))}
       {online.length > 0 && <p className={hint}>{`${online.join(", ")}: gunakan Pembayaran Online di bawah.`}</p>}
-      {rows.length < 6 && remaining > 0 && next && (
+      {rows.length < 6 && room > 0 && next && (
         <Button type="button" variant="outline" size="sm" className="justify-self-start"
-          onClick={() => setRows((x) => [...x, { k: Date.now(), method: next, amount: thousands(remaining), tendered: "", d: {} }])}>
+          onClick={() => setRows((x) => [...x, { k: Date.now(), method: next, amount: thousands(room), tendered: "", d: {} }])}>
           <Plus aria-hidden="true" /> Bagi Pembayaran
         </Button>
       )}

@@ -121,8 +121,8 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (671 files, `0000`–`0672`, some numbers unused, on 2026-12-30; `0662` to `0668` belong together), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0672_report_speed.sql` is
+All of `drizzle/` from `0000_uuid_v7.sql` (675 files, `0000`–`0676`, some numbers unused, on 2026-12-30; `0662` to `0668` belong together), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0676_doctor_in_the_room.sql` is
 the last today).
 
 `0662` to `0668` were tried on 2026-12-30 on a filled local database (199,232 visits, synthetic data) with the previous application working beside them. No clinic row changed. Three conditions, all about `0667`, which locks `visits` completely:

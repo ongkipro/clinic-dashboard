@@ -3,6 +3,7 @@
 // transaction opens; this maps its answer: sign-in redirect; owner / admin_pusat routed (ROUTE_FOR: /ringkasan/owner/cabang, /pengaturan/cabang); the permission state;
 // Next's not-found when the active branch is not the caller's tenant's (TEN-1); otherwise the summary for the manager's active branch.
 import { notFound, redirect } from "next/navigation";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { loadCabangPage } from "./data";
 import { BranchSummaryView } from "./view";
 
@@ -12,5 +13,6 @@ export async function cabangBody() {
   if (r.kind === "route") redirect(r.to); // owner → T-109's league, admin_pusat → branch settings (Panel 2 decision 2)
   if (r.kind === "not-found") notFound(); // the active branch is another tenant's (TEN-1)
   if (r.kind === "forbidden") return <BranchSummaryView state={{ kind: "permission" }} />;
-  return <BranchSummaryView state={r.state} />;
+  // The day goes on by itself while the summary is open; a state without figures has nothing to follow.
+  return <>{r.state.kind === "ok" && <WorklistRefresh />}<BranchSummaryView state={r.state} /></>;
 }

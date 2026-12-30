@@ -9,10 +9,19 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { assignRole as seedRole, assignBranch, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { assignRole } from "../../src/modules/org/roles/roles";
+import { renderedContext } from "../../src/modules/org/context/context";
+import { acceptInvite } from "../../src/modules/org/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
+const io = vi.hoisted(() => ({ ctx: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
-const { assignChoices, roleChoices, roleConflict } = await import("../../src/app/(app)/staf/roles");
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("../../src/modules/org/context/store", () => ({
+  requestContext: async () => ({ kind: "ok", active: { context: io.ctx, clinic: { name: "PT Klinik Sintetis" } } }),
+  appPool: async () => io.pool,
+}));
+const { inviteAction } = await import("../../src/modules/org/staff/actions");
+const { assignChoices, returnChoices, roleChoices, roleConflict } = await import("../../src/app/(app)/staf/roles");
 
 let h: Harness;
 let app: pg.Pool;
@@ -40,7 +49,7 @@ const as = async <R>(p: P, fn: (db: pg.PoolClient) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), fn);
 
 let A: T; let B: T;
-let AP: P; let BBC: P;
+let AP: P; let BBC: P; let OW: P;
 
 beforeAll(async () => {
   h = await createHarness();
@@ -50,6 +59,8 @@ beforeAll(async () => {
   B = await tenant();
   AP = await person(A, "admin_pusat");
   BBC = await person(B, "bc");
+  OW = await person(A, "owner");
+  io.pool = app;
 }, 300_000);
 afterAll(async () => {
   await app?.end();
@@ -67,14 +78,13 @@ describe("Ubah Peran choices follow IAM-11 and role_assign (HYG-AUDIT-22)", () =
     expect(assignChoices(true).some((r) => r.request)).toBe(false);
     expect(roleChoices(false).every((r) => !r.request)).toBe(true);
   });
-  it("DEC-156 pilot scope: Undang offers only the single-clinic roles; the chain roles stay on Ubah Peran", () => {
-    const owner = roleChoices(true).map((r) => r.value).sort();
-    expect(owner).toEqual(["bc", "doctor", "facility_head", "finance", "fo_cashier", "manager", "nurse", "owner", "pharmacist", "purchasing", "records_officer", "therapist"]);
-    for (const chain of ["admin_pusat", "central_cs", "marketing", "auditor"]) {
-      expect(owner, chain).not.toContain(chain);
-      expect(assignChoices(true).map((r) => r.value), chain).toContain(chain);
+  it("Undang and Terima Kembali offer the Owner every role and Admin Pusat the seven of a branch, branch roles first", () => {
+    const seven = ["manager", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist"];
+    for (const offered of [roleChoices, (o: boolean) => returnChoices(o, [{ role: "auditor" }])]) {
+      expect(offered(true).map((r) => r.value)).toEqual(["manager", "facility_head", "records_officer", "fo_cashier", "bc", "doctor", "nurse", "therapist", "pharmacist",
+        "owner", "admin_pusat", "central_cs", "finance", "marketing", "purchasing", "auditor"]);
+      expect(offered(false).map((r) => r.value)).toEqual(seven);
     }
-    expect(roleChoices(false).map((r) => r.value).sort()).toEqual(["bc", "doctor", "fo_cashier", "manager", "nurse", "pharmacist", "therapist"]);
   });
 
   it("as Admin Pusat, role_assign answers pending for every role marked request and active for every other", async () => {
@@ -101,5 +111,65 @@ describe("Ubah Peran choices follow IAM-11 and role_assign (HYG-AUDIT-22)", () =
       expect(out).not.toBe("ok");
     }
     expect((await h.admin.query(`select count(*) from role_requests where staff_id = $1`, [BBC.staffId])).rows[0].count).toBe("0");
+  });
+});
+
+describe("Undang against the database: the four central roles that were missing", () => {
+  const CENTRAL: Role[] = ["admin_pusat", "central_cs", "marketing", "auditor"];
+  // the real action with the form as a browser, or somebody with a forged form, sends it
+  async function send(p: P, roles: Role[], branches: string[] = []) {
+    const c = await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
+    io.ctx = c;
+    const at = renderedContext(c as never);
+    const email = `undang${++n}@klinik-sintetis.test`;
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ ctx_t: at.t, ctx_r: at.r, ctx_b: at.b, name: "Staf Undangan", email })) f.set(k, v);
+    for (const r of roles) f.append("roles", r);
+    for (const b of branches) f.append("branches", b);
+    const answer = await inviteAction({}, f);
+    const rows = (await h.admin.query(`select tenant_id, roles, branch_ids from staff_invitations where email = $1`, [email])).rows;
+    return { answer, rows, email };
+  }
+
+  it.each(CENTRAL)("the Owner invites %s without a branch", async (role) => {
+    const { answer, rows } = await send(OW, [role]);
+    expect(answer.error).toBeUndefined();
+    expect(answer.link).toContain("/undangan#");
+    expect(rows).toEqual([{ tenant_id: A.tenantId, roles: [role], branch_ids: [] }]);
+  });
+  it.each(CENTRAL)("Admin Pusat is refused for %s, also with a forged form", async (role) => {
+    const { answer, rows } = await send(AP, [role]);
+    expect(answer.error).toMatch(/tidak memiliki akses/);
+    expect(rows).toEqual([]);
+  });
+  it("a clinic with one branch has it ticked beforehand: a central role alone is accepted with it and gets no branch", async () => {
+    const { answer, email } = await send(OW, ["auditor"], [A.b1]);
+    expect(answer.error).toBeUndefined();
+    const acc = (await h.admin.query(`insert into auth_user (name, email) values ('X', $1) returning id`, [email])).rows[0].id as string;
+    const { staffId } = await acceptInvite(app, answer.link!.split("#")[1], acc);
+    expect((await h.admin.query(`select role from staff_roles where staff_id = $1`, [staffId])).rows).toEqual([{ role: "auditor" }]);
+    expect((await h.admin.query(`select 1 from staff_branches where staff_id = $1`, [staffId])).rowCount).toBe(0);
+  });
+  it("a branch of another clinic is refused and no invitation stays", async () => {
+    for (const roles of [["auditor"], ["nurse"]] as Role[][]) {
+      const { answer, rows } = await send(OW, roles, [B.b1]);
+      expect(answer.error).toBe("Data tidak ditemukan.");
+      expect(rows).toEqual([]);
+    }
+  });
+  it("a manager and the front desk invite nobody", async () => {
+    for (const role of ["manager", "fo_cashier"] as Role[]) {
+      const p = await person(A, role);
+      for (const asked of ["auditor", "nurse"] as Role[]) {
+        const { answer, rows } = await send(p, [asked], [A.b1]);
+        expect(answer.error).toMatch(/tidak memiliki akses/);
+        expect(rows).toEqual([]);
+      }
+    }
+  });
+  it("Perekam Medis together with CS Pusat: a sentence on the form says what to do", async () => {
+    const { answer, rows } = await send(OW, ["records_officer", "central_cs"], [A.b1]);
+    expect(answer.error).toMatch(/^Peran Perekam Medis tidak dapat digabung dengan BC, FO\/Kasir atau CS Pusat\. Pilih orang lain/);
+    expect(rows).toEqual([]);
   });
 });

@@ -12,7 +12,7 @@ import { touchUpOptions, type TouchUpOption } from "../../../modules/cashier/dis
 import { type DiscountReason, REASON_LABEL } from "../../../modules/cashier/discounts/reasons";
 import { controlsByPatient, type Control, type WaiverComplaint } from "../../../modules/cashier/consultation/consultation";
 import {
-  getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, openBills, type BranchStaff, type CounterItem, type KasirInvoice,
+  getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, openBills, payableNow, type BranchStaff, type CounterItem, type KasirInvoice,
   type KasirQueue, type OpenBills, type Receipt, type SaleAttribution, type VisitLines,
 } from "../../../modules/cashier/kasir/kasir";
 import { refundOptions } from "../../../modules/cashier/receivables/receivables";
@@ -159,7 +159,7 @@ export async function loadInvoice(id: string) {
     const short = shortOf(waiting.map((l) => ({ itemId: l.item_id, quantity: l.quantity })), stock).map((x) => ({ ...x, name: waiting.find((l) => l.item_id === x.itemId)!.name }));
     // MF-6: what the voucher row may name
     const platforms = inv.tenders.some((t) => t.method === "voucher" && t.available) ? (await voucherPlatforms(db)).filter((x) => x.active).map((x) => x.name) : [];
-    return { inv, tz: zoneOf(branches, inv.branch.id), platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && pkgRows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
+    return { inv, payable: await payableNow(db, inv), tz: zoneOf(branches, inv.branch.id), platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && pkgRows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
   });
 }
 export async function loadBillPrint(id: string) {

@@ -8,6 +8,7 @@ import { cache } from "react";
 import { getAuth } from "../../../auth/instance";
 import { APP_GROUP_ROLE } from "../../../db/rls/context";
 import { openAppPool } from "../../../db/rls/pool";
+import { appPoolLimits, tieToRequest } from "../../../db/rls/share";
 import { accountMemberships } from "../identity";
 import { type ActiveContext, activeContext, parseSelection, type Selection } from "./context";
 
@@ -17,7 +18,8 @@ let pool: Promise<pg.Pool> | undefined;
 export function appPool(): Promise<pg.Pool> {
   const url = process.env.APP_DATABASE_URL;
   if (!url) throw new Error("APP_DATABASE_URL is required");
-  pool ??= openAppPool({ connectionString: url, max: 5 }, APP_GROUP_ROLE, "app").catch((e) => {
+  const { max, share } = appPoolLimits(process.env.APP_POOL_MAX);
+  pool ??= openAppPool({ connectionString: url, max, connectionTimeoutMillis: 8_000 }, APP_GROUP_ROLE, "app", share).catch((e) => {
     pool = undefined;
     throw e;
   });
@@ -60,6 +62,7 @@ const askContext = cache(async (activity: boolean | undefined): Promise<RequestC
   if (gate.gate === "reauth") return { kind: "redirect", to: "/masuk" };
   if (gate.gate === "locked") return { kind: "redirect", to: "/terkunci" };
   if (gate.gate !== "ok") return { kind: "redirect", to: "/masuk" }; // fail closed
+  tieToRequest(gate.binding, h); // Next gives one headers object per request; every binding of this request shares its "something is stored"
   const selection = await storedSelection();
   const app = await appPool();
   const active = await activeContext(app, gate.userId, selection, gate.sessionId);

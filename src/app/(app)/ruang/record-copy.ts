@@ -13,7 +13,7 @@ export const NOTE_REASONS: Record<string, string> = {
   not_finished: "Selesaikan tindakan lebih dulu.", stale_version: "Catatan sudah berubah di layar lain. Muat ulang halaman.",
   note_changed: "Catatan ini baru saja diubah orang lain. Salin tulisan Anda, muat ulang halaman, lalu gabungkan.", no_change: "Isi koreksi sama dengan catatan sekarang.",
   correction_window_closed: "Batas koreksi sudah lewat. Muat ulang halaman, lalu tulis Adendum.",
-  visit_closed: "Kunjungan sudah ditutup.", "room not found": "Ruang itu tidak aktif di cabang ini. Pilih ruang lain.", "staff not found": "Petugas itu tidak bertugas di cabang ini. Pilih petugas lain.",
+  visit_closed: "Kunjungan sudah ditutup.", still_running: "Tindakan masih berjalan, jadi harus ada petugasnya. Pilih petugasnya, lalu simpan lagi.", taken: "Pasien ini baru saja diambil petugas lain. Muat ulang halaman untuk melihat siapa petugasnya, lalu ulangi bila masih perlu.", "room not found": "Ruang itu tidak aktif di cabang ini. Pilih ruang lain.", "staff not found": "Petugas itu tidak bertugas di cabang ini. Pilih petugas lain.",
   points: "Tambahkan paling sedikit satu titik.", point: "Periksa keterangan, dosis, dan satuan setiap titik.", product: "Produk pada salah satu titik tidak ada di rencana atau bahan tindakan ini. Pilih lagi.",
   points_same: "Titik dan dosisnya sama dengan yang sudah tersimpan.", points_changed: "Titik dan dosis berubah sejak halaman ini dibuka. Muat ulang halaman, lalu periksa lagi.",
   points_signed: "Catatan tindakan sudah ditandatangani. Muat ulang halaman, lalu pakai Koreksi Titik.", points_closed: "Batas koreksi sudah lewat. Tulis perubahannya di Adendum catatan tindakan.",

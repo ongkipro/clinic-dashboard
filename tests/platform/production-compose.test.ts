@@ -4,6 +4,7 @@
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { appPoolLimits } from "../../src/db/rls/share";
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "../..", p), "utf8");
 const code = (s: string) => s.replace(/^[ \t]*#.*\n/gm, ""); // without comment lines
@@ -24,10 +25,28 @@ describe("production compose", () => {
 
   // PostgreSQL writes a refused row whole into its log (DETAIL: name, birth date of a patient) unless the verbosity is terse.
   it("keeps refused rows out of the server log, production and staging", () => {
-    const setting = 'command: ["postgres", "-c", "log_error_verbosity=terse"]';
+    const setting = /command: \["postgres",(?: "-c", "[^"]+",)* "-c", "log_error_verbosity=terse"[,\]]/;
     const service = (s: string) => s.slice(s.indexOf("\n  postgres:"), s.indexOf("restart: unless-stopped"));
-    expect(service(db)).toContain(setting);
-    expect(service(code(read("deploy/staging/compose.yaml")))).toContain(setting);
+    expect(service(db)).toMatch(setting);
+    expect(service(code(read("deploy/staging/compose.yaml")))).toMatch(setting);
+  });
+
+  // Each pool opens up to its max; a release may run the old and the new container side by side. A new or larger pool turns this red.
+  it("lets PostgreSQL accept every connection the pools may open, twice, and ten more", () => {
+    const src = join(import.meta.dirname, "../../src");
+    const sizes = globSync("**/*.{ts,tsx}", { cwd: src })
+      .filter((f) => f !== "db/rls/pool.ts")
+      .flatMap((f) => {
+        const text = read(`src/${f}`).replace(/(^|\s)(\/\/|\*|\/\*).*$/gm, "");
+        const pools = [...text.matchAll(/\bopenAppPool\(|new pg\.Pool\(/g)].length;
+        const max = f === "modules/org/context/store.ts" ? [appPoolLimits(undefined).max] : [...text.matchAll(/connectionString: .*?\bmax: (\d+)/g)].map((m) => Number(m[1]));
+        expect(max, f).toHaveLength(pools); // a pool without a size of its own has the default of pg, which nobody counted
+        return max;
+      });
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(51);
+    expect(app).toContain("APP_POOL_MAX: ${APP_POOL_MAX:-}");
+    const allowed = Number(/"max_connections=\$\{DB_MAX_CONNECTIONS:-(\d+)\}"/.exec(db)?.[1]);
+    expect(allowed).toBeGreaterThanOrEqual(2 * 51 + 10);
   });
 
   // Every pool of the application takes the row out of the error too (tests/rls/refused-row.test.ts).

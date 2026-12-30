@@ -21,7 +21,8 @@ export function FindPatient({ of, open, children }: { of: readonly string[]; /**
   const left = q.trim() ? of.filter((x) => isPatient(q, x)).length : of.length;
   return (
     <Typed value={q.trim()}>
-      <div role="search" className="w-full min-w-0 min-[700px]:max-w-80">
+      {/* nothing to search in: no field, but what was typed before the last row left stays */}
+      {(of.length > 0 || q !== "") && <div role="search" className="w-full min-w-0 min-[700px]:max-w-80">
         <label htmlFor={id} className="sr-only">Cari pasien di daftar ini</label>
         <SearchInput id={id} autoComplete="off" value={q} placeholder="Cari nama atau No. RM" onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -31,7 +32,7 @@ export function FindPatient({ of, open, children }: { of: readonly string[]; /**
               lists.current?.querySelector<HTMLElement>("li a[href]")?.focus();
             }
           }} />
-      </div>
+      </div>}
       <p role="status" className={q.trim() ? "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]" : "sr-only"}>
         {!q.trim() ? "" : left > 0 ? `${left} baris cocok dengan "${q.trim()}".` : <>{`Tidak ada "${q.trim()}" di daftar ini. Mungkin tagihannya sudah terbit: `}<Link href={open} className="font-medium text-primary underline underline-offset-2">Tagihan Terbuka</Link>, atau sudah selesai: <a href="#cari-tagihan" className="font-medium text-primary underline underline-offset-2">Cari Tagihan</a></>}
       </p>
