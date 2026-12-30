@@ -129,4 +129,14 @@ describe("Beranda from the library alone", () => {
     expect(billTimes(HOME.bills!).map((x) => x.amount)).toEqual([2, 2, 2]);
     expect(billTimes([])!.map((x) => x.amount)).toEqual([0, 0, 0]);
   });
+  it("cards in the lower grid fit their own height instead of stretching beside a taller card", async () => {
+    h.home = HOME;
+    h.gate = { kind: "ok", caller: {}, user: { staffId: "s", name: "Staf Sintetis", roles: ["platform_owner"], around: AROUND } };
+    const html = renderToStaticMarkup(await BerandaPage());
+    for (const id of ["gangguan", "tagihan"]) {
+      const cls = new RegExp(`<section id="${id}"[^>]*class="([^"]*)"`).exec(html)?.[1] ?? "";
+      expect(cls, id).toContain("h-auto");
+      expect(cls, id).not.toContain("h-full");
+    }
+  });
 });

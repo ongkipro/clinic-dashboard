@@ -5,6 +5,7 @@ import { CalendarPlus, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
+import { MORE_PATIENTS } from "../../../../components/patients/label";
 import { Button, buttonVariants } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BundleProduct, contentsMark, heldBy } from "../../../../modules/packages/contents";
@@ -249,6 +250,7 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
               ))}
             </ul>
           ))}
+          {fs.more && <p className={hint}>{MORE_PATIENTS}</p>}
         </form>
       ) : (
         <form action={act} key={`b${s.n ?? 0}`} aria-label="Tambah penerima manfaat" className="grid min-w-0 gap-2">

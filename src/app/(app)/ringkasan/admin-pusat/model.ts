@@ -3,6 +3,7 @@
 // setup completeness, pending configuration and what waits for the Owner — never revenue, cash, commission, prices or any
 // patient or clinical data. The types below carry counts, names of branches / staff / roles, and links only.
 import type { Deadline } from "../../../../modules/privacy/deadlines";
+import { completeSet, type CredentialKind, type CredentialState, type Profession } from "../../../../modules/org/licences/licences";
 import { type Attention, deadlineAttention } from "../owner/model";
 import type { ListState } from "../../../../components/templates/templates";
 
@@ -10,7 +11,7 @@ import type { ListState } from "../../../../components/templates/templates";
 export const waitingFor = (approverRoles: readonly string[]) => approverRoles[0] ?? "owner";
 
 // ── raw inputs (from existing readers; see data.ts) ─────────────────────────────────────────────────────────────────
-export type CredentialLite = { staffId: string; state: "pending" | "verified" | "rejected" | "suspended" | "revoked"; kind: string; profession: string;
+export type CredentialLite = { staffId: string; state: CredentialState; kind: CredentialKind; profession: Profession;
   branchId: string | null; validFrom: string; expiresOn: string | null; superseded: boolean };
 export type Raw = {
   branches: { id: string; code: string; name: string; timezone: string; licenceComplete: boolean; licenceGaps?: string[]; published: boolean }[];
@@ -47,12 +48,6 @@ export const TZ: Record<string, string> = { "Asia/Jakarta": "WIB", "Asia/Makassa
 const nf = new Intl.NumberFormat("id-ID");
 const n = (x: number) => nf.format(x);
 
-// A verified STR and a verified permit of the same profession for this branch, both in force today (as licences.completeSet).
-export function credentialsComplete(rows: CredentialLite[], today: string, branchId: string): boolean {
-  const live = rows.filter((c) => !c.superseded && c.state === "verified" && c.validFrom <= today && (c.expiresOn === null || c.expiresOn >= today));
-  return live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.profession === s.profession && p.branchId === branchId));
-}
-
 // PR-33g: what is missing per branch, in the order Admin Pusat fixes it. Copy follows the scenario ("Jam buka belum diisi").
 export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup {
   const base = `/pengaturan/cabang/${b.id}`;
@@ -70,9 +65,28 @@ export function assessBranch(raw: Raw, b: Raw["branches"][number]): BranchSetup 
   if (here.length === 0) issues.push({ key: "staf", text: "Belum ada staf", href: "/staf" });
   const today = raw.today[b.id] ?? "";
   const clinical = here.filter((s) => s.roles.some((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id)));
-  const missing = clinical.filter((s) => !credentialsComplete(raw.credentials.filter((c) => c.staffId === s.staffId), today, b.id));
-  // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid STR and SIP, no treatment.
-  if (missing.length > 0) issues.push({ key: "kredensial", text: `${n(missing.length)} staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: ${missing.slice(0, 3).map((s) => s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini`, href: "/staf?segmen=kredensial" });
+  const missing = clinical
+    .map((s) => {
+      const rolesAt = s.roles.filter((r) => CLINICAL_ROLES.includes(r.role) && r.branchIds.includes(b.id));
+      const certified = rolesAt.every((r) => r.role === "therapist");
+      const rows = raw.credentials.filter((c) => c.staffId === s.staffId);
+      return { s, certified, rows };
+    })
+    .filter(({ certified, rows }) => !completeSet(rows, today, [b.id], certified ? [b.id] : []));
+  // Named, so nobody has to look for the one that is left (d-start); the refusal is treatment_start_check's: no valid permit/certificate, no treatment.
+  if (missing.length > 0) {
+    const anyCertified = missing.some((m) => m.certified);
+    const allCertified = missing.every((m) => m.certified);
+    const what = allCertified ? "sertifikat kompetensi" : anyCertified ? "STR dan SIP (terapis: sertifikat kompetensi)" : "STR dan SIP";
+    const pendingNote = missing.some((m) => m.rows.some((c) => !c.superseded && c.state === "pending"))
+      ? ". Yang sudah dicatat menunggu diperiksa orang lain, bukan pencatatnya: Penanggung Jawab Klinik, atau Owner bila belum ada"
+      : "";
+    issues.push({
+      key: "kredensial",
+      text: `${n(missing.length)} staf belum punya ${what} yang sudah diperiksa untuk cabang ini: ${missing.slice(0, 3).map((m) => m.s.name).join(", ")}${missing.length > 3 ? ", dan lainnya" : ""}. Sebelum itu, tindakan belum bisa dimulai atas nama staf ini${pendingNote}`,
+      href: "/staf?segmen=kredensial",
+    });
+  }
   // Names what is missing. The responsible person can only be chosen among the staff, so a branch without one is told to invite first.
   const head = here.some((s) => s.roles.some((r) => r.role === "facility_head" && r.branchIds.includes(b.id)));
   const gaps = (b.licenceGaps ?? []).map((g) => (g === "penanggung jawab" && !head ? "penanggung jawab (undang dulu stafnya)" : g));

@@ -86,8 +86,9 @@ const QUIET_START = "[&>button[data-variant=ghost]:first-child]:-ms-4 [&>button[
 // columns move under them. The column with the id "aksi".
 // While columns are hidden to the right (data-more, ui/table.tsx) a line and a shadow at its left say so.
 const ACTION = "sticky right-0 z-[1] bg-card group-data-[more=both]/box:shadow-[inset_1px_0_0_var(--border),-8px_0_8px_-8px_var(--label-3)] group-data-[more=end]/box:shadow-[inset_1px_0_0_var(--border),-8px_0_8px_-8px_var(--label-3)]";
-// A button keeps its words on one line; the column is as wide as its widest button.
-const ACTION_CELL = `${ACTION} transition-colors [tr:has(>:first-child_a[href]):hover>&]:bg-accent [&_:is(button,a)]:whitespace-nowrap`;
+// A button keeps its words on one line; the column is as wide as its widest button (a percentage max-width would let the browser count the button as nothing).
+// One that is sending or says its result keeps the width it had (--held-w, ui/button.tsx), so the column does not move under a press.
+const ACTION_CELL = `${ACTION} transition-colors [tr:has(>:first-child_a[href]):hover>&]:bg-accent [&_:is(button,a)]:whitespace-nowrap [&_:is(button,a):not([aria-busy=true],[data-variant=said])]:max-w-none`;
 // The first cell of a person: "Rosita Damayanti" stays on one line from t4, the long text beside it (`fill`) gives the room.
 const PERSON = "@t4/page:has-data-[slot=avatar]:min-w-[14rem]";
 const HEAD_STICKY = "shadow-[inset_0_-1px_0_var(--border)]";
@@ -122,17 +123,14 @@ export function DataTable<R>({ caption, columns, rows, rowKey, mark, from = from
   return (
     <div data-rows="" className="@container grid min-w-0 grid-cols-[minmax(0,1fr)]">
       <div
-        tabIndex={0}
-        role="region"
-        aria-label={caption}
         data-slot="table-box"
         className={cn(
-          "hidden min-w-0 rounded-[var(--radius-group)] border border-border bg-card focus-visible:outline-2 focus-visible:outline-ring",
+          "hidden min-w-0 rounded-[var(--radius-group)] border border-border bg-card",
           sticky ? "overflow-clip" : "overflow-hidden",
           FROM[from].table,
         )}
       >
-        <Table containerClassName={sticky?.box}>
+        <Table containerClassName={sticky?.box} scrollLabel={caption}>
           <caption className="sr-only">{caption}</caption>
           <TableHeader className={cn("bg-card", sticky && "[&_tr]:border-b-0")}>
             <TableRow className="hover:bg-transparent">

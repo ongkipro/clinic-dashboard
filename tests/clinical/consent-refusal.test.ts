@@ -9,6 +9,7 @@ import { CommandError } from "../../src/lib/command";
 import { publish } from "../../src/modules/catalog/catalog";
 import { captureConsent, checkTreatmentStart, consentPage, consentQueue, consentSignature, consentText, reviewContraindication, withdrawConsent } from "../../src/modules/clinical/consent/consent";
 import { consentDocument, endRefusal, refusalParts, refuseTreatment, visitConsents } from "../../src/modules/clinical/consent/refusal";
+import { confirmExplanation, setConsentRule, signWithdrawal, withdrawalText } from "../../src/modules/clinical/consent/rules";
 import { refusalText } from "../../src/modules/clinical/consent/refusal-text";
 import { addPlanItem, createPlan, openExam, planOptions, removePlanItem } from "../../src/modules/clinical/exam/exam";
 import { visitNext } from "../../src/app/(app)/kasir/visit-next";
@@ -19,6 +20,7 @@ import { treatmentOpenPoints } from "../../src/modules/treatment/open-points";
 import { treatmentWaits } from "../../src/modules/treatment/treatment";
 import { signRecord } from "../../src/modules/clinical/records/records";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { setStaffName } from "../../src/modules/org/staff/staff";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
 import { pngNaming } from "../support/whole-png";
@@ -421,6 +423,51 @@ describe("N05.4: the signed document", () => {
     for (const who of [BC, FO, PH, DOCB2, BDOC]) {
       expect(await code(as(who, (db) => consentDocument(db, consentId))), `${who.role} ${who.branch}`).toBe("ERR_NOT_FOUND");
       expect(await as(who, (db) => visitConsents(db, s.v)), who.role).toEqual([]);
+    }
+  });
+
+  it("0665: consentDocument keeps captured_by, explained_by and withdrawal recorded_by of that day while reader_name uses the new name", async () => {
+    const docExp = await person(A, "doctor", A.b1);
+    const nurCap = await person(A, "nurse", A.b1);
+    const roRead = await person(A, "records_officer", A.b1);
+    await credential(A, docExp, "dokter", A.b1);
+    await credential(A, nurCap, "perawat", A.b1);
+    const nameOf = async (id: string) => (await h.admin.query(`select display_name from staff where id = $1`, [id])).rows[0].display_name as string;
+    const [docOld, nurOld, roOld] = [await nameOf(docExp.staffId), await nameOf(nurCap.staffId), await nameOf(roRead.staffId)];
+
+    const captureFull = async () => {
+      const s = await planned([{ version: facial, qty: 1 }]);
+      const t0 = await as(docExp, (db) => consentText(db, s.v, s.planId));
+      await as(docExp, (db) => confirmExplanation(db, key(), { visitId: s.v, planId: s.planId, baseHash: t0.base_hash! }));
+      const { consentId } = await consent(nurCap, s.v, s.planId);
+      await as(nurCap, (db) => withdrawConsent(db, key(), consentId, "Pasien menunda"));
+      const wt = await as(nurCap, (db) => withdrawalText(db, consentId));
+      await as(nurCap, (db) => signWithdrawal(db, key(), { consentId, expectedHash: wt.content_hash, signature: png() }));
+      return consentId;
+    };
+
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+    await as(FH, (db) => setConsentRule(db, key(), A.b1, { rule: "text", from: today, reason: "Uji dokumen persetujuan", responsible: "dr. Penanggung Jawab", responsibleOn: today }));
+    try {
+      const c1 = await captureFull();
+      await as(OWN, (db) => setStaffName(db, docExp.staffId, { seen: docOld, name: "dr. Nama Baru Penjelas", reason: "Perbaikan nama dokter" }));
+      await as(OWN, (db) => setStaffName(db, nurCap.staffId, { seen: nurOld, name: "Ns. Nama Baru Pencatat", reason: "Perbaikan nama perawat" }));
+      await as(OWN, (db) => setStaffName(db, roRead.staffId, { seen: roOld, name: "RM Nama Baru Pembaca", reason: "Perbaikan nama perekam" }));
+
+      const d1 = await as(roRead, (db) => consentDocument(db, c1));
+      expect(d1.captured_by_name).toBe(nurOld);
+      expect(d1.explained_by_name).toBe(docOld);
+      expect(d1.withdrawal?.recorded_by_name).toBe(nurOld);
+      expect(d1.reader_name).toBe("RM Nama Baru Pembaca");
+
+      const c2 = await captureFull();
+      const d2 = await as(roRead, (db) => consentDocument(db, c2));
+      expect(d2.captured_by_name).toBe("Ns. Nama Baru Pencatat");
+      expect(d2.explained_by_name).toBe("dr. Nama Baru Penjelas");
+      expect(d2.withdrawal?.recorded_by_name).toBe("Ns. Nama Baru Pencatat");
+      expect(d2.reader_name).toBe("RM Nama Baru Pembaca");
+    } finally {
+      await as(FH, (db) => setConsentRule(db, key(), A.b1, { rule: "text", from: null, reason: "Selesai uji dokumen" }));
     }
   });
 });

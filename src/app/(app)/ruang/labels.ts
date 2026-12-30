@@ -18,6 +18,8 @@ export const OUTCOME_NOTE: Record<Outcome, string> = {
   clinic_stop: "Sesi tidak terpakai; front office menjadwalkan ulang atau memindahkan ke saldo.",
   patient_stop: "Sesi terpakai.",
 };
+// The additions of this visit could not be read (order.ts mayBeAdded): what is not paid may be one of them, or a treatment the patient left out.
+export const ADDITIONS_UNREAD = "Tindakan tambahan belum bisa dibaca, jadi daftar ini bisa kurang tepat. Muat ulang halaman, atau tanyakan ke kasir sebelum pasien pulang.";
 export const BLOCKER_LABEL: Record<string, string> = {
   payment_unpaid: "Pembayaran belum selesai",
   selection_missing: "Pilihan pasien belum dikirim ke Kasir", // record-text.ts withChoice

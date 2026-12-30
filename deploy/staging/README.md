@@ -104,7 +104,7 @@ Then sign in at `https://stg-vendor.klinikmu.com/vendor/masuk` and enrol TOTP.
 
 ### Emergency: add a console address while enforcement is on (`HYG-012`, DEC-042, migration 0179)
 
-Mainly a production tool; it lives here until the production runbook (`RELEASE.md`) exists, which should link this section.
+Mainly a production tool; the production container command lives in `deploy/production/README.md` ("Commands on the server (owner role)"), and this section keeps the rules and the staging container form.
 When enforcement is on and a platform owner's address changed (the console refuses sign-in), add ONE range from the server
 terminal with the same one-off container and owner `DATABASE_URL` as above (no TTY needed):
 

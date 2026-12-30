@@ -129,7 +129,8 @@ describe("effective dating", () => {
     const item = (await as(MGR, (db) => publish(db, { kind: "product", code: "SRM-H2" }, { name: "Toner", tax_category: "taxable_goods", tax_basis: "Barang kena pajak", normal_price: 100_000 }, "Produk baru"))).itemId;
     const first = await as(OWN, (db) => setBranchPrice(db, { itemId: item, branchId: A.b1, price: 90_000, effectiveFrom: null, reason: "Pertama" }));
     const second = await as(OWN, (db) => setBranchPrice(db, { itemId: item, branchId: A.b1, price: 80_000, effectiveFrom: new Date(Date.now() - 30_000), reason: "Kedua" }));
-    expect(+second.effectiveFrom).toBeGreaterThan(+first.effectiveFrom);
+    // Both may fall in one millisecond, which is all a JS date keeps; the price in force shows which row is the later one.
+    expect(+second.effectiveFrom).toBeGreaterThanOrEqual(+first.effectiveFrom);
     expect(await as(FO, (db) => effectivePrice(db, item, A.b1))).toBe(80_000);
   });
 

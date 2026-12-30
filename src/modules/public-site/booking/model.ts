@@ -127,7 +127,9 @@ export function stepHref(base: string, p: Prefill, to: { step: Step; date?: stri
 export const channelLink = (origin: string, channel: (typeof LINK_CHANNELS)[number]) => `${origin}/booking?sumber=${channel}`;
 
 // Dates as people read them. A native date field shows the order of the visitor's own device, so the page says the date in words too.
-export const todayJakarta = (): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+export const todayIn = (timeZone = "Asia/Jakarta", now = new Date()): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(now);
+export const todayJakarta = (): string => todayIn("Asia/Jakarta");
 const utcDay = (iso: string) => new Date(`${iso}T00:00:00Z`);
 export const isDate = (iso: string): boolean =>
   DATE_RE.test(iso) && !Number.isNaN(utcDay(iso).getTime()) && utcDay(iso).toISOString().slice(0, 10) === iso;

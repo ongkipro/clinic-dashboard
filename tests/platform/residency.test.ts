@@ -2,7 +2,9 @@
 // attestation, dual-marker environment boundary, HYG-024 inconclusive opinion fold-in, and the
 // real-patient gate across patient registration, online booking, and online hold confirmation.
 // Covers every revised plan requirement and all 8 findings of t120/PLAN-REVIEW-codex-panel3.md.
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
@@ -105,7 +107,7 @@ describe("deployed locations come from configuration only (ARCH-9)", () => {
 
   it("no region, provider or country is hard-coded in residency module (ARCH-9)", async () => {
     const { readFileSync } = await import("node:fs");
-    for (const f of ["config.ts", "gate.ts"]) {
+    for (const f of ["config.ts", "gate.ts", "../../../db/storage-confirm.ts"]) {
       const src = readFileSync(`src/modules/platform/residency/${f}`, "utf8")
         .split("\n")
         .filter((l) => !l.trim().startsWith("//"))
@@ -739,4 +741,98 @@ describe("T-120 PostgreSQL real_patient_gate, residency_attest, dual env marker 
       ).rejects.toMatchObject({ code: "42501" });
     }
   });
+
+  it("storage:confirm opens the gate, logs confirmations, and rolls back faults without losing the prior confirmation", async () => {
+    const ROOT = join(import.meta.dirname, "../..");
+    const runConfirm = (values: Record<string, string | undefined>, dbUrl: string | null = h.ownerUrl()) => {
+      const env: NodeJS.ProcessEnv = { NODE_ENV: "test", PATH: process.env.PATH ?? "" };
+      if (dbUrl !== null) env.DATABASE_URL = dbUrl;
+      for (const [k, v] of Object.entries(values)) {
+        if (v !== undefined) env[k] = v;
+      }
+      const r = spawnSync(
+        process.execPath,
+        ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/demo/register-ts.mjs", "src/db/storage-confirm.ts"],
+        { cwd: ROOT, encoding: "utf8", env, timeout: 60_000 },
+      );
+      return { code: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+
+    const e = mkEnv({ database: "ID", object_storage: "ID", backups: "ID", logs: "ID", error_tracking: "ID" });
+
+    // 1. Open gate, then clear residency_attestations: registration is refused as unattested.
+    await openGateFullyFor(A, e);
+    await h.admin.query(`delete from residency_attestations`);
+    await expect(tryRegister(A, "9001", e)).rejects.toMatchObject({ code: "ERR_FORBIDDEN", reason: "real_patient_gate:residency:unattested" });
+
+    // 2. Refusals leave residency_attestations empty and never leak DATABASE_URL.
+    const ownerUrl = h.ownerUrl();
+    const missingDigest = runConfirm({ ...e, APP_RELEASE_DIGEST: undefined });
+    expect(missingDigest.code, missingDigest.out).toBe(1);
+    expect(missingDigest.out).toContain("APP_RELEASE_DIGEST");
+    expect(missingDigest.out).not.toContain(ownerUrl);
+
+    const missingKey = envKey("logs", "region");
+    const missingResidency = runConfirm({ ...e, [missingKey]: undefined });
+    expect(missingResidency.code, missingResidency.out).toBe(1);
+    expect(missingResidency.out).toContain(missingKey);
+    expect(missingResidency.out).not.toContain(ownerUrl);
+
+    const wrongRegion = runConfirm({ ...e, [envKey("backups", "region")]: "other-region" });
+    expect(wrongRegion.code, wrongRegion.out).toBe(1);
+    expect(wrongRegion.out).toContain("berbeda");
+    expect(wrongRegion.out).not.toContain(ownerUrl);
+
+    const wrongEnv = runConfirm({ ...e, DEPLOY_ENV: "staging" });
+    expect(wrongEnv.code, wrongEnv.out).toBe(1);
+    expect(wrongEnv.out).not.toContain(ownerUrl);
+
+    const appLoginUrl = h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE]));
+    const asApp = runConfirm(e, appLoginUrl);
+    expect(asApp.code, asApp.out).toBe(1);
+    expect(asApp.out).toContain("Ditolak");
+    expect(asApp.out).not.toContain(appLoginUrl);
+
+    const noUrl = runConfirm(e, null);
+    expect(noUrl.code, noUrl.out).toBe(2);
+    expect(noUrl.out).not.toContain(ownerUrl);
+
+    expect((await h.admin.query<{ n: number }>(`select count(*)::int as n from residency_attestations`)).rows[0].n).toBe(0);
+
+    // 3. Matching values confirm, open registration, and write one vendor_actions row.
+    const ok1 = runConfirm(e);
+    expect(ok1.code, ok1.out).toBe(0);
+    expect((await tryRegister(A, "9002", e)).ok).toBe(true);
+    const logs = (
+      await h.admin.query<{ action: string; acting_role: string; outcome: string; detail: string }>(
+        `select action, acting_role, outcome, detail from vendor_actions where action = 'residency_confirm' order by seq`,
+      )
+    ).rows;
+    expect(logs).toEqual([{ action: "residency_confirm", acting_role: "service:terminal", outcome: "success", detail: RELEASE_A }]);
+
+    // 4. Running again succeeds and keeps a single row in residency_attestations.
+    const ok2 = runConfirm(e);
+    expect(ok2.code, ok2.out).toBe(0);
+    expect((await h.admin.query<{ n: number }>(`select count(*)::int as n from residency_attestations`)).rows[0].n).toBe(1);
+
+    // 5. New release RELEASE_B: refused until confirmed; a failed run rolls back and keeps RELEASE_A open.
+    const eB = { ...e, APP_RELEASE_DIGEST: RELEASE_B };
+    await expect(tryRegister(A, "9003", eB)).rejects.toMatchObject({ code: "ERR_FORBIDDEN", reason: "real_patient_gate:residency:unattested" });
+
+    const failB = runConfirm({ ...eB, [envKey("backups", "region")]: "other-region" });
+    expect(failB.code, failB.out).toBe(1);
+    expect((await tryRegister(A, "9004", e)).ok).toBe(true);
+
+    const okB = runConfirm(eB);
+    expect(okB.code, okB.out).toBe(0);
+    expect((await tryRegister(A, "9005", eB)).ok).toBe(true);
+
+    // 6. Changing a declared place closes the gate until confirmed again.
+    const e2 = { ...eB, [envKey("backups", "region")]: "jkt-2" };
+    await approveVendorProfileAllReal(declaredFrom(e2), null);
+    await expect(tryRegister(A, "9006", e2)).rejects.toMatchObject({ code: "ERR_FORBIDDEN", reason: "real_patient_gate:residency:unattested" });
+    const okE2 = runConfirm(e2);
+    expect(okE2.code, okE2.out).toBe(0);
+    expect((await tryRegister(A, "9007", e2)).ok).toBe(true);
+  }, 120_000);
 });

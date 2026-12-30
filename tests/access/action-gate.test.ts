@@ -58,6 +58,7 @@ const OPEN = { kind: "ok", accountId: ID, sessionId: "s", selection: {}, active:
 const LINK = ["app/(auth)/undangan/actions viewInvitationAction", "app/(auth)/undangan/actions acceptAction"];
 // Without the fields of a rendered page: they only read, or concern the caller alone, always in the context the session has now.
 const NOW = [...LINK, "app/(app)/hari-ini/actions closingOpenAction", "app/(app)/kasir/product-add-action findProductAction", "app/(app)/lead/search-action leadHitsAction",
+  "app/(app)/pemeriksaan/earlier-actions olderVisitsAction", "app/(app)/pemeriksaan/earlier-actions earlierVisitAction",
   "app/(app)/situs/alamat/actions checkSlugAction", "app/(auth)/masuk/after afterSignIn", "app/(auth)/masuk/dipulihkan/actions acknowledgeRecoveryAction", "components/patients/search-action patientSearchAction"];
 const ASKED = 280;
 

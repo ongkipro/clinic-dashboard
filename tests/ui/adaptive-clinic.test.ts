@@ -53,7 +53,7 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 describe("Keluhan", () => {
   const row = { id: ID, branch_name: "Kemang", patient_id: "p", patient_name: "Intan Cahyani", patient_mrn: "RM-000001", visit_id: null, kind: "klinis", source: "staff_flag", triage: "kuning", category: null, state: "open",
     due_at: "2026-12-24T07:00:00Z", overdue: false, assigned_to: null, assigned_to_name: null, flagged_by: "f", flagged_by_name: "Tiara Anindya", flagged_as: "bc", created_at: "2026-12-24T02:00:00Z", resolved_at: null, content: true, summary: "Bengkak" };
-  const load = (tasks: object[]) => { io.list = { kind: "ok", ctx, role: "facility_head", nowMs: Date.parse(NOW), due: [], list: { role: "facility_head", tasks } }; };
+  const load = (tasks: object[]) => { io.list = { kind: "ok", ctx, role: "facility_head", nowMs: Date.parse(NOW), due: [], zoneOf: () => "Asia/Jakarta", list: { role: "facility_head", tasks } }; };
   const page = () => { at("/keluhan"); return draw(h(KeluhanLayout, { daftar: h(KeluhanDaftar, query), children: h(KeluhanPage, query) })); };
   it("until a complaint is chosen the list has the whole page, in one main, with nothing beside it", async () => {
     load([row, { ...row, id: ID.replace(/1$/, "2"), patient_name: "Hana Kusumawati", overdue: true }]);

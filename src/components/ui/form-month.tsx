@@ -6,7 +6,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { PickerSheet } from "./picker-sheet";
 import { Popover, PopoverAnchor, PopoverContent } from "./popover";
 import { useIsPhone } from "./use-mobile";
-import { FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, MONTHS_FULL, MONTHS_SHORT, intoPanel, isMonthDisabled, isWrong, nearest, resolveLabelForInput, stepFocus, toIsoMonth, todayJakartaIso, useTypedText } from "./form-date";
+import { ARROW_OFF, FRAME, FRAME_BUTTON, FRAME_INVALID, FRAME_VALID, MONTHS_FULL, MONTHS_SHORT, intoPanel, isMonthDisabled, isWrong, nearest, resolveLabelForInput, stepFocus, toIsoMonth, todayJakartaIso, useTypedText } from "./form-date";
 
 const ISO_MONTH_RE = /^(\d{4})-(\d{2})$/;
 
@@ -109,6 +109,13 @@ export function FormMonthPicker({
   const startIso = parseIsoMonth(resolvedIso) ? resolvedIso : nearest(thisMonthIso, min?.slice(0, 7), max?.slice(0, 7));
   const seed = parseIsoMonth(startIso) ?? { y: 2026, m: 11 };
   const [viewY, setViewY] = React.useState(seed.y);
+  const [focusMonth, setFocusMonth] = React.useState(seed.m);
+  const minY = min ? Number(min.slice(0, 4)) : undefined;
+  const maxY = max ? Number(max.slice(0, 4)) : undefined;
+  const selectedMonth = resolvedIso.startsWith(`${String(viewY).padStart(4, "0")}-`) ? Number(resolvedIso.slice(5, 7)) : undefined;
+  const monthStop = [focusMonth, selectedMonth, ...MONTHS_SHORT.map((_, i) => i + 1)].find(
+    (m): m is number => m !== undefined && !isMonthDisabled(toIsoMonth(viewY, m), min, max),
+  );
 
   const commitMonth = React.useCallback(
     (next: string) => {
@@ -133,7 +140,10 @@ export function FormMonthPicker({
   const openPicker = (nextOpen: boolean) => {
     if (nextOpen) {
       const p = parseIsoMonth(startIso);
-      if (p) setViewY(p.y);
+      if (p) {
+        setViewY(p.y);
+        setFocusMonth(p.m);
+      }
       if (isMobile && !sheetTitle) setAutoTitle(resolveLabelForInput(inputRef.current));
     }
     setOpen(nextOpen);
@@ -146,29 +156,33 @@ export function FormMonthPicker({
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => setViewY((y) => y - 1)}
+          onClick={() => setViewY((y) => (minY !== undefined ? Math.max(minY, y - 1) : y - 1))}
+          aria-disabled={(minY !== undefined && viewY <= minY) || undefined}
           aria-label="Tahun sebelumnya"
           className={cn(
-            isMobile ? "size-11" : "size-8",
-            "inline-flex cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
+            isMobile ? "size-[44px]" : "size-8",
+            "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
+            ARROW_OFF,
           )}
         >
           <ChevronLeftIcon aria-hidden="true" className="size-4" />
         </button>
-        <span className="text-sm font-semibold tabular text-foreground">{viewY}</span>
+        <span aria-live="polite" aria-atomic="true" className="text-sm font-semibold tabular text-foreground">{viewY}</span>
         <button
           type="button"
-          onClick={() => setViewY((y) => y + 1)}
+          onClick={() => setViewY((y) => (maxY !== undefined ? Math.min(maxY, y + 1) : y + 1))}
+          aria-disabled={(maxY !== undefined && viewY >= maxY) || undefined}
           aria-label="Tahun berikutnya"
           className={cn(
-            isMobile ? "size-11" : "size-8",
-            "inline-flex cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
+            isMobile ? "size-[44px]" : "size-8",
+            "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent active:bg-pressed",
+            ARROW_OFF,
           )}
         >
           <ChevronRightIcon aria-hidden="true" className="size-4" />
         </button>
       </div>
-      <div onKeyDown={(e) => stepFocus(e, 3)} className="grid grid-cols-3 gap-1.5">
+      <div role="group" aria-label={`Bulan ${viewY}`} onKeyDown={(e) => stepFocus(e, 3)} className="grid grid-cols-3 gap-1.5">
         {MONTHS_SHORT.map((lbl, idx) => {
           const iso = toIsoMonth(viewY, idx + 1);
           const disabledMo = isMonthDisabled(iso, min, max);
@@ -179,6 +193,8 @@ export function FormMonthPicker({
               type="button"
               disabled={disabledMo}
               data-month={iso}
+              tabIndex={idx + 1 === monthStop ? 0 : -1}
+              onFocus={() => setFocusMonth(idx + 1)}
               aria-label={`${MONTHS_FULL[idx]} ${viewY}`}
               aria-pressed={active}
               onClick={() => {

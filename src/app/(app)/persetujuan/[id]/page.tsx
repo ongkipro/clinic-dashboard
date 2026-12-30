@@ -12,8 +12,9 @@ import { DetailPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { BlockedState, LoadingList, PermissionState } from "../../../../components/ui/states";
 import type { StatusTone } from "../../../../components/ui/status-badge";
+import type { Role } from "../../../../auth/policy";
 import { COUNT_CAUSES } from "../../../../modules/inventory/counts/counts";
-import { rupiah } from "../../../../modules/approvals/inbox";
+import { APPROVAL_TYPES, rupiah } from "../../../../modules/approvals/inbox";
 import type { Clinical, ReviewTarget } from "../../../../modules/catalog/catalog";
 import type { ReviewBefore } from "../../../../modules/catalog/service/before-care";
 import { CATEGORY_LABEL, MODE_LABEL, PROFESSION_LABEL } from "../../../../modules/catalog/service/labels";
@@ -53,9 +54,17 @@ async function Body({ params, searchParams }: Props) {
   if (p.kind === "not-found") notFound();
   const d = p.detail;
   const role = (r: string | null) => (r ? (ROLE_LABEL[r as keyof typeof ROLE_LABEL] ?? r) : "");
+  const owner = p.ctx.r === "owner";
+  const approvers = APPROVAL_TYPES[d.type]?.approverRoles ?? d.approverRoles;
+  const catalogAlt =
+    (d.type === "catalog_clinical_review" || d.type === "catalog_materials_review") && approvers.includes(p.ctx.r as Role)
+      ? ", atau tarik ajuan ini di halaman layanannya dan minta Manajer mengajukannya, supaya Anda yang memutuskan"
+      : "";
+  const nobodyUnblock = `Belum ada orang lain di klinik ini yang boleh memutuskan. ${owner ? "Undang" : "Minta Owner mengundang"} orang kedua sebagai ${approvers.map(role).join(" atau ")}${catalogAlt}`;
+  const nobodyLink = owner ? { label: "Buka Staf", href: "/staf" } : undefined;
   const decision =
-    d.blocked === "own-request" ? <BlockedState reason="Anda pengaju, jadi tidak dapat menyetujui" unblock="Penyetuju lain di klinik ini yang memutuskan" />
-    : d.blocked === "own-transfer" ? <BlockedState reason="Anda mengirim atau menerima barang ini, jadi tidak dapat menyetujui" unblock="Penyetuju lain di klinik ini yang memutuskan" />
+    d.blocked === "own-request" ? <BlockedState reason="Anda pengaju, jadi tidak dapat menyetujui" unblock={p.nobody ? nobodyUnblock : "Penyetuju lain di klinik ini yang memutuskan"} link={p.nobody ? nobodyLink : undefined} />
+    : d.blocked === "own-transfer" ? <BlockedState reason="Anda mengirim atau menerima barang ini, jadi tidak dapat menyetujui" unblock={p.nobody ? nobodyUnblock : "Penyetuju lain di klinik ini yang memutuskan"} link={p.nobody ? nobodyLink : undefined} />
     : d.blocked === "not-approver" ? (
       <BlockedState reason="Jenis ini diputuskan peran lain" unblock={`${d.approverRoles.map(role).join(" atau ")} dapat memutuskannya`} />
     )

@@ -11,7 +11,7 @@ import { CLINIC_CLOSED, SENT_BEFORE } from "../../../lib/refusal-text";
 import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
-import { checkIn, checkInFriends, type ClosingOpen, closeVisit, closingOpen, joinVisit, leaveVisit, type LeftReason } from "../../../modules/visits/visits";
+import { cancelArrival, type CancelReason, checkIn, checkInFriends, type ClosingOpen, closeVisit, closingOpen, joinVisit, leaveVisit, type LeftReason } from "../../../modules/visits/visits";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { nAfter } from "../kasir/retry";
 import { logFailure } from "../../../lib/log";
@@ -41,6 +41,11 @@ const COPY: Record<string, string> = {
   pending_dispensing: "Belum bisa ditutup: obat belum diserahkan.",
   friend_open: "Salah satu dari mereka sudah di klinik dengan kunjungan yang masih berjalan, jadi belum ada yang dicatat. Tekan Pasien Datang satu per satu.",
   pending_treatment: "Belum bisa ditutup: tindakan belum selesai.",
+  arrival_reason: "Pilih alasan kedatangan ini dibatalkan.",
+  arrival_cancelled: "Kedatangan ini sudah dibatalkan. Muat ulang halaman.",
+  arrival_day: "Hanya kedatangan hari ini yang bisa dibatalkan. Untuk kunjungan hari sebelumnya, pilih Tutup Kunjungan di Hari Ini.",
+  arrival_joined: "Kunjungan ini memuat beberapa janji yang digabung, jadi kedatangannya tidak bisa dibatalkan. Pilih Tutup Kunjungan di Hari Ini, lalu buat janji baru bila perlu.",
+  arrival_used: "Sudah ada catatan di kunjungan ini, misalnya pelayanan, tagihan, atau alergi, jadi kedatangannya tidak bisa dibatalkan. Pilih Tutup Kunjungan di Hari Ini.",
 };
 const done = (prev: VisitState, s: VisitState): VisitState => ({ ...s, n: (prev.n ?? 0) + 1 });
 // A refusal before the database keeps n, so the form keeps its key: it may be the one of an unknown outcome (HYG-AUDIT-96). Only a malformed key rotates.
@@ -87,6 +92,17 @@ export async function closeVisitAction(prev: VisitState, f: FormData): Promise<V
   if (LEFT.includes(reason)) return write(prev, f, (db, key, id) => leaveVisit(db, key, id, reason as LeftReason), "Dicatat pulang sebelum dilayani.");
   if (reason !== "served" && (reason !== "" || str(f, "untouched") === "1")) return stay(prev, { error: COPY.left_reason });
   return write(prev, f, (db, key, id) => closeVisit(db, key, id), "Kunjungan ditutup.");
+}
+const CANCEL: readonly string[] = ["wrong_patient", "not_here", "other"] satisfies CancelReason[];
+export async function cancelArrivalAction(prev: VisitState, f: FormData): Promise<VisitState> {
+  const reason = str(f, "reason");
+  if (!CANCEL.includes(reason)) return stay(prev, { error: COPY.arrival_reason });
+  const s = await write(prev, f, (db, key, id) => cancelArrival(db, key, id, reason as CancelReason), "Kedatangan dibatalkan.");
+  if (s.ok) {
+    revalidatePath("/antrean");
+    revalidatePath("/jadwal", "layout");
+  }
+  return s;
 }
 export async function joinVisitAction(prev: VisitState, f: FormData): Promise<VisitState> {
   const visit = str(f, "visit");

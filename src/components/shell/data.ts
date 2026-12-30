@@ -22,30 +22,30 @@ export async function loadShell(opts: { counts?: boolean } = {}): Promise<ShellD
   const context = shellFromActive(rc.active);
   context.locksAfterMs = rc.locksAfterMs;
   if (opts.counts) {
+    const pool = await appPool();
     context.menuOpen = sidebarOpen((await cookies()).get(SIDEBAR_COOKIE)?.value);
-    context.menuCounts = menuCounts(await appPool(), rc.active.context); // not awaited: it streams in (menu-count.tsx)
-    if (context.canSwitchRole) context.roleCounts = roleCounts(await appPool(), rc.accountId, rc.active, rc.sessionId); // the same
-    try {
-      context.counts = { notifications: await withTenantContext(await appPool(), rc.active.context, (db) => openCount(db)) };
-    } catch (e) {
-      logFailure("shell: notification count failed", e);
-    }
-    try {
-      context.staffPhotos = await withTenantContext(await appPool(), rc.active.context, (db) => staffPhotos(db));
-    } catch (e) {
-      logFailure("shell: staff photos failed", e); // initials everywhere
-    }
-    try {
-      const { state, branches } = await withTenantContext(await appPool(), rc.active.context, async (db) => ({
-        state: (await db.query<{ state: string }>(`select state from tenant_lifecycle_status()`)).rows[0]?.state,
-        branches: (await db.query<{ n: number }>(`select count(*)::int as n from branches b where to_jsonb(b) ->> 'closed_at' is null`)).rows[0]?.n,
-      }));
-      context.clinicBranches = branches;
-      context.notOpen = beforeLive(state);
-      context.held = heldState(state);
-    } catch (e) {
-      logFailure("shell: clinic state failed", e); // no strip; the pages still refuse by themselves
-    }
+    context.menuCounts = menuCounts(pool, rc.active.context); // not awaited: it streams in (menu-count.tsx)
+    if (context.canSwitchRole) context.roleCounts = roleCounts(pool, rc.accountId, rc.active, rc.sessionId); // the same
+    await Promise.all([
+      withTenantContext(pool, rc.active.context, (db) => openCount(db))
+        .then((notifications) => { context.counts = { notifications }; })
+        .catch((e) => logFailure("shell: notification count failed", e)),
+      withTenantContext(pool, rc.active.context, (db) => staffPhotos(db))
+        .then((photos) => { context.staffPhotos = photos; })
+        .catch((e) => logFailure("shell: staff photos failed", e)), // initials everywhere
+      withTenantContext(pool, rc.active.context, async (db) => (
+        await db.query<{ state: string | null; n: number }>(
+          `select (select state from tenant_lifecycle_status()) as state,
+                  (select count(*)::int from branches b where to_jsonb(b) ->> 'closed_at' is null) as n`,
+        )
+      ).rows[0])
+        .then(({ state, n }) => {
+          context.clinicBranches = n;
+          context.notOpen = beforeLive(state ?? undefined);
+          context.held = heldState(state ?? undefined);
+        })
+        .catch((e) => logFailure("shell: clinic state failed", e)), // no strip; the pages still refuse by themselves
+    ]);
   }
   return { kind: "ok", context };
 }

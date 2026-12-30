@@ -169,6 +169,17 @@ export default defineCases(
     },
   },
   {
+    // Serahkan Semua starts from one item, read first; the lists beside it are the ones of "/apotek/serahkan" and "/apotek/siapkan"
+    kind: "route",
+    id: "/apotek/serahkan/[id]/semua",
+    expect: "not-found",
+    marker,
+    async run(env) {
+      const v = await victim(env);
+      return asMine(env, (db) => getDispensing(db as never, v.prepared)).then(ok, notFound);
+    },
+  },
+  {
     kind: "route",
     id: "/apotek/serahkan/[id]/salinan",
     expect: "not-found",

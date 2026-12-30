@@ -17,6 +17,7 @@ export type PlatformState = { error?: string; ok?: string; n?: number; values?: 
 const REASON: Record<string, string> = {
   platform_name: "Nama platform 2 sampai 30 huruf atau angka.", platform_exists: "Platform ini sudah ada di daftar. Nyalakan lagi dari daftarnya.",
   platform_offer_exists: "Penawaran untuk tindakan dan harga ini sudah ada di platform itu.",
+  package_not_sold_now: "Paket ini sudah tidak dijual. Pilih tindakan atau paket lain.",
 };
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Peran Anda tidak bisa mengubah ini. Platform dinyalakan Owner.", ERR_NOT_FOUND: "Platform atau tindakannya tidak ditemukan. Muat ulang halaman.", ERR_INVALID_INPUT: "Ada isian yang belum benar. Periksa lagi.",

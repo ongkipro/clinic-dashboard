@@ -41,7 +41,7 @@ import { known } from "./retry";
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
 export type KasirFormState = { error?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; /** a shift this payment opened in the person's name */ opened?: { shift: string; amount: number } | null; fields?: Record<string, string>; bill?: string; /** what is not there (GF-1): asked once before the bill */ short?: ShortLine[];
   /** the request of the Halaman Pasien has a bill in force (0656): asked before a second one. `later`: the answer already given about goods that are not there */ billed?: { bill: RequestBill; later: string } };
-export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[] };
+export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[]; more?: boolean };
 
 const MONEY = /^\d{1,13}$/;
 const COPY: Record<string, string> = {
@@ -135,6 +135,7 @@ const REASON: Record<string, string> = {
   bill_moved: "Tagihan ini baru saja dibayar di layar lain, jadi pembayaran ini belum dicatat. Cocokkan struk dan sisanya dulu sebelum menerima lagi.",
   package_unpaid_twin: "Paket ini sudah ditagih untuk pasien yang sama dan belum dibayar. Terima pembayarannya di tagihan itu, atau ajukan pembatalannya dulu.",
   package_empty: "Paket ini belum punya isi. Owner atau admin pusat dapat melengkapinya di Isi Paket.",
+  package_not_sold_now: "Paket ini sudah tidak dijual. Pilih paket lain, atau minta Owner, Admin Pusat, atau Manajer menekan Jual Lagi di halaman paketnya.",
   bundle_discount: "Harga paket ini sudah harga jadi untuk layanan dan produknya, jadi tidak bisa ditambah diskon atau kode promo.",
   package_product_price: "Harga produk di paket ini belum lengkap di cabang ini.",
   bundle_product_gone: "Salah satu produk di paket ini sudah tidak dijual. Minta Owner atau Admin Pusat memperbarui Isi Paket.",
@@ -500,7 +501,7 @@ export async function findPatientAction(p: FindState, f: FormData): Promise<Find
   if (staleContext(f, rc.active.context)) return done({ error: STALE_CONTEXT, q });
   try {
     const hits = (await withTenantContext(await appPool(), rc.active.context, (db) => searchPatients(db, q))) as PatientHit[];
-    return done({ hits: hits.slice(0, 20), q });
+    return done({ hits: hits.slice(0, 20), more: hits.length > 20, q });
   } catch (e) {
     return done({ error: message(e), q });
   }

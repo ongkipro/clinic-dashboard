@@ -16,7 +16,7 @@ import { when } from "../../labels";
 import { Emergency } from "../../triage";
 import { loadCall } from "../data";
 import { AnswerForm, DecideForm, MissedForm, SentForm } from "../forms";
-import { AHEAD, callState, DECIDERS, neutralMessage, opening, phoneText, STATE, waits } from "../labels";
+import { AHEAD, callState, DECIDERS, missingPhoneUnblock, neutralMessage, opening, phoneText, STATE, waits } from "../labels";
 
 export const metadata: Metadata = { title: "Telepon Pasien" };
 const TITLE = "Telepon Pasien";
@@ -42,7 +42,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         actionSlot={!closed && c.phone && !waits(c, d.today) && <Button asChild variant="outline"><a href={`tel:${c.phone}`} className="no-underline"><Phone aria-hidden="true" />Telepon</a></Button>} />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         {yes.some((q) => q.triage === "merah") && <Emergency />}
-        {!closed && !c.phone && <BlockedState reason="Nomor telepon pasien belum ada" unblock="Lengkapi nomornya di Data Pasien, lalu telepon" />}
+        {!closed && !c.phone && <BlockedState reason="Nomor telepon pasien belum ada" unblock={missingPhoneUnblock(d.role)} />}
         {!closed && !due && c.state === "open" && <BlockedState reason={`Telepon ini dijadwalkan ${day(c.due_on)}`} unblock={c.missed >= 2 ? "Bila pasien menelepon balik, catat jawabannya di bawah" : "Catat hasilnya pada hari itu"} />}
         {c.ahead && <p role="note" className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm">{AHEAD}</p>}
         {callable && c.phone && <FormSection title="Kalimat pembuka" description="Jangan menyebut tindakan sebelum pasien sendiri yang bicara." stacked><p className="m-0 text-sm [overflow-wrap:anywhere]">{opening(d.me, d.branch, c.patient_name, plus(c.treated_on, 1) === d.today)}</p></FormSection>}
@@ -58,7 +58,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         {!closed && (due || c.missed >= 2 || c.state === "waiting_doctor") && <AnswerForm ctx={d.ctx} id={c.id} missed={callable ? <MissedForm ctx={d.ctx} id={c.id} n={c.missed} /> : null} />}
         {closed && (
           <FormSection title="Hasil" stacked>
-            <p className="m-0 text-sm">{`${c.answers ? (yes.length ? "Ada keluhan" : "Tidak ada keluhan") : c.state === "done" ? (c.complaint_id ? "Terhubung, ada keluhan dan sudah diteruskan ke dokter" : "Terhubung, tidak ada keluhan") : STATE[c.state].label}. Dicatat ${c.last_by ?? "staf"}, ${when(c.closed_at!)}.`}</p>
+            <p className="m-0 text-sm">{`${c.answers ? (yes.length ? "Ada keluhan" : "Tidak ada keluhan") : c.state === "done" ? (c.complaint_id ? "Terhubung, ada keluhan dan sudah diteruskan ke dokter" : "Terhubung, tidak ada keluhan") : STATE[c.state].label}. Dicatat ${c.last_by ?? "staf"}, ${when(c.closed_at!, d.tz)}.`}</p>
             {yes.length > 0 && <ul className="m-0 grid gap-1 pl-4 text-sm">{yes.map((q) => <li key={q.code}>{q.label}</li>)}</ul>}
             {c.note && <p className="m-0 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{c.note}</p>}
             {c.complaint_id && <Button asChild variant="outline" className="justify-self-start"><Link href={`/keluhan/${c.complaint_id}`} className="no-underline">Lihat Keluhan</Link></Button>}

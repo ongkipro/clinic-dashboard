@@ -25,10 +25,11 @@ function standsAt(states: States, codes: readonly string[], ready: boolean): Vis
   const waits = codes.map((c) => WAITS_AT[c]).filter((s) => !!s).sort((a, b) => VISIT_STEPS.indexOf(a) - VISIT_STEPS.indexOf(b));
   return waits[0] ?? (["Dokter", "Pilihan", "Persetujuan", "Bayar", "Persiapan"] as const).find((s) => !passed(states[s])) ?? "Tindakan";
 }
-/** `codes`: what the start of the treatments still waits for (record-text.ts withChoice), when nothing has begun; `ready`: one of them may start now. One step is under way, the one named by `at`. */
-export function track(v: { steps: Steps; closed: boolean; blocker: string | null }, codes: readonly string[] = [], ready = false): { states: States; at: VisitStep; blocker?: string } {
+/** `codes`: what the start of the treatments still waits for (record-text.ts withChoice), when nothing runs and a treatment still waits; `ready`: one of them may start now; `more`: an earlier treatment finished (visits.treatment = 'done') while another unstarted treatment still waits. One step is under way, the one named by `at`. */
+export function track(v: { steps: Steps; closed: boolean; blocker: string | null }, codes: readonly string[] = [], ready = false, more = false): { states: States; at: VisitStep; blocker?: string } {
   const states: States = { Daftar: "selesai", Selesai: v.closed ? "selesai" : "belum" };
   for (const [k, seg] of Object.entries(SEGMENT)) states[seg] = TRACK[v.steps[k as keyof typeof SEGMENT]] ?? "belum";
+  if (more && states.Tindakan === "selesai") states.Tindakan = "belum";
   const at = v.closed ? currentStep(states)?.step ?? "Selesai" : standsAt(states, codes, ready);
   if (!v.closed) for (const s of VISIT_STEPS) if (s !== "Selesai" && states[s] !== "terblokir") states[s] = s === at ? "berjalan" : states[s] === "berjalan" ? "belum" : states[s];
   // Only closing is left: that step is under way, and nothing waits at the pharmacy.

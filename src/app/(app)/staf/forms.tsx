@@ -28,6 +28,7 @@ import {
   removeRoleAction,
   renewInviteAction,
   revokeSessionAction,
+  setNameAction,
   setPhoneAction,
 } from "../../../modules/org/staff/actions";
 import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
@@ -215,6 +216,33 @@ export function PhoneForm({ staffId, phone, ctx }: { staffId: string; phone: str
             <FormInput lock="phone" name="phone" type="tel" inputMode="tel" defaultValue={phone ?? ""} maxLength={20} placeholder="Contoh: 081234567890" autoComplete="off" />
           </label>
           {phone && <p className="m-0 text-xs text-muted-foreground">Kosongkan bila nomornya tidak dipakai lagi.</p>}
+          {state.error && <FormNotice answer={state} />}
+          <SheetButtons save="Simpan" />
+        </form>
+      )}
+    </FormSheet>
+  );
+}
+
+// Correct a colleague's (or Owner's own) display name; signed papers keep the name of that day (0665).
+export function NameForm({ staffId, name, ctx }: { staffId: string; name: string; ctx: RenderedContext }) {
+  const [state, action] = useActionState<ActionState, FormData>(setNameAction, {});
+  return (
+    <FormSheet label="Perbaiki Nama" note="Nama baru dipakai di daftar dan cetakan baru. Surat dan catatan yang sudah ditandatangani tetap memakai nama pada hari itu." answer={state}>
+      {(key) => (
+        <form action={action} onReset={(e) => e.preventDefault()} className="grid min-w-0 gap-4">
+          <input type="hidden" name="staff" value={staffId} />
+          <input type="hidden" name="seen" value={name} />
+          <ContextFields ctx={ctx} />
+          {key}
+          <label className={field}>
+            <span className={FIELD_LABEL}>Nama lengkap</span>
+            <FormInput lock="letters" name="name" defaultValue={name} required minLength={2} maxLength={120} autoComplete="off" />
+          </label>
+          <label className={field}>
+            <span className={FIELD_LABEL}>Alasan</span>
+            <textarea name="reason" rows={2} required minLength={5} maxLength={300} className={`${FIELD_INPUT} py-2`} placeholder="Contoh: salah ketik saat mengundang" />
+          </label>
           {state.error && <FormNotice answer={state} />}
           <SheetButtons save="Simpan" />
         </form>

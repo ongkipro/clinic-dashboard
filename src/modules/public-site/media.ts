@@ -71,9 +71,11 @@ export type MediaRow = { content_type: string; size_bytes: number; content: Buff
 export type PublicImage = { contentType: string; bytes: Buffer } | null;
 
 // One published image for the booking host, or null (any refusal is the same not-found).
-export async function readPublicMedia(db: Pick<pg.Pool, "query">, slug: string, file: string, objects: ConfiguredObjects | null = configuredObjects()): Promise<PublicImage> {
+export async function readPublicMedia(db: Pick<pg.Pool, "query">, slug: string, file: string, objects: ConfiguredObjects | null = configuredObjects(), maxBytes = PUBLIC_MEDIA_MAX_BYTES): Promise<PublicImage> {
   if (!SLUG.test(slug) || !FILE.test(file)) return null;
-  return openPicture((await db.query(`select content_type, size_bytes, content, object_key from public_site_media_get($1, $2)`, [slug, file])).rows[0], file, objects);
+  const row: MediaRow = (await db.query(`select content_type, size_bytes, content, object_key from public_site_media_get($1, $2)`, [slug, file])).rows[0];
+  // An inline logo has a lower ceiling. Reject it before fetching and decrypting the object.
+  return row && row.size_bytes <= maxBytes ? openPicture(row, file, objects, maxBytes) : null;
 }
 
 // The same for the staff preview: a picture of the bound clinic, also before it is published (0430; Owner, Admin Pusat, Marketing).
@@ -83,12 +85,12 @@ export async function readOwnMedia(db: Pick<pg.ClientBase, "query">, file: strin
 }
 
 /** The bytes of a stored picture, checked against its name; null for anything that is missing or not what it says. */
-export async function openPicture(row: MediaRow, file: string, objects: ConfiguredObjects | null): Promise<PublicImage> {
+export async function openPicture(row: MediaRow, file: string, objects: ConfiguredObjects | null, maxBytes = PUBLIC_MEDIA_MAX_BYTES): Promise<PublicImage> {
   if (!row) return null;
   let bytes = row.content;
   if (!bytes) {
     if (!objects || !row.object_key || !KEY.test(row.object_key)) return null;
-    const blob = await objects.os.get(row.object_key, PUBLIC_MEDIA_MAX_BYTES + 96);
+    const blob = await objects.os.get(row.object_key, Math.min(maxBytes, PUBLIC_MEDIA_MAX_BYTES) + 96);
     if (!blob) return null;
     try {
       bytes = openObject(objects.ring, row.object_key, blob);

@@ -23,7 +23,7 @@ import { PAYERS } from "../../kasir/labels";
 import { WRITERS } from "../data";
 import { CONTACT_MASKED } from "../../pasien/[id]/tabs";
 import { type Contact, contacts } from "../janji";
-import { RowConfirm, RowUnanswered } from "../janji-forms";
+import { RowConfirm, RowUnanswered } from "../row-actions";
 import { isDate } from "../janji-text";
 import { tint } from "../janji-view";
 import { dayLabel, dayTitle, localDate, time, ZONE } from "../labels";

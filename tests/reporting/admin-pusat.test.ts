@@ -21,6 +21,7 @@ vi.mock("../../src/db/rls/context", async (orig) => ({
 }));
 
 const { APPROVAL_TYPES } = await import("../../src/modules/approvals/inbox");
+const { completeSet } = await import("../../src/modules/org/licences/licences");
 const model = await import("../../src/app/(app)/ringkasan/admin-pusat/model");
 const { AdminHome } = await import("../../src/app/(app)/ringkasan/admin-pusat/view");
 const { loadAdminHome } = await import("../../src/app/(app)/ringkasan/admin-pusat/data");
@@ -30,8 +31,8 @@ type Props = import("../../src/app/(app)/ringkasan/admin-pusat/model").AdminHome
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const html = (p: Props) => renderToStaticMarkup(h(AdminHome, p));
 const TODAY = "2026-11-19";
-const cred = (staffId: string, kind: string, over: Partial<Raw["credentials"][number]> = {}): Raw["credentials"][number] =>
-  ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
+const cred = (staffId: string, kind: Raw["credentials"][number]["kind"], over: Partial<Raw["credentials"][number]> = {}): Raw["credentials"][number] =>
+  ({ staffId, kind, profession: "dokter", branchId: kind === "str" || kind === "sertifikat" ? null : "a", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false, ...over });
 
 // Branch A complete; branch B has no opening hours (the scenario) and nothing else missing.
 function raw(over: Partial<Raw> = {}): Raw {
@@ -85,14 +86,49 @@ describe("Scenario PR-33g Admin Pusat setup view", () => {
   });
 
   it("credentials: an expired permit or a pending one is incomplete", () => {
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "a")).toBe(true);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY, "a")).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY, "a")).toBe(false);
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY, "a")).toBe(false);
+    expect(completeSet([cred("x", "str"), cred("x", "sip")], TODAY, ["a"])).toBe(true);
+    expect(completeSet([cred("x", "str"), cred("x", "sip", { expiresOn: "2026-11-18" })], TODAY, ["a"])).toBe(false);
+    expect(completeSet([cred("x", "str"), cred("x", "sip", { state: "pending" })], TODAY, ["a"])).toBe(false);
+    expect(completeSet([cred("x", "str"), cred("x", "sip", { profession: "perawat" })], TODAY, ["a"])).toBe(false);
     // the permit of one branch does not cover the next one, where the database refuses the treatment
-    expect(model.credentialsComplete([cred("x", "str"), cred("x", "sip")], TODAY, "b")).toBe(false);
+    expect(completeSet([cred("x", "str"), cred("x", "sip")], TODAY, ["b"])).toBe(false);
     const both = model.assemble(raw({ staff: [{ staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a", "b"] }] }] }));
     expect(both.branches.map((x) => [x.id, x.issues.some((i) => i.key === "kredensial")]).sort()).toEqual([["a", false], ["b", true]]);
+  });
+
+  it("therapist with a checked competence certificate is complete; expired/pending certificate and mixed clinical roles use the right wording", () => {
+    const therapist = { staffId: "t1", name: "Terapis A", active: true, roles: [{ role: "therapist", branchIds: ["a"] }] };
+    const cert = (over: Partial<Raw["credentials"][number]> = {}) => cred("t1", "sertifikat", { profession: "terapis", branchId: null, ...over });
+
+    // Verified certificate: no kredensial issue.
+    const ok = model.assemble(raw({ staff: [therapist], credentials: [cert()] })).branches.find((x) => x.id === "a")!;
+    expect(ok.issues.find((i) => i.key === "kredensial")).toBeUndefined();
+
+    // Expired certificate: issue uses "sertifikat kompetensi" without pending note.
+    const expired = model.assemble(raw({ staff: [therapist], credentials: [cert({ expiresOn: "2026-11-18" })] })).branches.find((x) => x.id === "a")!;
+    const expText = expired.issues.find((i) => i.key === "kredensial")!.text;
+    expect(expText).toContain("1 staf belum punya sertifikat kompetensi yang sudah diperiksa untuk cabang ini: Terapis A");
+    expect(expText).not.toContain("STR dan SIP");
+    expect(expText).not.toContain("menunggu diperiksa orang lain");
+
+    // Pending certificate: issue uses "sertifikat kompetensi" and appends the pending explanation.
+    const pending = model.assemble(raw({ staff: [therapist], credentials: [cert({ state: "pending" })] })).branches.find((x) => x.id === "a")!;
+    const pendText = pending.issues.find((i) => i.key === "kredensial")!.text;
+    expect(pendText).toContain("1 staf belum punya sertifikat kompetensi yang sudah diperiksa untuk cabang ini: Terapis A");
+    expect(pendText).toContain(". Yang sudah dicatat menunggu diperiksa orang lain, bukan pencatatnya: Penanggung Jawab Klinik, atau Owner bila belum ada");
+
+    // Both therapist and doctor missing: combined wording.
+    const both = model.assemble(raw({
+      staff: [{ staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a"] }] }, therapist],
+      credentials: [],
+    })).branches.find((x) => x.id === "a")!;
+    expect(both.issues.find((i) => i.key === "kredensial")!.text).toContain("STR dan SIP (terapis: sertifikat kompetensi)");
+
+    // Someone who is therapist AND nurse at the same branch still needs STR and SIP.
+    const dual = { staffId: "t1", name: "Terapis Perawat", active: true, roles: [{ role: "therapist", branchIds: ["a"] }, { role: "nurse", branchIds: ["a"] }] };
+    const dualRes = model.assemble(raw({ staff: [dual], credentials: [cert()] })).branches.find((x) => x.id === "a")!;
+    const dualText = dualRes.issues.find((i) => i.key === "kredensial")!.text;
+    expect(dualText).toContain("1 staf belum punya STR dan SIP yang sudah diperiksa untuk cabang ini: Terapis Perawat");
   });
 });
 

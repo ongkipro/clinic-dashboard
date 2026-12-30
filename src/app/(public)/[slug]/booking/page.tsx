@@ -3,7 +3,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { whatsappSending } from "../../../../lib/sending";
 import { appPool } from "../../../../modules/org/context/store";
 import {
   BOOKING_COOKIES,
@@ -11,6 +10,7 @@ import {
   getPublicBookingSlots,
   INTENT_REF_RE,
   publicBookingIntentRef,
+  scanPublicBookingSlots,
   verifyBookingCookiePayload,
 } from "../../../../modules/public-site/booking/db";
 import { onlineBookingOpen } from "../../../../modules/public-site/booking/open";
@@ -30,7 +30,7 @@ import {
   doctorBranches,
   rupiahText,
   type Step,
-  todayJakarta,
+  todayIn,
   type Typed,
   typedKey,
   visitTime,
@@ -55,14 +55,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 async function siteKey(slug: string): Promise<string | null> {
   const db = await appPool();
   const clinic = await resolveHostName({ kind: "sub", name: slug }, db);
-  const main = clinic && (await resolveHostName(clinic.main, db));
+  const main = clinic ? (clinic.isMain ? clinic : await resolveHostName(clinic.main, db)) : null;
   return main ? turnstileKeys(main.slot).siteKey : null;
 }
 
 const { intent: INTENT_COOKIE, mask: MASK_COOKIE, confirm: CONFIRM_COOKIE, form: FORM_COOKIE } = BOOKING_COOKIES;
 // Step 2 looks this many days ahead for a free date. One read per day: 1 to 25 ms each (measured on 0137's public_booking_slots), so
 // a page costs at most a week of them; the booking host's edge limit is 20 requests a second per visitor (deploy/production).
-// lazy: seven reads in a row; one SQL reader that stops at a day's first free time if a clinic's week gets slow.
+// lazy: up to seven reads, in waves of four and three; one SQL reader that stops at a day's first free time if a clinic's week gets slow.
 const SCAN_DAYS = 7;
 const NEXT_DATES = 3;
 const one = (v: string | string[] | undefined) =>
@@ -88,26 +88,17 @@ export default async function PublicBookingPage({
   const q = await searchParams;
   const db = await appPool();
 
-  const catalogRes = await getPublicBookingCatalog(db, slug);
-  if (catalogRes.state !== "open") {
+  const [catalogRes, site, open] = await Promise.all([
+    getPublicBookingCatalog(db, slug),
+    loadPublicSite(slug),
+    onlineBookingOpen(slug, db),
+  ]);
+  if (catalogRes.state !== "open" || site.state !== "published") {
     return <BookingUnavailable />;
   }
-  // The site chrome (clinic name, accent, policy links): both readers admit the same live, published, counsel-valid
-  // tenants, so a published site is expected here; without it the neutral screen stays (no tenant data, PR-67).
-  const site = await loadPublicSite(catalogRes.slug);
-  if (site.state !== "published") {
-    return <BookingUnavailable />;
-  }
-
-  // No code can be sent: the page says so before anything is typed. The code route keeps its own checks.
-  const open = await onlineBookingOpen(catalogRes.slug, db);
   const pf = prefill(q, catalogRes);
   const defaultStep = firstStep(pf);
   const requestedStep = parseStep(one(q.langkah), defaultStep);
-  const today = todayJakarta();
-  const askedDate = isDate(one(q.tanggal)) && one(q.tanggal) >= today ? one(q.tanggal) : null;
-  let chosenDate = askedDate ?? today;
-  const chosenSlot = isSlot(one(q.mulai)) ? one(q.mulai) : null;
 
   // From the page of a treatment that cannot be booked online: said on the page, never a silent list without it.
   const without = one(q.tanpa).toLowerCase();
@@ -119,6 +110,11 @@ export default async function PublicBookingPage({
   // A doctor who was asked for and does not do this treatment here: said on the page, never a silent change.
   const askedDoctor = pf.doctorSlug ? null : catalogRes.doctors.find((d) => d.slug === one(q.dokter).toLowerCase());
   const effectiveBranchSlug = pf.branchSlug ?? offeredAt.find((b) => doctorAt.includes(b)) ?? offeredAt[0] ?? null;
+  const branchHere = catalogRes.branches.find((b) => b.slug === effectiveBranchSlug) ?? catalogRes.branches[0] ?? null;
+  const today = todayIn(branchHere?.timezone ?? "Asia/Jakarta");
+  const askedDate = isDate(one(q.tanggal)) && one(q.tanggal) >= today ? one(q.tanggal) : null;
+  let chosenDate = askedDate ?? today;
+  const chosenSlot = isSlot(one(q.mulai)) ? one(q.mulai) : null;
 
   let step: Step = requestedStep;
   if (step === 3 && (!pf.treatmentSlug || !effectiveBranchSlug || !chosenSlot)) {
@@ -139,25 +135,25 @@ export default async function PublicBookingPage({
   }
 
   // The chosen date and the free ones after it. Without a chosen date the page opens on the first free one, not on a full today.
-  const free: { date: string; slots: SlotOption[] }[] = [];
   const scanFrom = chosenDate;
-  if (open && step === 2 && pf.treatmentSlug && effectiveBranchSlug) {
-    for (let i = 0; i < SCAN_DAYS && free.length <= NEXT_DATES; i++) {
-      const date = addDays(scanFrom, i);
-      const res = await getPublicBookingSlots(db, {
-        slug: catalogRes.slug,
-        treatmentSlug: pf.treatmentSlug,
-        branchSlug: effectiveBranchSlug,
-        date,
-        doctorSlug: pf.doctorSlug,
-      });
-      if (res.state !== "open") break;
-      if (res.slots.length > 0) free.push({ date, slots: res.slots });
-    }
-    if (!askedDate && free[0]) chosenDate = free[0].date;
-  }
+  const free: { date: string; slots: SlotOption[] }[] =
+    open && step === 2 && pf.treatmentSlug && effectiveBranchSlug
+      ? await scanPublicBookingSlots(
+          (date) => getPublicBookingSlots(db, {
+            slug: catalogRes.slug,
+            treatmentSlug: pf.treatmentSlug!,
+            branchSlug: effectiveBranchSlug,
+            date,
+            doctorSlug: pf.doctorSlug,
+          }),
+          Array.from({ length: SCAN_DAYS }, (_, i) => addDays(scanFrom, i)),
+          NEXT_DATES + 1,
+        )
+      : [];
+  if (!askedDate && free[0]) chosenDate = free[0].date;
   const slots = free.find((d) => d.date === chosenDate)?.slots ?? [];
   const nextDates = free.filter((d) => d.date !== chosenDate).map((d) => d.date).slice(0, NEXT_DATES);
+  const visibleSlot = step === 2 && chosenSlot && !slots.some((s) => s.startsAt === chosenSlot) ? null : chosenSlot;
 
   // S1: Confirmation state and masked phone are authenticated ONLY via server-signed HttpOnly cookies
   // bound to catalogRes.slug and an expiry timestamp — never spoofable via URL query parameters.
@@ -200,7 +196,6 @@ export default async function PublicBookingPage({
   const typed = typedPayload?.slug === catalogRes.slug && typedPayload.untuk === typedKey({ get: (k) => one(q[k]) }) ? typedPayload : null;
   const wrong = step === 3 ? wrongFields(errCode) : [];
   const wrongCode = step === 4 && errCode === "otp_salah";
-  const branchHere = catalogRes.branches.find((b) => b.slug === effectiveBranchSlug) ?? catalogRes.branches[0] ?? null;
   const sourcePage = pf.source.startsWith("situs-") ? (pf.source.slice("situs-".length) as "beranda" | "perawatan" | "cabang" | "dokter") : "beranda";
   const waOf = (number: string | null | undefined) => whatsappLink(number ?? null, { brand: catalogRes.brand, page: sourcePage });
   // The code did not go out, or cannot any more: what was typed stays on the page, and the clinic is one press away.
@@ -210,6 +205,7 @@ export default async function PublicBookingPage({
     // The signed confirmation holds slugs and the time; the names come from the live catalogue, the address from the published site.
     bookedBranch = catalogRes.branches.find((b) => b.slug === confirmPayload.cabang);
     const place = site.dto.branches.find((b) => b.slug === confirmPayload.cabang);
+    const visitWhen = confirmPayload.mulai && isSlot(confirmPayload.mulai) ? visitTime(confirmPayload.mulai, bookedBranch?.timezone ?? "Asia/Jakarta") : null;
     state = {
       kind: "confirmed",
       held: confirmedKind === "held",
@@ -221,23 +217,23 @@ export default async function PublicBookingPage({
         branch: bookedBranch?.name ?? null,
         address: place?.address ?? null,
         map: place?.mapUrl ?? null,
-        when: confirmPayload.mulai && isSlot(confirmPayload.mulai) ? visitTime(confirmPayload.mulai, bookedBranch?.timezone ?? "Asia/Jakarta") : null,
+        when: visitWhen,
       },
       homeHref: "/",
       pageHref: confirmPayload.halaman ?? null,
+      calendarHref: visitWhen && ref ? `/api/v1/public/booking/kalender?intent=${ref}` : null,
       againHref: "/booking",
-      bookingCode: confirmedCode,
-      // A message is promised only while the clinic's queue is really sent (lib/sending.ts).
+      // Only the worker knows the clinic's approved templates, reminder window and patient preference (0649).
       summary:
         confirmedKind === "held"
-          ? `Jam Anda ditahan sampai batas di bawah. ${whatsappSending() ? "Klinik mengirim cara membayar DP lewat WhatsApp." : "Untuk membayar DP, hubungi klinik dan sebutkan referensi di bawah."} Kirim bukti bayar sebelum batas itu agar jamnya tidak dilepas.`
-          : `Jadwal kunjungan Anda sudah tercatat. ${whatsappSending() ? "Klinik mengirim pengingat lewat WhatsApp." : "Simpan referensi di bawah untuk ditunjukkan ke klinik."}`,
+          ? "Hubungi klinik untuk membayar DP. Kirim bukti pembayaran sebelum batas waktu DP agar jadwal Anda tidak dilepas."
+          : "Jadwal kunjungan Anda sudah tercatat. Catat jadwal ini agar Anda tidak lupa.",
     };
   } else if (errCode) {
     const messages: Record<string, string> = {
       otp_salah: "Kode OTP belum cocok. Periksa lagi 6 angkanya.",
-      otp_kedaluwarsa: "Kode OTP sudah kedaluwarsa. Minta kode baru untuk melanjutkan.",
-      otp_terkunci: "Kode OTP sudah terlalu sering salah. Buat janji dari awal untuk mendapat kode baru.",
+      otp_kedaluwarsa: "Kode OTP sudah kedaluwarsa. Pilih waktu lagi, lalu minta kode baru.",
+      otp_terkunci: "Kode OTP terkunci karena 5 kali salah. Pilih waktu lagi, lalu minta kode baru.",
       sesi_berakhir: "Pembuatan janji ini sudah tidak berlaku di perangkat ini. Pilih waktu lagi, lalu minta kode baru.",
       batas_permintaan: "Terlalu banyak permintaan kode. Tunggu beberapa menit lalu coba lagi.",
       tunggu_kode: "Kode baru saja dikirim. Tunggu 1 menit, lalu tekan Kirim Ulang Kode lagi.",
@@ -254,7 +250,7 @@ export default async function PublicBookingPage({
       kind: "error",
       message: `${notSent && !open && step === 3 ? "Kode OTP tidak dapat dikirim saat ini, jadi janji ini belum dibuat. Hubungi klinik untuk membuat janji." : wrongCode && /^[1-9]$/.test(one(q.sisa)) ? `Kode OTP belum cocok. Sisa ${one(q.sisa)} percobaan.` : messages[errCode] ?? (wrong.length > 1 ? "Beberapa isian belum benar." : wrong.length === 1 ? WRONG_TEXT[wrong[0]] : "Permintaan tidak dapat diproses. Silakan coba lagi.")}${again}`,
       // One field to repair on this step: no way out that throws the whole booking away beside it.
-      retryHref: wrong.length > 0 || wrongCode || notSent ? null : "/booking",
+      retryHref: wrong.length > 0 || wrongCode || notSent || (step === 2 && ["otp_terkunci", "otp_kedaluwarsa", "sesi_berakhir"].includes(errCode)) ? null : "/booking",
       contact: notSent || errCode === "verifikasi" || errCode === "tidak_tersedia"
         ? { link: waOf(branchHere?.whatsapp) ?? phoneLink(branchHere?.whatsapp), address: site.dto.sections?.branches ? site.dto.branches.find((b) => b.slug === branchHere?.slug)?.address ?? null : null }
         : null,
@@ -263,7 +259,7 @@ export default async function PublicBookingPage({
 
   // A patient who already has a code, a booking or a filled form goes on; anybody else learns it here, at the start.
   if (!open && state.kind !== "confirmed" && step !== 4 && !(step === 3 && errCode)) {
-    const shown = buildPage(await siteInput(site, false), { page: "branches" }); // null: the clinic keeps its addresses off its site
+    const shown = buildPage(await siteInput(site, "booking"), { page: "branches" }); // null: the clinic keeps its addresses off its site
     const views = shown?.page === "branches" ? shown.branches : [];
     const here = catalogRes.branches.filter((b) => offeredAt.includes(b.slug));
     return (
@@ -278,8 +274,11 @@ export default async function PublicBookingPage({
     );
   }
 
-  const branchForWa = bookedBranch ?? branchHere;
-  const wa = waOf(branchForWa?.whatsapp);
+  const branchForWa = state.kind === "confirmed" ? (bookedBranch ?? (catalogRes.branches.length === 1 ? catalogRes.branches[0] : null)) : branchHere;
+  const number = branchForWa?.whatsapp;
+  const wa = state.kind === "confirmed"
+    ? whatsappLink(number, { brand: catalogRes.brand, page: sourcePage, deposit: state.held }) ?? phoneLink(number)
+    : waOf(number);
 
   const basePath = "/booking";
   // G-07: the widget renders only when a site key is configured; the proxy widens this page's CSP to match.
@@ -298,7 +297,7 @@ export default async function PublicBookingPage({
         nextDates={nextDates}
         doctorGone={askedDoctor?.name ?? null}
         treatmentGone={step === 1 ? notOnline : null}
-        chosenSlot={chosenSlot}
+        chosenSlot={visibleSlot}
         wrong={wrong}
         wrongCode={wrongCode}
         typed={typed}

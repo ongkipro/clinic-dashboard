@@ -4,14 +4,14 @@
 // is computed here from the database's stage start and clock offset; reaching any length changes nothing (UX-9).
 import { CircleCheck, CircleMinus } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { cancelMaterialAction, extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
-import { CLINICAL_CONTROL, clock, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
+import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
@@ -30,21 +30,6 @@ const hint = "m-0 text-xs text-muted-foreground";
 const blockerList = (s: RoomFormState) => s.blockers && s.blockers.length > 0
   ? <ul className="m-0 grid gap-1 pl-5">{s.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
   : null;
-
-// The running stage time (mm:ss), from the stage start shifted by the server/browser clock offset; frozen while paused.
-export function StageTimer({ stageStartedAt, pausedAt, serverNow }: { stageStartedAt: string; pausedAt: string | null; serverNow: string }) {
-  const [offset] = useState(() => new Date(serverNow).getTime() - Date.now());
-  const [now, setNow] = useState(() => Date.now() + offset);
-  useEffect(() => {
-    if (pausedAt) return;
-    const t = setInterval(() => setNow(Date.now() + offset), 1_000);
-    return () => clearInterval(t);
-  }, [pausedAt, offset]);
-  const end = pausedAt ? new Date(pausedAt).getTime() : now;
-  const s = Math.max(0, Math.floor((end - new Date(stageStartedAt).getTime()) / 1_000));
-  const text = clock(s);
-  return <span role="timer" aria-label={`Waktu tahap ${text}${pausedAt ? ", dijeda" : ""}`} className="text-2xl font-bold leading-8 tabular-nums">{text}</span>;
-}
 
 type Person = { staff_id: string; name: string };
 type Choice = { id: string; name: string };

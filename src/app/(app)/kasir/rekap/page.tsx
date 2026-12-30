@@ -43,7 +43,7 @@ function Lines({ title, rows, none }: { title: string; rows: [string, string, id
 }
 
 // Of several branches each shows its four figures and what is not finished; the lines and the text are one press away. The paper has them all (tutup/print.tsx).
-function Branch({ r, many }: { r: DayRecap; many: boolean }) {
+function Branch({ r, many, mixed }: { r: DayRecap; many: boolean; mixed: boolean }) {
   const left = unfinished(r);
   const n = (x: number) => new Intl.NumberFormat("id-ID").format(Number(x));
   const rest = (
@@ -71,7 +71,7 @@ function Branch({ r, many }: { r: DayRecap; many: boolean }) {
     </div>
   );
   return (
-    <FormSection id={`rekap-${r.branch.id}`} title={many ? r.branch.name : dayName(r.day)} description={many ? undefined : r.branch.name} stacked>
+    <FormSection id={`rekap-${r.branch.id}`} title={mixed ? `${r.branch.name} · ${dayName(r.day)}` : many ? r.branch.name : dayName(r.day)} description={many ? undefined : r.branch.name} stacked>
       {left.length > 0 && <p role="status" className="m-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm [overflow-wrap:anywhere]">{`${r.today ? "Hari ini" : "Hari itu"} belum selesai: ${left.join(", ")}. Angkanya masih bisa berubah.`}</p>}
       <KpiRow items={[
         { label: "Uang masuk", value: r.received === null ? "Belum tampil" : rp(r.received), basis: r.received === null ? LATER : r.refunds ? `Sudah dikurangi ${rp(r.refunds)} yang dikembalikan` : "Semua cara bayar kecuali Saldo" },
@@ -92,9 +92,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   if (d.kind === "forbidden") return <PermissionState title={TITLE} object="Rekap Harian" page={PATH} role={d.role} />;
   if (d.kind === "no-branch") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "filtered-empty", message: "Hari ini tidak bisa dibuka. Pilih hari lain, paling lama 7 hari ke belakang untuk kasir.", clearHref: PATH }} />;
-  // The latest "today" of the branches shown: a branch in WIT is a day ahead for two hours.
-  const today = d.recaps.map((r) => localDate(new Date(), r.timezone)).sort().at(-1) ?? localDate(new Date(), await activeZone());
-  const day = d.recaps[0]?.day ?? today;
+  // A specific date has to be available at every branch. Without a filter each branch reports its own local day.
+  const today = d.recaps.map((r) => localDate(new Date(), r.timezone)).sort()[0] ?? localDate(new Date(), await activeZone());
+  const mixed = d.recaps.some((r) => r.day !== d.recaps[0].day);
+  const day = mixed ? today : d.recaps[0]?.day ?? today;
   const to = (hari: string) => `${PATH}?${new URLSearchParams({ ...(d.branch ? { cabang: d.branch } : {}), hari })}`;
   const before = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   return (
@@ -110,8 +111,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {d.branches && <BranchSelect ctx={d.ctx} branches={d.branches} active={d.branch ?? ""} path={PATH} keep={{ hari: s("hari") }} all />}
         </div>
       }>
-      {d.recaps.length > 1 && <h2 className="m-0 text-base font-semibold">{dayName(day)}</h2>}
-      {d.recaps.map((r) => <Branch key={r.branch.id} r={r} many={d.recaps.length > 1} />)}
+      {!mixed && d.recaps.length > 1 && <h2 className="m-0 text-base font-semibold">{dayName(day)}</h2>}
+      {d.recaps.map((r) => <Branch key={r.branch.id} r={r} many={d.recaps.length > 1} mixed={mixed} />)}
     </ListPage>
   );
 }

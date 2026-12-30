@@ -17,14 +17,14 @@ import { CHANNEL, rupiah } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { Key } from "../../../../components/ui/form-key";
 
-export function BayarForm({ ctx, invoice, number, channels }: { ctx: RenderedContext; invoice: string; number: string; channels: string[] }) {
+export function BayarForm({ ctx, invoice, number, channels, payable }: { ctx: RenderedContext; invoice: string; number: string; channels: string[]; payable?: number }) {
   const [s, act, pending] = useActionState<BayarState, FormData>(bayarAction, {});
   const [picked, setPicked] = useState(s.channel ?? "");
   const channel = channels.includes(picked) ? picked : ""; // a method that left the list is chosen again
   const id = useId();
   return (
     <form action={act} key={`b${invoice}${s.n ?? 0}`} aria-label={`Bayar tagihan ${number}`} className="grid min-w-0 gap-2 min-[700px]:grid-cols-[minmax(0,1fr)_auto] min-[700px]:items-end">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="invoice" value={invoice} />{payable !== undefined && <input type="hidden" name="seen" value={payable} />}
       <label className="grid gap-2 text-sm font-medium">Metode bayar
         <FormSelect name="channel" required value={channel} onChange={(e) => setPicked(e.target.value)}>
           <option value="" disabled>Pilih metode</option>

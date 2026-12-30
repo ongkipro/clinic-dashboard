@@ -111,9 +111,11 @@ export async function TreatmentsNow({ role, patient, branch }: { role: string; p
 
 export async function PlanNow({ role, patient, branch }: { role: string; patient: string; branch: string | null }) {
   const nurse = NURSES.includes(role);
-  const plans = PLAN_READERS.includes(role) ? await ownRead("patient-plans", (db) => patientPlans(db, patient)) : undefined;
-  const left = await ownRead("patient-sessions-left", async (db) =>
-    nurse && !(await openVisit(db, patient, branch)) ? ("later" as const) : ((await sessionsLeft(db, [patient])).get(patient) ?? []));
+  const [plans, left] = await Promise.all([
+    PLAN_READERS.includes(role) ? ownRead("patient-plans", (db) => patientPlans(db, patient)) : undefined,
+    ownRead("patient-sessions-left", async (db) =>
+      nurse && !(await openVisit(db, patient, branch)) ? ("later" as const) : ((await sessionsLeft(db, [patient])).get(patient) ?? [])),
+  ]);
   return (
     <div className="grid min-w-0 gap-4">
       {plans === null && <p className={muted}>{HERE_ONLY}</p>}
@@ -199,7 +201,7 @@ export function MoneyNow({ tabs, patient }: { tabs: Tabs; patient: string }) {
 
 export function VisitsNow({ tabs, tz, patient }: { tabs: Tabs; tz: string; patient: string }) {
   if (tabs.visits.kind !== "ok") return <p className={muted}>Kunjungan belum bisa dimuat.</p>;
-  const rows = tabs.visits.data;
+  const rows = tabs.visits.data.filter((v) => !v.cancelled); // a cancelled arrival is no visit; Riwayat kunjungan names it
   const today = todayAt(tz);
   return (
     <div className="grid min-w-0 gap-3">

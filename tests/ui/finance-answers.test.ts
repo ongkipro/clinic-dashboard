@@ -48,6 +48,28 @@ describe("two approvers at once", () => {
     io.answer = missing(null);
     expect((await decideAction({}, form({ id: U(3), decision: "approve" }))).error).toBe("Permintaan tidak ditemukan.");
   });
+  it("a money approval blocked by changed state or Owner-only authority explains why instead of claiming it is already decided", async () => {
+    const { decideAction } = await import("../../src/app/(app)/persetujuan/actions");
+    const refuse = (type: string, msg: string) => (q: string) => {
+      if (/select type from approvals/.test(q)) return { rows: [{ type }] };
+      throw new Error(msg);
+    };
+    const cases: [string, string, RegExp][] = [
+      ["payment_cancel", "ERR_VERSION_CONFLICT: cancel_shift_not_open", /shift ini sudah dihitung.*Tolak permintaan ini/i],
+      ["payment_cancel", "ERR_VERSION_CONFLICT: cancel_goods_handed", /sudah diserahkan.*Tolak permintaan ini/i],
+      ["invoice_void", "ERR_VERSION_CONFLICT: invoice_paid", /sudah dibayar.*Tolak permintaan ini/i],
+      ["manual_discount", "ERR_VERSION_CONFLICT: line_changed", /sudah dibayar atau berubah.*Tolak permintaan ini/i],
+      ["cash_shift_variance", "ERR_VERSION_CONFLICT: shift_not_waiting", /Shift kasir ini sudah berubah/i],
+      ["invoice_void", "ERR_FORBIDDEN: only the owner may decide this void", /hanya dapat diputuskan Owner/i],
+      ["refund_exception", "ERR_FORBIDDEN: only the owner may decide this refund", /hanya dapat diputuskan Owner/i],
+    ];
+    for (const [type, msg, want] of cases) {
+      io.answer = refuse(type, msg);
+      const err = (await decideAction({}, form({ id: U(4), decision: "approve" }))).error ?? "";
+      expect(err, msg).toMatch(want);
+      expect(err, msg).not.toMatch(/sudah diputuskan/);
+    }
+  });
 });
 
 describe("a commission rule for the same sales as another", () => {

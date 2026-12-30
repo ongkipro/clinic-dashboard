@@ -472,6 +472,7 @@ describe("functions (TEN-16)", () => {
     "patient_merge_check(uuid,uuid)",
     "intake_open(uuid)", // T-051: BC Pendampingan intake (PR-9, CLIN-001–003)
     "intake_save(uuid,jsonb)",
+    "intake_save(uuid,jsonb,jsonb,timestamp with time zone)", // 0662 (1b): refuses a draft changed since the page showed it, sets goals together
     "intake_send(uuid)",
     "pendampingan_visits(uuid)",
     "pendampingan_visit(uuid)",
@@ -479,17 +480,20 @@ describe("functions (TEN-16)", () => {
     "patient_allergy_answers(uuid[])",
     "exam_open(uuid)", // T-052: Lembar Pemeriksaan (PR-10, CLIN-004, CLIN-012)
     "exam_save(uuid,jsonb)",
+    "exam_save(uuid,jsonb,timestamp with time zone)", // 0662 (1a): refuses a draft changed since the page showed it
     "intake_verify(uuid,uuid,text,text)",
     "intake_verify(uuid,uuid,text,text,timestamp with time zone)", // 0206: refuses a value changed since the page showed it
     "mark_set(uuid,jsonb)",
     "mark_remove(uuid,uuid)",
     "plan_create(uuid,text,text)",
     "plan_item_add(uuid,uuid,jsonb)",
+    "catalog_off_here()", // 0662 (12): services not offered at this branch and stopped stock items, for clinical staff
     "plan_item_remove(uuid,uuid)",
     "plan_close(uuid,uuid,text)",
     "pemeriksaan_visits(uuid)",
     "pemeriksaan_unsigned(uuid)", // PLAN rank 10 (0198): own drafts of the doctor, the branch's for the facility head
     "exam_sheet(uuid)",
+    "exam_earlier(uuid,uuid)", // 0662 (22): earlier visits of the patient cluster with pagination, same checks as exam_sheet
     "allergy_add(uuid,text)", // P20 (0218): record an allergy outside the intake — tenant_actor_lock, six care roles, open visit of the branch (a doctor: any)
     "allergy_decide(uuid,uuid,text,text,text,timestamp with time zone)", // P20 (0218): exam_actor (doctor), visit of the branch, shown version, reason to clear
     "exam_hand_over(uuid,uuid,uuid,text)", // P20 (0219): author doctor or facility head, open visit, draft, licensed receiver
@@ -733,6 +737,8 @@ describe("functions (TEN-16)", () => {
     "promo_code_check(text,uuid,uuid,integer,uuid)",
     // T-082 (PR-93): the family sharing switch (owner), its reader, and the beneficiary writers (each takes the actor lock first).
     "package_sharing_set(uuid,boolean,text)",
+    "package_sale_set(uuid,boolean,text)",
+    "catalog_stopped()",
     "package_sharing_get(uuid)",
     "package_beneficiary_add(text,uuid,uuid,text)",
     "package_beneficiary_remove(uuid,text)",
@@ -1400,6 +1406,7 @@ describe("functions (TEN-16)", () => {
     "visit_close(uuid)",
     // 0574: the desk of the branch only (visit_actor, booking_branch), the tenant from the context; the report has the readers of report_clinic_cancellations
     "visit_leave(uuid,text)",
+    "visit_arrival_cancel(uuid,text)",
     "visit_purpose_set(uuid,text)",
     "report_left_unserved(date,date,uuid)",
     "visits_today(uuid)",
@@ -1521,6 +1528,8 @@ describe("functions (TEN-16)", () => {
     "invitation_return(text,uuid)",
     "staff_contact_get(uuid)",
     "staff_phone_set(uuid,text)",
+    "staff_name_set(uuid,text,text,text)",
+    "staff_name_history(uuid)",
     "credential_file_add(uuid,jsonb,bytea)",
     "credential_file_list(uuid[])",
     "credential_file_content(uuid)",
@@ -1551,6 +1560,7 @@ describe("functions (TEN-16)", () => {
     "kasir_patient_sale_options(uuid,uuid)", // HYG-AUDIT-2 R3 cashier (0148): Jual Paket / Terima DP
     "patient_identity_correct(uuid,text,text,text,text)", // HYG-AUDIT-57 (0170) / HYG-AUDIT-28 (0172, + expected mode, Lengkapi NIK): Koreksi NIK — actor lock, registering roles within 2x24 h, RO/FH after; data_request capability, real-patient gate
     "patient_update(uuid,jsonb,jsonb,text,text)", // HYG-AUDIT-22 (0158): Ubah Data — actor lock, 07 ● identity roles, data_request capability, real-patient gate; HYG-AUDIT-55 (0169): kind, late error_fix by RO/FH only
+    "patient_guardian_write(uuid,uuid,jsonb,text)", // W37 (0666): Wali add/correct/end — actor lock, 07 ● identity roles, data_request capability, real-patient gate
     "package_substitution_pending()", // HYG-AUDIT-22 S5 money (0159): Permintaan Tukar Sesi decision list (doctor/facility head, active branch)
     "package_substitution_states(uuid)", // HYG-AUDIT-22 S5 money (0159): Paket & Saldo Tukar Sesi state and billed flag (Kasir readers)
     "guiding_bc_plans(uuid)", // HYG-AUDIT-42 (0163): Pendampingan BC Pendamping card — actor lock, BC of the visit's branch, no amounts
@@ -1559,9 +1569,11 @@ describe("functions (TEN-16)", () => {
     "stock_opening_open(uuid)", // GAP-07 (0177): Impor Stok Awal dry run — stock_actor (pharmacist own branch, purchasing), no amounts
     "stock_opening_import(uuid,jsonb)", // GAP-07 (0177): Impor Stok Awal — stock_actor, every row through stock_receive_costed (stok_awal)
     "account_recovery_issue(uuid,text,text,integer)", // W21 IAM-15 (0181): Pulihkan Akses — staff_admin_lock, Owner only, not self/Owner/shared account (tests/auth/recovery.test.ts)
+    "account_recovery_issue(uuid,text,text,integer,text)", // 0665: Pulihkan Akses with optional new sign-in e-mail
     "account_recovery_cancel(uuid)", // W21 IAM-15 (0181): Batalkan tautan pemulihan — Owner only, own tenant
     "account_recovery_lookup(text)", // W21 IAM-15 (0181): recovery link page, outside a tenant context, open unexpired grant by hash only
     "account_recovery_use(text,uuid)", // W21 IAM-15 (0181): recovery link use, outside a tenant context, every rule re-checked after staff_access
+    "account_recovery_use(text,uuid,text)", // 0665: recovery link use with target sign-in e-mail
     "account_recovery_help_ask(uuid,text)", // 0415: Minta Bantuan KlinikMu, Owner only, own clinic, opens nothing (tests/auth/platform-recovery.test.ts)
     "account_recovery_help_state(uuid)", // 0415: its state on the staff detail, Owner only
     "platform_recovery_lookup_app(text)", // 0415: recovery link of KlinikMu, open unexpired request by hash only
@@ -1963,6 +1975,47 @@ describe("functions (TEN-16)", () => {
       [APP_GROUP_ROLE],
     );
     expect(rows.map((r) => r.f).filter((f) => !ALLOWED_DEFINER_FUNCTIONS.includes(f))).toEqual([]);
+  });
+
+  it("every public-schema definer pins its search path and keeps EXECUTE off PUBLIC", async () => {
+    // Check the effective ACL too: CREATE OR REPLACE keeps the previous grants.
+    const { rows } = await h.admin.query(
+      `select p.oid::regprocedure::text as signature, p.proconfig
+         from pg_proc p
+        where p.pronamespace = 'public'::regnamespace and p.prosecdef
+          and (not coalesce('search_path=pg_catalog, pg_temp' = any(p.proconfig), false)
+               or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                           where a.grantee = 0 and a.privilege_type = 'EXECUTE'))`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("TEN-17: vendor logins cannot select tenant columns and the support role cannot select never-class data", async () => {
+    // Includes column-level, inherited and PUBLIC grants, independently of the RLS policies.
+    const { rows } = await h.admin.query(
+      `select s.table_name, k.support_class
+         from scope_map s left join support_object_kinds k using (table_name)
+        where s.policy_kind <> 'platform'
+          and (has_any_column_privilege('clinic_vendor', s.table_name, 'SELECT')
+               or (k.support_class = 'never' and has_any_column_privilege('clinic_operator', s.table_name, 'SELECT')))`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("TEN-17: vendor, support-operator and auth logins cannot execute clinic definers", async () => {
+    const { rows } = await h.admin.query(
+      `select r.rolname as role, p.oid::regprocedure::text as signature
+         from pg_proc p
+         cross join (values ('clinic_vendor'), ('clinic_operator'), ('clinic_auth')) r(rolname)
+        where p.pronamespace = 'public'::regnamespace and p.prosecdef
+          and has_function_privilege(r.rolname, p.oid, 'EXECUTE')
+          and not (
+            (r.rolname = 'clinic_vendor' and (p.proname like 'vendor\\_%' or p.proname in ('platform_recovery_lookup_vendor', 'platform_recovery_use_vendor')))
+            or (r.rolname = 'clinic_operator' and p.proname in ('support_session_bind', 'operator_row_read'))
+          )
+        order by 1, 2`,
+    );
+    expect(rows).toEqual([]);
   });
 
   it("a new function is not executable by PUBLIC by default", async () => {

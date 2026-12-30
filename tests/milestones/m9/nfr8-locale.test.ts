@@ -170,7 +170,7 @@ describe("TEST-LOC-1 rupiah, dates and timezones", () => {
         // the argument the source declares: a Date, a calendar day (the body appends "T00:00:00Z") or an ISO instant
         const decl = readFileSync(join(ROOT, f), "utf8").split("\n").find((l) => new RegExp(`export const ${name} = `).test(l)) ?? "";
         const arg = /^\S+ const \w+ = \(\w+: Date/.test(decl) ? new Date(at) : /T00:00:00Z`/.test(decl) && !/slice\(0, 10\)/.test(decl) ? at.slice(0, 10) : at;
-        const out: unknown = / = momentAt;/.test(decl) ? fn(arg, "Asia/Jakarta") : fn(arg); // momentAt names the zone of the branch
+        const out: unknown = / = momentAt;|, tz: string\)/.test(decl) ? fn(arg, "Asia/Jakarta") : fn(arg); // momentAt names the zone of the branch
         n++;
         expect(dateIssue(out), `${f} ${name} → ${String(out)}`).toBeNull();
         expect(String(out), `${f} ${name}`).toMatch(/Agu|Agustus|Senin|17\/08|17\.08/);

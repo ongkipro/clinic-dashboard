@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { few, mark, QUESTIONS, scoreText, targetText } from "../../src/app/(app)/kepatuhan/mutu/labels";
 import { halfOf, halfStart, halfStep, monthOf, monthOk, monthStep } from "../../src/app/(app)/kepatuhan/periods";
-import { activityLines, activityParts, wasteLines } from "../../src/app/(app)/kepatuhan/rekap/labels";
+import { activityLines, activityParts, logbookHref, READERS as RECAP_READERS, wasteLines } from "../../src/app/(app)/kepatuhan/rekap/labels";
+import { READERS as LOGBOOK_READERS } from "../../src/app/(app)/logbook/labels";
 import type { Activity } from "../../src/modules/safety/recap";
 
 const r = (indicator: "hand_hygiene" | "satisfaction", observed: number, met: number) => ({ indicator, observed, met, period: "2026-12-01", version: 1, respondents: null, recorded_name: "Uji", recorded_as: "manager", recorded_at: "" });
@@ -44,5 +45,17 @@ describe("rekap untuk dinas", () => {
   });
   it("writes waste in kilograms with the difference of the scales", () => {
     expect(wasteLines([{ month: "2026-12-01", category: "sharps", opening: 0, in: 500, out: 320, closing: 200 }])[1]).toEqual(["Desember 2026", "Benda tajam", "0", "0.5", "0.32", "0.02", "0.2"]);
+  });
+  it("links to the waste logbook only for roles that Logbook admits", () => {
+    for (const role of RECAP_READERS) {
+      if (LOGBOOK_READERS.has(role)) {
+        expect(logbookHref(role, null), role).toBe("/logbook?tab=b3_waste");
+        expect(logbookHref(role, "b1"), role).toBe("/logbook?tab=b3_waste&cabang=b1");
+      } else {
+        expect(logbookHref(role, null), role).toBeNull();
+        expect(logbookHref(role, "b1"), role).toBeNull();
+      }
+    }
+    expect(logbookHref("records_officer", "b1")).toBeNull();
   });
 });

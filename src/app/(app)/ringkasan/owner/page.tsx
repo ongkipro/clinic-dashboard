@@ -25,10 +25,9 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
   if (r.kind === "not-found") notFound();
   if (r.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "ringkasan owner", page: "/ringkasan/owner" }} />;
   // GAP-17: the clinic-wide setup card on the consolidated view only (a branch filter shows that branch's figures).
-  const facts = r.scope.filtered ? undefined : await loadSetup();
   // N07: before the clinic is live, the ordered go-live list takes the facts it covers; the card keeps the others.
-  const open = facts && (await loadGoLive());
-  const goLive = open && goLiveRows(open.codes, open.branches, facts, open.papers);
+  const [facts, open] = r.scope.filtered ? [undefined, null] : await Promise.all([loadSetup(), loadGoLive()]);
+  const goLive = facts && open && goLiveRows(open.codes, open.branches, facts, open.papers);
   const keep = r.scope.filtered && q.cabang ? `&cabang=${q.cabang}` : "";
   // F1-14 (actions part, 19:46): Buka Persetujuan, only while something waits there (UX-5; the number stands in the menu and in "Perlu ditangani"); Rekap Harian (MF-3): the day as a text to send; both in the owner's menu. Ekspor
   // (HYG-AUDIT-49) is the sales report's CSV (Laporan › Unduh, owner and finance, audited) for the same window and branch: a plain download

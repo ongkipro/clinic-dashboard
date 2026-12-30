@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { goLiveRows } from "../../src/app/(app)/ringkasan/owner/go-live";
+import { goLiveRows, heldOnly, PRIVACY } from "../../src/app/(app)/ringkasan/owner/go-live";
 import { GoLiveCard } from "../../src/app/(app)/ringkasan/owner/go-live-card";
 import type { SetupItem } from "../../src/app/(app)/ringkasan/owner/setup";
 import { CHECKLIST_ITEMS, checklistPlace } from "../../src/modules/vendor/checklist/labels";
@@ -93,5 +93,123 @@ describe("Daftar buka klinik", () => {
       expect(existsSync(join(app, p, "page.tsx")), p).toBe(true);
     }
     expect(renderToStaticMarkup(h(GoLiveCard, { rows: [] }))).toBe("");
+  });
+  it("maps real-patient gate obligations, privacy papers, vendor/residency blockers, and gate:unread without claiming complete", () => {
+    expect(PRIVACY).toEqual({
+      appointment_dpo: "Penunjukan pejabat pelindungan data",
+      dpia: "Penilaian dampak pelindungan data",
+    });
+
+    // ["obligation:dpia"] gives the DPIA row and nowhere "Semua syarat sudah lengkap".
+    const dpiaOnly = goLiveRows(["obligation:dpia"], B, []);
+    expect(dpiaOnly.rows).toHaveLength(1);
+    expect(dpiaOnly.rows[0]).toMatchObject({
+      title: "Penilaian dampak pelindungan data",
+      who: "Klinik",
+      href: "/kepatuhan/dpia",
+      codes: ["obligation:dpia"],
+    });
+    expect(dpiaOnly.rows[0].note).toBe("Tanpa ini pasien asli belum bisa didaftarkan. Cetak contohnya, lengkapi, tanda tangani, lalu unggah. Setelah itu disetujui Owner.");
+    expect(dpiaOnly.rows.map((r) => r.note).join(" ")).not.toContain("Semua syarat sudah lengkap");
+
+    // agreement: and obligation: codes of the agreement join into one row with both codes; obligation alone also works.
+    const joined = goLiveRows(["agreement:processor_agreement_signed", "obligation:processor_agreement_signed"], B, []);
+    expect(joined.rows).toHaveLength(1);
+    expect(joined.rows[0]).toMatchObject({
+      title: "Perjanjian Pengolahan Data",
+      who: "Klinik",
+      href: "/kepatuhan/processor_agreement_signed",
+    });
+    expect([...joined.rows[0].codes].sort()).toEqual(["agreement:processor_agreement_signed", "obligation:processor_agreement_signed"]);
+    const obligationAgreementOnly = goLiveRows(["obligation:processor_agreement_signed"], B, []);
+    expect(obligationAgreementOnly.rows).toHaveLength(1);
+    expect(obligationAgreementOnly.rows[0]).toMatchObject({
+      title: "Perjanjian Pengolahan Data",
+      who: "Klinik",
+      href: "/kepatuhan/processor_agreement_signed",
+      codes: ["obligation:processor_agreement_signed"],
+    });
+
+    // appointment_dpo stands before dpia, both after the clinical papers and before "Teks persetujuan pasien".
+    const ordered = goLiveRows(["clinical:sop_downtime", "obligation:dpia", "obligation:appointment_dpo"], B, FACTS).rows;
+    const at = (t: string) => ordered.findIndex((r) => r.title === t);
+    expect(at("SOP saat sistem terganggu")).toBeGreaterThanOrEqual(0);
+    expect(at("Penunjukan pejabat pelindungan data")).toBeGreaterThan(at("SOP saat sistem terganggu"));
+    expect(at("Penilaian dampak pelindungan data")).toBeGreaterThan(at("Penunjukan pejabat pelindungan data"));
+    expect(at("Teks persetujuan pasien")).toBeGreaterThan(at("Penilaian dampak pelindungan data"));
+
+    // residency:unattested + obligation:vendor_processor_agreement_template + vendor:profile_missing give one KlinikMu row with three codes.
+    const vendorCombined = goLiveRows(["residency:unattested", "obligation:vendor_processor_agreement_template", "vendor:profile_missing"], B, []);
+    expect(vendorCombined.rows).toHaveLength(1);
+    expect(vendorCombined.rows[0]).toMatchObject({ title: "Kesiapan KlinikMu", who: "KlinikMu" });
+    expect([...vendorCombined.rows[0].codes].sort()).toEqual(["obligation:vendor_processor_agreement_template", "residency:unattested", "vendor:profile_missing"]);
+
+    // obligation:something_new is a Klinik row with a link, never "tidak ada yang perlu Anda isi".
+    const unknownOb = goLiveRows(["obligation:something_new"], B, []);
+    expect(unknownOb.rows).toHaveLength(1);
+    expect(unknownOb.rows[0]).toMatchObject({
+      title: "Dokumen wajib klinik",
+      who: "Klinik",
+      href: "/kepatuhan/something_new",
+    });
+    expect(unknownOb.rows[0].note).not.toContain("tidak ada yang perlu Anda isi");
+
+    // gate:unread is placed just before "vendor" and is not "complete".
+    const unread = goLiveRows(["gate:unread", "vendor:profile_missing"], B, []);
+    expect(unread.rows.map((r) => r.title)).toEqual(["Syarat pasien pertama", "Kesiapan KlinikMu"]);
+    expect(unread.rows[0]).toMatchObject({
+      who: "KlinikMu",
+      note: "Belum bisa dibaca saat ini. Muat ulang halaman ini sebentar lagi.",
+      codes: ["gate:unread"],
+    });
+    expect(goLiveRows(["gate:unread"], B, []).rows.map((r) => r.title)).not.toContain("KlinikMu membuka klinik");
+
+    // Card title and footer in both forms, no internal code, every link exists.
+    const openRows = goLiveRows(["agreement:processor_agreement_signed", "obligation:dpia", "gate:unread", "residency:unattested", "obligation:something_new"], B, FACTS).rows;
+    expect(heldOnly(openRows)).toBe(false);
+    const openHtml = renderToStaticMarkup(h(GoLiveCard, { rows: openRows }));
+    expect(text(openHtml)).toContain("Daftar buka klinik");
+    expect(text(openHtml)).toContain("Impor Pasien");
+    expect(text(openHtml)).toContain("Perlu menghubungi KlinikMu? Nomor dan emailnya ada di Bantuan");
+    expect(openHtml).toContain('href="/saya/bantuan"');
+    expect(text(openHtml)).not.toMatch(/_|—|@|vendor|checklist|clinical|obligation|residency|gate/i);
+
+    const heldRows = goLiveRows(["obligation:appointment_dpo", "obligation:dpia", "residency:unattested", "gate:unread"], B, []).rows;
+    expect(heldOnly(heldRows)).toBe(true);
+    const heldHtml = renderToStaticMarkup(h(GoLiveCard, { rows: heldRows }));
+    expect(text(heldHtml)).toContain("Pendaftaran pasien tertahan");
+    expect(text(heldHtml)).toContain("Pasien asli belum bisa didaftarkan.");
+    expect(text(heldHtml)).not.toContain("Impor Pasien");
+    expect(text(heldHtml)).toContain("Perlu menghubungi KlinikMu? Nomor dan emailnya ada di Bantuan");
+    expect(heldHtml).toContain('href="/saya/bantuan"');
+    expect(text(heldHtml)).not.toMatch(/_|—|@|vendor|checklist|clinical|obligation|residency|gate/i);
+
+    const app = join(import.meta.dirname, "../../src/app/(app)");
+    for (const html of [openHtml, heldHtml]) {
+      for (const m of html.matchAll(/href="([^"#?]+)/g)) {
+        const p = m[1].replace(/^\/kepatuhan\/[a-z_]+$/, "/kepatuhan/[kewajiban]").replace(/^(\/pengaturan\/cabang)\/(a|b)$/, "$1/[id]").replace(/^\/pengaturan\/(pajak|uang)$/, "/pengaturan/[grup]");
+        expect(existsSync(join(app, p, "page.tsx")), p).toBe(true);
+      }
+    }
+  });
+  it("places a-peran under Staf dan izin praktiknya with /staf link, and teks-foto between teks-persetujuan and jadwal", () => {
+    const withPeran = goLiveRows(["checklist:staff_credentials", "checklist:branch_setup@A01"], B, [item("a-peran", "/staf")]).rows;
+    const staffRow = withPeran.find((r) => r.title === "Staf dan izin praktiknya")!;
+    expect(staffRow.items.map((i) => i.key)).toEqual(["a-peran"]);
+    expect(staffRow.href).toBe("/staf");
+    expect(withPeran.find((r) => r.title === "Data Cabang A")!.items).toEqual([]);
+
+    const firstRows = goLiveRows([], B, [item("teks-persetujuan", "/privasi"), item("teks-foto", "/privasi"), item("jadwal", "/jadwal-staf")]).rows;
+    expect(firstRows.map((r) => r.title)).toEqual([
+      "Teks persetujuan pasien",
+      "Teks persetujuan foto klinis",
+      "Jadwal kerja staf",
+      "KlinikMu membuka klinik",
+    ]);
+    expect(firstRows[1]).toMatchObject({
+      who: "Klinik",
+      href: "/privasi",
+      note: "Tanpa teks ini foto sebelum dan sesudah belum bisa diambil. Tidak menahan pembukaan klinik.",
+    });
   });
 });

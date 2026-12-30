@@ -3,7 +3,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ slots: [] as unknown[], at: 0, first: true }));
+const h = vi.hoisted(() => ({ slots: [] as unknown[], at: 0, first: true, phone: false }));
 vi.mock("react", async (orig) => {
   const actual = await orig<typeof import("react")>();
   const slot = <T,>(make: () => T): [T, (next: T) => void] => {
@@ -26,13 +26,18 @@ vi.mock("react", async (orig) => {
       return (...a: unknown[]) => box.f(...a);
     },
     useEffect: (run: () => unknown) => { if (h.first) run(); },
-    useSyncExternalStore: (_: unknown, __: unknown, server: () => unknown) => server(),
+    useSyncExternalStore: (_: unknown, __: unknown, server: () => unknown) => (h.phone ? true : server()),
   };
   return { ...actual, ...mocked, default: { ...actual, ...mocked } };
 });
 
 import { FormDateRangePicker, type FormDateRangePickerProps, formatPeriodId, parseUserRangeInput, pressDay } from "../../src/components/ui/form-date-range";
-import { CalendarPanel } from "../../src/components/ui/form-date";
+import { CalendarPanel, FormDatePicker } from "../../src/components/ui/form-date";
+import { FormMonthPicker } from "../../src/components/ui/form-month";
+import { FormSegmented } from "../../src/components/ui/form-segmented";
+import { FormSelect } from "../../src/components/ui/form-select";
+import { FormTimePicker } from "../../src/components/ui/form-time";
+import { CopyText } from "../../src/components/ui/copy-text";
 
 type El = ReactElement<Record<string, unknown>>;
 const all = (node: ReactNode): El[] => {
@@ -59,7 +64,7 @@ const type = (value: string) => { (field().props.onChange as (e: object) => void
 const sent = () => Object.fromEntries(draw().filter((e) => e.type === "input" && e.props.type === "hidden").map((e) => [e.props.name, e.props.value]));
 
 beforeEach(() => {
-  h.slots = []; h.at = 0; h.first = true;
+  h.slots = []; h.at = 0; h.first = true; h.phone = false;
   onWindow = {};
   form = { on: {}, addEventListener(n, f) { this.on[n] = f; }, removeEventListener: () => {} };
   vi.stubGlobal("window", { addEventListener: (n: string, f: Handler) => { onWindow[n] = f; }, removeEventListener: () => {} });
@@ -175,4 +180,140 @@ describe("the text of a period", () => {
   it("a first press without an end yet starts anew", () => {
     expect(pressDay({ from: "2026-12-01", to: "2026-12-05" }, false, "2026-12-10", true)).toEqual({ from: "2026-12-10", to: "", done: false });
   });
+});
+
+it("an unreadable date outside the booking form stops its old slot being sent, until corrected", () => {
+  vi.stubGlobal("document", { forms: { namedItem: (id: string) => id === "booking" ? form : null } });
+  const input = () => {
+    h.at = 0;
+    return all(FormDatePicker({ value: "2027-01-01", validateWith: "booking" })).find((e) => e.props["data-slot"] === "date-input")!.props;
+  };
+  h.first = false;
+  const focus = vi.fn();
+  (input().ref as { current: object }).current = { closest: () => null, focus };
+  h.first = true;
+  input();
+  h.first = false;
+  const write = (value: string) => {
+    (input().onChange as (e: object) => void)({ target: { value } });
+    input();
+  };
+  write("31/2/2027");
+  expect(form.on.submit && submit()).toBe(true);
+  expect(focus).toHaveBeenCalled();
+  expect(input()["aria-invalid"]).toBe(true);
+  write("1/1/2027");
+  expect(submit()).toBe(false);
+});
+
+it.each([true, false])("a required choice describes the error before the existing hint (search: %s)", (searchable) => {
+  const view = () => {
+    h.at = 0;
+    return all(FormSelect({ searchable, required: true, "aria-describedby": "hint", placeholder: "Pilih", options: [{ value: "x", label: "X" }] }));
+  };
+  h.first = false;
+  const trigger = () => view().find((el) => el.props["aria-required"])!.props;
+  (trigger().ref as { current: object }).current = { closest: () => Object.assign(form, { ownerDocument: { addEventListener() {} } }), focus() {} };
+  h.first = true;
+  view();
+  h.first = false;
+  expect(submit()).toBe(true);
+  const error = view().find((el) => el.props.role === "alert")!;
+  expect(error.props.id).toBeTruthy();
+  expect(trigger()["aria-describedby"]).toBe(`${error.props.id} hint`);
+  onWindow.reset({ target: form, defaultPrevented: false } as unknown as Event);
+  expect(trigger()["aria-describedby"]).toBe("hint");
+});
+
+it("a required segmented choice describes its error before the existing hint and clears on reset", () => {
+  const view = () => {
+    h.at = 0;
+    return all(FormSegmented({ allowEmpty: true, required: true, "aria-describedby": "hint", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }));
+  };
+  h.first = false;
+  const group = () => view().find((el) => el.props["data-slot"] === "form-segmented")!.props;
+  (group().ref as { current: object }).current = { closest: () => form, querySelector: () => ({ focus() {} }) };
+  h.first = true;
+  view();
+  h.first = false;
+  expect(submit()).toBe(true);
+  const error = view().find((el) => el.props.role === "alert")!;
+  expect(error.props.id).toBeTruthy();
+  expect(group()["aria-describedby"]).toBe(`${error.props.id} hint`);
+  onWindow.reset({ target: form, defaultPrevented: false } as unknown as Event);
+  expect(group()["aria-describedby"]).toBe("hint");
+});
+
+it("month picker stops year arrows at bounds, announces year changes, roves Tab focus, and fixes 44px touch arrows", () => {
+  h.phone = true;
+  const drawMonth = (extra?: Partial<Parameters<typeof FormMonthPicker>[0]>) => {
+    h.at = 0;
+    return all(FormMonthPicker({ min: "2027-01", max: "2027-12", defaultValue: "2027-06", ...extra }));
+  };
+  const els = drawMonth();
+  const prev = els.find((e) => e.props["aria-label"] === "Tahun sebelumnya")!;
+  const next = els.find((e) => e.props["aria-label"] === "Tahun berikutnya")!;
+  // off, but still in reach: an arrow that disables itself under the keyboard drops the focus out of the picker
+  for (const arrow of [prev, next]) {
+    expect([arrow.props["aria-disabled"], arrow.props.disabled]).toEqual([true, undefined]);
+    (arrow.props.onClick as () => void)();
+  }
+  expect(drawMonth().some((e) => e.props["aria-live"] === "polite" && e.props.children === 2027)).toBe(true);
+  expect(String(prev.props.className)).toContain("size-[44px]");
+  expect(String(prev.props.className)).not.toContain("size-11");
+  const live = els.find((e) => e.props["aria-live"] === "polite" && e.props.children === 2027);
+  expect(live?.props["aria-atomic"]).toBe("true");
+  const group = els.find((e) => e.props.role === "group" && e.props["aria-label"] === "Bulan 2027");
+  expect(group).toBeTruthy();
+  const monthStops = all(group!.props.children as ReactNode).filter((e) => e.props["data-month"] && e.props.tabIndex === 0);
+  expect(monthStops.map((e) => e.props["data-month"])).toEqual(["2027-06"]);
+});
+
+it("a calendar arrow at its end turns off without leaving the keyboard's reach, and a press on it goes nowhere", () => {
+  const onViewChange = vi.fn();
+  const arrow = (name: string, viewM: number) => {
+    h.at = 0; h.slots = [];
+    return all(CalendarPanel({ viewY: 2026, viewM, todayIso: "2026-12-29", min: "2026-11-05", max: "2026-12-29", onViewChange, onSelectDate() {} })).find((e) => e.props["aria-label"] === name)!.props;
+  };
+  for (const [name, m] of [["Bulan sebelumnya", 11], ["Bulan berikutnya", 12]] as const) {
+    expect([arrow(name, m)["aria-disabled"], arrow(name, m).disabled]).toEqual([true, undefined]);
+    (arrow(name, m).onClick as () => void)();
+  }
+  expect(onViewChange).not.toHaveBeenCalled();
+  (arrow("Bulan sebelumnya", 12).onClick as () => void)();
+  expect(onViewChange).toHaveBeenCalledWith(2026, 11);
+});
+
+it("time picker sheet footer actions keep 44px touch targets on phones", () => {
+  h.phone = true;
+  h.at = 0;
+  const els = all(FormTimePicker({ defaultValue: "09:00" }));
+  const panelEl = els.find((e) => typeof e.type === "function" && e.props.touchLarge === true)!;
+  const panel = all((panelEl.type as (p: Record<string, unknown>) => ReactNode)(panelEl.props));
+  for (const label of ["Sekarang", "Hapus", "Selesai"]) {
+    const btn = panel.find((e) => e.type === "button" && e.props.children === label)!;
+    expect(String(btn.props.className), label).toContain("min-h-[44px]");
+    expect(String(btn.props.className), label).not.toContain("min-h-8");
+  }
+});
+
+it("CopyText keeps an accessible button name while Tersalin is shown", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    const drawCopy = () => {
+      h.at = 0;
+      return all(CopyText({ text: "8779611150001393", name: "Nomor VA", label: "Salin Nomor" }));
+    };
+    const btn = drawCopy().find((e) => typeof e.props.onClick === "function")!;
+    await (btn.props.onClick as () => Promise<void>)();
+    const doneEls = drawCopy();
+    const copied = doneEls.find((e) => e.type === "span" && e.props.children === "Tersalin")!;
+    expect(copied.props["aria-hidden"]).toBeUndefined();
+    const hiddenLabel = doneEls.find((e) => e.type === "span" && String(e.props.className ?? "").includes("invisible"))!;
+    expect(all(hiddenLabel.props.children as ReactNode).some((e) => String(e.props.className ?? "").includes("sr-only"))).toBe(false);
+    expect(doneEls.some((e) => e.type === "span" && e.props.className === "sr-only" && e.props.children === " Nomor VA")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

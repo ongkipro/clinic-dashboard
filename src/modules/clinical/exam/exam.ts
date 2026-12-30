@@ -8,7 +8,7 @@ import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { CommandError, type Json } from "../../../lib/command";
 import type { ALLERGY_ROLES, DOSE_UNITS, DRAFT_EVENTS, FACT_KINDS, MAP_LAYERS, MAP_TEMPLATES, PLAN_STATES, VERIFY_DECISIONS } from "../schema";
 import { refusals } from "../../refusals";
-import type { ItemState } from "./plan-state";
+import type { ItemState, OffReason } from "./plan-state";
 
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
@@ -35,9 +35,12 @@ export type ExamPayload = {
   subjective?: string | null; objective?: string | null; assessment?: string | null; plan_note?: string | null;
   template_key?: string | null; template_values?: Record<string, string>; vitals?: Record<string, number>; icd10_codes?: string[];
 };
-export async function saveExam(db: pg.ClientBase, key: string, examId: string, payload: ExamPayload | Record<string, unknown>) {
-  const out = await command(db, "exam_save", key, { examination_id: examId, payload: payload as Json }, `select exam_save($1, $2::jsonb) as r`, [examId, JSON.stringify(payload)]);
-  return { replayed: out.replayed };
+export async function saveExam(db: pg.ClientBase, key: string, examId: string, payload: ExamPayload | Record<string, unknown>, shown?: string | null) {
+  const body = { examination_id: examId, payload: payload as Json };
+  const out = shown === undefined
+    ? await command<null>(db, "exam_save", key, body, `select exam_save($1, $2::jsonb) as r`, [examId, JSON.stringify(payload)])
+    : await command<string>(db, "exam_save", key, { ...body, shown }, `select exam_save($1, $2::jsonb, $3::timestamptz) as r`, [examId, JSON.stringify(payload), shown]);
+  return { replayed: out.replayed, ...(out.result ? { shown: out.result } : {}) };
 }
 
 // CLIN-004: returns the verification's version (1, then +1 per changed re-decision while a draft). "confirmed" keeps the value the sheet
@@ -168,6 +171,7 @@ export type PlanItem = {
   refused?: true; // the patient refuses this item in writing (0248): not offered for sale, not to start
   rx?: true; // P2 (0328): its number stands for obat keras: only by a prescription, never offered as a sale
   once?: true; // 0641: a course line of more than one time: one treatment gives one time, whatever was paid (filler, toxin and threads go in at once)
+  off?: OffReason; // 0662: service not offered at this branch or product stopped in Stok; 0664: package not sold now
   state?: ItemState; // what the patient already has of it (0455); absent: nothing yet
 };
 export type Plan = { id: string; title: string; state: PlanState; created_at: string; condition?: string; created_exam_id?: string; items: PlanItem[] };
@@ -216,3 +220,23 @@ export const planOptions = async (db: pg.ClientBase, visitId: string): Promise<P
   const { states, ...r } = await read<PlanOptions & { states: States }>(db, `select plan_options($1) as r`, [visitId]);
   return { ...r, plans: withStates(r.plans, states) };
 };
+
+export async function catalogOff(db: pg.ClientBase): Promise<Map<string, OffReason>> {
+  const rows = await read<{ item_id: string; why: OffReason }[]>(db, `select catalog_off_here() as r`, []);
+  const out = new Map(rows.map((x) => [x.item_id, x.why]));
+  // 0664: catalog_stopped also lists products; those have their reason from catalog_off_here
+  for (const x of await read<{ item_id: string; kind: string }[]>(db, `select catalog_stopped() as r`, [])) if (x.kind === "package") out.set(x.item_id, "package_not_sold_now");
+  return out;
+}
+export const withOff = (plans: Plan[], off: ReadonlyMap<string, OffReason>): Plan[] =>
+  plans.map((p) => ({ ...p, items: p.items.map((i) => { const why = off.get(i.item_id); return why ? { ...i, off: why } : i; }) }));
+
+export type EarlierVisit = {
+  visit_id: string; checked_in_at: string; branch_name: string; here: boolean;
+  complaint: string | null; assessment: string | null; icd10_codes: string[] | null;
+  author_name: string | null; exam_state: "draft" | "signed" | "unfinished" | null;
+  treatments: string[];
+};
+export type EarlierList = { visits: EarlierVisit[]; more: boolean };
+export const examEarlier = (db: pg.ClientBase, visitId: string, last?: string | null) =>
+  read<EarlierList>(db, `select exam_earlier($1, $2) as r`, [visitId, last ?? null]);

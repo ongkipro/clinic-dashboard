@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import { queueOrder, waitMinutes, waitText } from "../../src/app/(app)/pemeriksaan/worklist";
 import { PatientHeader } from "../../src/app/(app)/persetujuan-tindakan/patient-header";
 import { UnsignedSection } from "../../src/app/(app)/pemeriksaan/unsigned";
-import { nextPatient, roomOrder, waitWords } from "../../src/app/(app)/ruang/order";
+import { finished, needsStart, nextPatient, roomOrder, roomReadiness, waitWords } from "../../src/app/(app)/ruang/order";
+import { track } from "../../src/app/(app)/ruang/track";
 import { returnTo } from "../../src/lib/return-to";
 import type { QueueVisit } from "../../src/modules/clinical/exam/exam";
 import type { RoomVisit } from "../../src/modules/treatment/treatment";
@@ -66,6 +67,76 @@ describe("Ruang Tindakan: pasien berikutnya", () => {
     expect(waitWords(["payment_unpaid", "consent_mismatch"])).toBe("persetujuan, pembayaran");
     expect(waitWords(["examination_unsigned", "contraindication_unresolved", "consent_missing"])).toBe("pemeriksaan dokter, persetujuan");
     expect(waitWords(["contraindication_unresolved", "new_code"])).toBe("tinjauan dokter, syarat lain");
+  });
+  it("after a first treatment finishes, an added or second unstarted treatment still shows readiness and is not marked Selesai", () => {
+    const steps = { intake: "done", doctor: "done", selection: "done", consent: "done", payment: "done", preparation: "not_needed", treatment: "done", dispensing: "not_needed" } as RoomVisit["steps"];
+    const v = room("v2", "01:00", {
+      steps,
+      items: [
+        { plan_item_id: "i1", name: "Facial", stage: 1, execution: { state: "finished" } } as unknown as RoomVisit["items"][number],
+        { plan_item_id: "i2", name: "Peeling", stage: 1, execution: null },
+      ],
+    });
+    const ready = new Map([["v2", [] as string[]]]);
+    expect(needsStart(v, ready)).toBe(true);
+    expect(roomReadiness(v, ready)).toEqual({ tone: "success", label: "Siap dimulai" });
+    expect(track(v, [], true, true).at).toBe("Tindakan");
+    const added = new Map([["v2", ["consent_mismatch", "payment_unpaid"]]]);
+    const additions = new Set(["i2"]);
+    // Approved mid-visit addition on an already-paid visit is never dismissed as not_chosen.
+    expect(needsStart(v, added, additions)).toBe(true);
+    expect(roomReadiness(v, added, additions)).toEqual({ tone: "neutral", label: "Belum siap: persetujuan, pembayaran" });
+    expect(track(v, ["consent_mismatch", "payment_unpaid"], false, true).at).toBe("Persetujuan");
+    // Unpaid second planned treatment while invoice is still open.
+    const owing = room("v2", "01:00", { steps: { ...steps, payment: "in_progress" } as RoomVisit["steps"], items: v.items });
+    expect(needsStart(owing, added)).toBe(true);
+    expect(roomReadiness(owing, added)).toEqual({ tone: "neutral", label: "Belum siap: persetujuan, pembayaran" });
+    // Refused or truly not-chosen second treatment leaves nothing more to start.
+    const refused = new Map([["v2", ["consent_refused"]]]);
+    expect(needsStart(v, refused)).toBe(false);
+    expect(roomReadiness(v, refused)).toBeNull();
+    expect(needsStart(v, new Map([["v2", ["payment_unpaid"]]]))).toBe(false);
+    expect(track(v, [], false, false).at).toBe("Selesai");
+  });
+  it("a later stage of the plan does not call the patient back in after the treatment of today; an addition does", () => {
+    const steps = { intake: "done", doctor: "done", selection: "not_needed", consent: "done", payment: "not_needed", preparation: "not_needed", treatment: "done", dispensing: "not_needed" } as RoomVisit["steps"];
+    const at = (stage: number) => room("v3", "01:00", {
+      steps,
+      items: [
+        { plan_item_id: "i1", name: "Laser", stage: 2, execution: { state: "finished" } } as unknown as RoomVisit["items"][number],
+        { plan_item_id: "i2", name: "Peeling", stage, execution: null },
+      ],
+    });
+    const ready = new Map([["v3", [] as string[]]]); // the package covers the next stage too, so nothing in the database holds it
+    expect(needsStart(at(3), ready)).toBe(false);
+    expect(roomReadiness(at(3), ready)).toBeNull();
+    expect(needsStart(at(2), ready)).toBe(true);
+    expect(needsStart(at(1), ready)).toBe(true);
+    expect(needsStart(at(3), ready, new Set(["i2"]))).toBe(true);
+    // Done for today, so not in the place of who is under treatment, whatever the later stage still waits for.
+    for (const waits of [ready, new Map([["v3", ["consent_missing"]]])]) {
+      expect(finished(at(3), waits)).toBe(true);
+      expect(finished(at(2), waits)).toBe(false);
+      expect(roomOrder([at(3), early], waits).map((v) => v.visit_id)).toEqual(["early", "v3"]);
+    }
+  });
+  it("after a first treatment the next one is ready or waits like any other, never under treatment", () => {
+    const item = (id: string, state: string | null) => ({ plan_item_id: id, name: "Facial", stage: 1, execution: state ? { state } : null }) as unknown as RoomVisit["items"][number];
+    const second = (id: string, at: string) => room(id, at, { items: [item("a", "finished"), item("b", null)] });
+    const run = room("run", "05:00", { state: "running" }); const go = room("go", "02:00"); const owes = room("owes", "01:30");
+    const waits = new Map([["go", []], ["two-ready", []], ["two-waits", ["consent_missing"]], ["owes", ["consent_missing"]]]);
+    expect(roomOrder([second("two-waits", "01:00"), owes, second("two-ready", "03:00"), go, run], waits).map((v) => v.visit_id)).toEqual(["run", "go", "two-ready", "two-waits", "owes"]);
+  });
+  it("additions that could not be read: an unpaid treatment is never called not chosen, done or put off", () => {
+    const paid = { selection: "done", payment: "done" } as unknown as RoomVisit["steps"];
+    const items = (stage: number) => [{ plan_item_id: "i1", name: "Laser", stage: 1, execution: { state: "finished" } }, { plan_item_id: "i2", name: "Peeling", stage, execution: null }] as unknown as RoomVisit["items"];
+    const waits = new Map([["v4", ["payment_unpaid"]]]);
+    for (const stage of [1, 2]) {
+      const v = room("v4", "01:00", { steps: paid, items: items(stage) });
+      expect([finished(v, waits, null), needsStart(v, waits, null)]).toEqual([false, true]);
+      expect(roomReadiness(v, waits, null)).toEqual({ tone: "neutral", label: "Belum siap: pembayaran" });
+      expect([finished(v, waits, new Set()), needsStart(v, waits, new Set())]).toEqual([true, false]); // read, and it is no addition
+    }
   });
 });
 

@@ -6,6 +6,8 @@ import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { Button } from "../../../components/ui/button";
 import { useUnsaved, useUnsavedRefusal } from "../../../components/ui/unsaved";
+import { needsNewest } from "./labels";
+import { LoadNewest } from "./load-newest";
 import type { PartId } from "./part-ids";
 
 export type SheetPart = { id: PartId; title: string; line: React.ReactNode; open?: boolean; locked?: boolean; node: React.ReactNode }; // `open`: something in it still has to be done; `locked`: its place only, `line` says when it opens
@@ -85,6 +87,7 @@ function Foot({ form, missing, here, onSign }: { form: string; missing: string[]
       <p role="status" className={cn("m-0 min-w-0 flex-[1_1_16rem] text-sm [overflow-wrap:anywhere]", refusal ? "text-destructive" : unsaved ? "font-medium text-foreground" : "text-muted-foreground")}>
         {refusal ?? (unsaved ? "Ada perubahan yang belum disimpan." : missing.length > 0 ? `Belum lengkap: ${missing.join(", ")}.` : "Semua tersimpan. Siap ditandatangani.")}
       </p>
+      {needsNewest(refusal) && <LoadNewest />}
       <Button type="submit" form={form} variant={unsaved ? "default" : "outline"} className="max-[699px]:flex-1">Simpan</Button>
       {!here && <Button type="button" variant={unsaved ? "outline" : "default"} onClick={onSign} className="max-[699px]:flex-1">Tanda Tangani</Button>}
     </div>

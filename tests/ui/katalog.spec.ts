@@ -43,7 +43,7 @@ type Locator = {
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp, o?: { waitUntil?: "load" | "commit" }): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
-  getByLabel(t: string): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string): Locator; locator(s: string): Locator; url(): string;
+  getByLabel(t: string): Locator; getByRole(r: string, o?: object): Locator; getByText(t: string): Locator; locator(s: string, o?: object): Locator; url(): string;
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
 };
@@ -123,9 +123,15 @@ try {
   await m.getByRole("heading", { name: "Serum Vitamin C" }).waitFor();
   const prod = await m.locator("main:visible").innerText();
   flow.push(["a price-only change saves with Simpan and is active at once", simpan === 1 && prod.includes("Rp275.000") && prod.includes("Versi 2") && !prod.includes("Menunggu review klinis")]);
-  // PR-41: change the contraindications; the button turns into Minta Review.
-  await m.goto(`${BASE}/katalog/${seed.facial}/ubah`);
-  await m.getByLabel("Kontraindikasi").waitFor();
+  // PR-41: change the contraindications; the button turns into Minta Review Klinis. A treatment is changed in Master
+  // Layanan: its old address under Katalog leads there, and the clinical fields sit in a closed group.
+  const openClinical = async (p: Page) => {
+    await p.goto(`${BASE}/katalog/${seed.facial}/ubah`);
+    await p.waitForURL(`${BASE}/layanan/${seed.facial}/ubah`);
+    await p.locator("summary", { hasText: "Persetujuan Tindakan" }).click();
+    await p.getByLabel("Kontraindikasi").waitFor();
+  };
+  await openClinical(m);
   await m.getByLabel("Kontraindikasi").fill("Kulit luka terbuka; hamil trimester pertama");
   await m.getByLabel("Alasan perubahan").fill("Tambah kontraindikasi");
   for (const w of [390, 820, 1180, 1440]) {
@@ -135,14 +141,14 @@ try {
   await m.setViewportSize({ width: 390, height: 900 });
   await m.addStyleTag({ content: "html { font-size: 200% !important; }" });
   await measure(m, "form-390@200%", "form-review-390-200");
-  await m.goto(`${BASE}/katalog/${seed.facial}/ubah`);
-  await m.getByLabel("Kontraindikasi").waitFor();
+  await openClinical(m);
   await m.getByLabel("Kontraindikasi").fill("Kulit luka terbuka; hamil trimester pertama");
   await m.getByLabel("Alasan perubahan").fill("Tambah kontraindikasi");
   await m.setViewportSize({ width: 1440, height: 900 });
-  const reviewBtn = await m.getByRole("button", { name: "Minta Review" }).count();
-  await m.getByRole("button", { name: "Minta Review" }).click();
-  await m.waitForURL(`${BASE}/katalog/${seed.facial}`);
+  const reviewBtn = await m.getByRole("button", { name: "Minta Review Klinis", exact: true }).count();
+  await m.getByRole("button", { name: "Minta Review Klinis", exact: true }).click();
+  await m.waitForURL(`${BASE}/layanan/${seed.facial}`);
+  await m.goto(`${BASE}/katalog/${seed.facial}`);
   await m.getByRole("heading", { name: "Perubahan menunggu review klinis" }).waitFor();
   const waiting = await m.locator("main:visible").innerText();
   const klinis = await m.locator("main:visible section").filter({ has: m.getByRole("heading", { name: "Data klinis" }) }).innerText();

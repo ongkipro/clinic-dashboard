@@ -14,6 +14,6 @@ export function allergyWords(r: Pick<DayListRow, "allergies" | "allergy_answer">
   if (r.allergies.length > 0 || r.allergy_answer === "none") return { text: "Tidak ada alergi", strong: false };
   return { text: r.allergy_answer === "unknown" ? "Pasien tidak tahu. Tanyakan lagi." : "Belum ditanyakan. Tanyakan dulu.", strong: false };
 }
-export const medicineWords = (r: Pick<DayListRow, "medicines">, now: string): string[] => medicineLines(r.medicines, now).map((l) => l.text);
+export const medicineWords = (r: Pick<DayListRow, "medicines">, now: string, tz: string): string[] => medicineLines(r.medicines, now, tz).map((l) => l.text);
 export const serviceWords = (r: Pick<DayListRow, "booked" | "service" | "purpose">): string =>
   r.booked ? r.service ?? "" : `Datang tanpa janji${PURPOSE[r.purpose ?? ""] ? `: ${PURPOSE[r.purpose ?? ""]}` : ""}`;

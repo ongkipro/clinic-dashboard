@@ -172,6 +172,65 @@ describe("CLIN-001: repeat visit — prior intake as history, only changes are n
     expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { facts: [{ kind: "allergy", same_as: hist.skincare.id }] })))).toBe("ERR_INVALID_INPUT");
     expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { facts: [{ kind: "note", value: "a" }, { kind: "note", value: "b" }] })))).toBe("ERR_INVALID_INPUT");
   });
+
+  it("Row 1b: emptied facts and 'same' marks stay gone, version conflict writes nothing, goals-only save returns stored version", async () => {
+    const p = await patient(A, "Sinta Hapus");
+    const v1 = await visit(A, p);
+    const { intakeId: i1 } = await as(BC, (db) => openIntake(db, key(), v1));
+    await as(BC, (db) => saveIntake(db, key(), i1, { complaint: "Awal", facts: [{ kind: "skincare", value: "Sabun A" }, { kind: "note", value: "Catatan awal" }] }));
+    await as(BC, (db) => sendIntake(db, key(), i1));
+    await close(v1);
+
+    const v2 = await visit(A, p);
+    const { intakeId: i2 } = await as(BC, (db) => openIntake(db, key(), v2));
+    const fresh = await as(BC, (db) => visitIntake(db, v2));
+    expect(fresh.intake).toMatchObject({ saved: false, version: expect.any(String) });
+    const hist = Object.fromEntries(fresh.history.map((f) => [f.kind, f]));
+
+    // Save with condition, skincare=same_as, note=same_as
+    const s1 = await as(BC, (db) => saveIntake(db, key(), i2, {
+      complaint: "Kontrol",
+      facts: [{ kind: "condition", value: "Asma" }, { kind: "skincare", same_as: hist.skincare.id }, { kind: "note", same_as: hist.note.id }],
+    }, { goals: {}, shown: fresh.intake!.version }));
+    expect(s1).toMatchObject({ ok: true, version: expect.any(String) });
+    expect((await as(BC, (db) => visitIntake(db, v2))).intake?.saved).toBe(true);
+
+    // Empty condition and skincare, leave note untouched -> condition gone, skincare drops from reviewed_prior, note stays
+    const s2 = await as(BC, (db) => saveIntake(db, key(), i2, {
+      facts: [{ kind: "condition", value: null }, { kind: "skincare", value: null }],
+    }, { goals: {}, shown: s1.ok ? s1.version! : null }));
+    expect(s2).toMatchObject({ ok: true, version: expect.any(String) });
+    expect(await facts(i2)).toEqual([]);
+    expect((await h.admin.query(`select reviewed_prior from intakes where id = $1`, [i2])).rows[0].reviewed_prior).toEqual([hist.note.id]);
+
+    // Empty string and missing value/same_as stay refused
+    expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { facts: [{ kind: "condition", value: "" }] })))).toBe("ERR_INVALID_INPUT");
+    expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { facts: [{ kind: "condition" } as never] })))).toBe("ERR_INVALID_INPUT");
+
+    // Stale version writes nothing
+    const beforeStale = (await h.admin.query(`select complaint, hope, updated_at from intakes where id = $1`, [i2])).rows[0];
+    expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { complaint: "Tindih" }, { goals: { hope: "Beda" }, shown: fresh.intake!.version })))).toBe("ERR_VERSION_CONFLICT");
+    expect(await code(as(BC, (db) => saveIntake(db, key(), i2, { complaint: "Tanpa versi" }, { goals: {}, shown: null })))).toBe("ERR_VERSION_CONFLICT");
+    expect((await h.admin.query(`select complaint, hope, updated_at from intakes where id = $1`, [i2])).rows[0]).toEqual(beforeStale);
+
+    // Goals-only change returns the stored updated_at
+    const s3 = await as(BC, (db) => saveIntake(db, key(), i2, {}, { goals: { hope: "Kulit cerah" }, shown: s2.ok ? s2.version! : null }));
+    expect(s3).toMatchObject({ ok: true, version: expect.any(String) });
+    const afterGoals = await as(BC, (db) => visitIntake(db, v2));
+    expect(s3.ok && s3.version).toBe(afterGoals.intake!.version);
+    expect(s3.ok && s3.version).not.toBe(s2.ok && s2.version);
+
+    // Another BC and another clinic are refused
+    expect(await code(as(BC2, (db) => saveIntake(db, key(), i2, { complaint: "Lain" }, { goals: {}, shown: afterGoals.intake!.version })))).toBe("ERR_FORBIDDEN");
+    expect(await code(as(BBC, (db) => saveIntake(db, key(), i2, { complaint: "Klinik lain" }, { goals: {}, shown: afterGoals.intake!.version })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BCB2, (db) => saveIntake(db, key(), i2, { complaint: "Cabang lain" }, { goals: {}, shown: afterGoals.intake!.version })))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(DOC, (db) => saveIntake(db, key(), i2, { complaint: "Dokter" }, { goals: {}, shown: afterGoals.intake!.version })))).toBe("ERR_FORBIDDEN");
+
+    // Two windows at the same moment: one is kept, the other is told
+    const both = await Promise.all(["Serentak 1", "Serentak 2"].map((complaint) => code(as(BC, (db) => saveIntake(db, key(), i2, { complaint }, { goals: {}, shown: afterGoals.intake!.version })))));
+    expect([...both].sort()).toEqual(["ERR_VERSION_CONFLICT", "ok"]);
+    expect((await as(BC, (db) => visitIntake(db, v2))).intake!.complaint).toBe(both[0] === "ok" ? "Serentak 1" : "Serentak 2");
+  });
 });
 
 describe("CLIN-002: an unverified allergy flag reaches doctor, nurse and pharmacist as a caution", () => {

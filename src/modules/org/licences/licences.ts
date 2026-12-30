@@ -100,7 +100,7 @@ export async function decidable(db: pg.ClientBase, ids: readonly string[]): Prom
 // A complete, valid set (review r1 P1-3): a verified STR and a verified permit of the same profession, both in force on `today`, the permit at
 // every branch of `at`, as the database asks before a treatment (credential_valid): a permit of one branch does not cover the next.
 // `certified`: the branches where they work as a therapist only; there a competence certificate is enough (0447).
-export function completeSet(rows: readonly Credential[], today: string, at: readonly string[], certified: readonly string[] = []): boolean {
+export function completeSet(rows: readonly Pick<Credential, "superseded" | "state" | "validFrom" | "expiresOn" | "kind" | "profession" | "branchId">[], today: string, at: readonly string[], certified: readonly string[] = []): boolean {
   const live = rows.filter((c) => !c.superseded && c.state === "verified" && c.validFrom <= today && (c.expiresOn === null || c.expiresOn >= today));
   return at.length > 0 && at.every((b) => certified.includes(b) && live.some((c) => c.kind === "sertifikat") || live.some((s) => s.kind === "str" && live.some((p) => p.kind !== "str" && p.kind !== "sertifikat" && p.profession === s.profession && p.branchId === b)));
 }

@@ -155,7 +155,7 @@ export default async function BerandaPage() {
   const { work, beside } = homeColumns(blocks, mine.length, others.length, states ? STATES : 0);
   const late = h.bills?.filter((b) => b.days < 0).length ?? 0;
   const block = (b: (typeof blocks)[number]) => (
-    <SectionCard key={b.id} id={b.id} title={b.total > 0 ? `${b.title}${b.id === "aktivitas" ? "" : `\u00a0(${N.format(b.total)})`}` : b.title} link={b.total > 0 && b.link ? { ...b.link, quiet: true, prefetch: false } : undefined}>
+    <SectionCard key={b.id} id={b.id} className="h-auto" title={b.total > 0 ? `${b.title}${b.id === "aktivitas" ? "" : `\u00a0(${N.format(b.total)})`}` : b.title} link={b.total > 0 && b.link ? { ...b.link, quiet: true, prefetch: false } : undefined}>
       {b.id === "tagihan" && h.bills && b.total > 2 && <BarList label="Tagihan menurut jatuh tempo" subject="goods" items={billTimes(h.bills)} />}
       {b.total > 0 ? <CardRows label={b.title} rows={b.rows.map((r) => ({ ...r, prefetch: false }))} limit={ROWS} /> : <CardNote>{b.empty}</CardNote>}
     </SectionCard>

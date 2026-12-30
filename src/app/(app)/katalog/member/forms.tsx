@@ -28,7 +28,7 @@ export function LevelForm({ ctx, treatments }: { ctx: RenderedContext; treatment
         foot={<FormFoot><Button asChild variant="outline"><Link href="/katalog/member" className="no-underline">Batal</Link></Button><SubmitButton pendingLabel="Menyimpan…">Simpan Level</SubmitButton></FormFoot>}>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[32em]:grid-cols-2">
           <Field label="Nama level" error={e.name}>{(c) => <FormInput {...c} name="name" maxLength={40} defaultValue={v("name")} placeholder="Contoh: Gold" required />}</Field>
-          <Field label="Deposit (Rp)" help="Masuk ke Saldo pasien." error={e.deposit}>{(c) => <FormInput {...c} name="deposit" lock="rupiah" defaultValue={v("deposit")} placeholder="Contoh: 5.000.000" required className="tabular-nums" />}</Field>
+          <Field label="Deposit (Rp)" help="Masuk ke Saldo pasien." error={e.deposit}>{(c) => <FormInput {...c} name="deposit" lock="rupiah" preview="rupiah" defaultValue={v("deposit")} placeholder="Contoh: 5.000.000" required className="tabular-nums" />}</Field>
           <Field label="Potongan (%)" help="Untuk tiap tindakan yang ditagih." error={e.percent}>{(c) => <FormInput {...c} name="percent" lock="digits" maxLength={2} defaultValue={v("percent")} placeholder="Contoh: 10" required className="tabular-nums" />}</Field>
           <Field label="Masa member (hari)" help="Dihitung sejak deposit diterima." error={e.days}>{(c) => <FormInput {...c} name="days" lock="digits" maxLength={4} defaultValue={v("days") ?? "365"} placeholder="Contoh: 365" required className="tabular-nums" />}</Field>
         </div>

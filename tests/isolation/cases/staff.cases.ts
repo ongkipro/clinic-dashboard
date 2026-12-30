@@ -9,7 +9,7 @@ import { accessLog, endMembership, removeRole, revokeSession, setBranch, setDuty
 import { assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { answerOwnerGrant, assignRole as grantRole, decideRoleRequest, myOwnerGrants, pendingRoleRequests, waitingOwnerGrants, withdrawOwnerGrant } from "../../../src/modules/org/roles/roles";
 import { endMembershipOn, leftWork, withdrawEnd } from "../../../src/modules/org/staff/leaving";
-import { cancelInvite, invite, listInvitations, listStaff, setStaffPhone } from "../../../src/modules/org/staff/staff";
+import { cancelInvite, invite, listInvitations, listStaff, setStaffName, setStaffPhone } from "../../../src/modules/org/staff/staff";
 import { decideCredential, endCredential, listCredentials, recordCredential } from "../../../src/modules/org/licences/licences";
 import { credentialFile, credentialFiles } from "../../../src/modules/org/licences/files";
 import { credentialProofFile, credentialProofs } from "../../../src/modules/org/licences/alone";
@@ -336,8 +336,9 @@ export default defineCases(
         role: await refused(asOwner(env, (db) => removeRole(db, v.staffId, "fo_cashier"))),
         revoke: await refused(asOwner(env, (db) => revokeSession(db, v.staffId, null))),
         cancel: await refused(asOwner(env, (db) => cancelInvite(db, v.invitationId))),
-        // 0575 setPhoneAction. inviteBackAction needs an ended member: B's in tests/org/staff-return.test.ts, for A's owner not found.
+        // 0575 setPhoneAction, 0665 setNameAction. inviteBackAction needs an ended member: B's in tests/org/staff-return.test.ts, for A's owner not found.
         phone: await refused(asOwner(env, (db) => setStaffPhone(db, v.staffId, "+6281200000009"))),
+        name: await refused(asOwner(env, (db) => setStaffName(db, v.staffId, { seen: v.name, name: `${v.name} Baru`, reason: "Uji isolasi nama" }))),
         // HYG-AUDIT-2 Ubah Peran / Permintaan Peran (assignRoleAction, decideRoleRequestAction): role_assign on B's staff and
         // role_request_decide on B's pending request are not found (P0002) for A's owner.
         assign: await refusedSql(asOwner(env, (db) => grantRole(db, v.staffId, "bc"))),

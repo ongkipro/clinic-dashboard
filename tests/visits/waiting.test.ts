@@ -112,6 +112,14 @@ describe("the estimate", () => {
     expect(estimateText(w.a)).toBe("Perkiraan paling lama 10 menit lagi");
     expect(w.b).toMatchObject({ ahead: 0, what: "Menunggu dr. Maya", range: { from: 30, to: 40 } });
   });
+  it("an early arrival still waits for her slot and the announced delay when the doctor has another patient", () => {
+    const booked = { for: [{ staffId: "d", minutes: 15 }] };
+    const early = visit("early", { ...booked, startsAt: m(60) });
+    const other = visit("other", { ...booked, startsAt: m(0) });
+    const people = [{ ...D1, late: 15 }];
+    expect(all([other, early], { people }).early.range).toEqual({ from: 75, to: 85 });
+    expect(all([{ ...other, with: [{ staffId: "d", from: m(-10) }] }, early], { people }).early.range).toEqual({ from: 75, to: 85 });
+  });
   it("a late doctor moves everybody who waits for that doctor, and nobody else", () => {
     const visits = [visit("a", { startsAt: m(0), for: [{ staffId: "d", minutes: 20 }] }), visit("b", { startsAt: m(15), for: [{ staffId: "d", minutes: 20 }] }), visit("c")];
     const before = all(visits), after = all(visits, { people: [P1, { ...D1, late: 45 }] });

@@ -22,9 +22,10 @@ import { RefusedPage } from "./page-parts";
 export const metadata: Metadata = { title: "Produk & Bahan" };
 const GOODS = ["product", "material"];
 
-type Listed = (CommercialRow | UnpublishedRow) & { empty?: boolean }; // `state`: no active version yet; `empty`: a package without contents
+type Listed = (CommercialRow | UnpublishedRow) & { empty?: boolean; stopped?: boolean }; // `state`: no active version yet; `stopped`: stopped package or inactive stock item; `empty`: a package without contents
 const status = (r: Listed) =>
   "state" in r ? <StatusBadge tone={r.state === "pending_review" ? "warning" : "neutral"}>{STATE_LABEL[r.state] ?? r.state}</StatusBadge>
+    : r.stopped ? <StatusBadge tone="locked">{r.kind === "material" ? "Nonaktif" : "Tidak dijual"}</StatusBadge>
     : r.empty ? <StatusBadge tone="warning">Isi paket belum diatur</StatusBadge>
     : r.pendingReview ? <StatusBadge tone="warning">Menunggu review</StatusBadge> : undefined;
 
@@ -38,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const cari = typeof q.cari === "string" ? q.cari.trim() : "";
   const hit = (r: { name: string; code: string }) => !cari || `${r.name} ${r.code}`.toLocaleLowerCase("id").includes(cari.toLocaleLowerCase("id"));
   // A search looks through every kind. Items without an active version come first: someone still has to finish them.
-  const rows: Listed[] = [...p.unpublished, ...p.rows].filter((r) => (kind ? r.kind === kind : cari !== "" || GOODS.includes(r.kind)) && hit(r)).map((r) => ({ ...r, empty: p.empty.has(r.versionId) }));
+  const rows: Listed[] = [...p.unpublished, ...p.rows].filter((r) => (kind ? r.kind === kind : cari !== "" || GOODS.includes(r.kind)) && hit(r)).map((r) => ({ ...r, empty: p.empty.has(r.versionId), stopped: p.stopped.has(r.itemId) }));
   // Audit E2-06: a service opens in Master Layanan (one detail and edit path) for the roles that open it.
   const opensServices = (SERVICE_READERS as readonly string[]).includes(p.role);
   const href = (r: { kind: string; itemId: string }) => (r.kind === "service" && opensServices ? `/layanan/${r.itemId}` : `/katalog/${r.itemId}`);

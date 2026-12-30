@@ -202,22 +202,26 @@ describe("roles, scope and lifecycle", () => {
     expect((await h.admin.query(`select state from approvals where id = $1`, [id])).rows[0].state).toBe("pending");
     expect(await as(own, (db) => decideApproval(db, id, false, "Tidak sesuai kebijakan"))).toBe("rejected");
     expect(await code(as(own, (db) => decideApproval(db, id, true)))).toBe("ERR_VERSION_CONFLICT");
-    const id2 = await as(fo, (db) => requestApproval(db, { type: "refund_exception", subjectKind: "refund", subjectId: subject() }));
+    const refund = subject();
+    const id2 = await as(fo, (db) => requestApproval(db, { type: "refund_exception", subjectKind: "refund", subjectId: refund }));
     await as(fo, (db) => cancelApproval(db, id2));
     expect(await code(as(own, (db) => decideApproval(db, id2, true)))).toBe("ERR_VERSION_CONFLICT");
-    const ev = (await h.admin.query(`select payload->>'outcome' as o from domain_events where aggregate_id = $1`, [id2])).rows.map((r) => r.o);
-    expect(ev).toEqual([null, "cancelled"]);
+    const ev = (await h.admin.query(`select type, payload from domain_events where aggregate_id = $1 order by occurred_at, id`, [id2])).rows;
+    const payload = { approval_type: "refund_exception", subject_kind: "refund", subject_id: refund };
+    expect(ev).toEqual([{ type: "ApprovalRequested", payload }, { type: "ApprovalDecided", payload: { ...payload, outcome: "cancelled" } }]);
   });
 
   it("every step is audited and emits an ID-only event", async () => {
     const own = await person(T1, ["owner"]);
     const ph = await person(T1, ["pharmacist"], T1.b1);
-    const id = await as(ph, (db) => requestApproval(db, { type: "disposal", subjectKind: "stock_batch", subjectId: subject() }));
+    const batch = subject();
+    const id = await as(ph, (db) => requestApproval(db, { type: "disposal", subjectKind: "stock_batch", subjectId: batch }));
     await as(own, (db) => decideApproval(db, id, true));
     const audit = (await h.admin.query(`select reason_code from audit_events where object_id = $1 order by seq`, [id])).rows.map((r) => r.reason_code);
     expect(audit).toEqual(["approval_requested", "approval_approved"]);
-    const ev = (await h.admin.query(`select type from domain_events where aggregate_id = $1 order by id`, [id])).rows.map((r) => r.type);
-    expect(ev).toEqual(["ApprovalRequested", "ApprovalDecided"]);
+    const ev = (await h.admin.query(`select type, payload from domain_events where aggregate_id = $1 order by occurred_at, id`, [id])).rows;
+    const payload = { approval_type: "disposal", subject_kind: "stock_batch", subject_id: batch };
+    expect(ev).toEqual([{ type: "ApprovalRequested", payload }, { type: "ApprovalDecided", payload: { ...payload, outcome: "approved" } }]);
   });
 
   it("the inbox shows the tenant's approvals to readers only; requesters see their own; no cross-tenant view or decision", async () => {

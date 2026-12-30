@@ -15,11 +15,12 @@ import { Facts } from "../../../../components/templates/facts";
 import { RefusedPage } from "../../katalog/page-parts";
 import { loadPaket } from "./data";
 import { TooShort } from "./too-short";
-import { SharingForm } from "./forms";
+import { SaleForm, SharingForm } from "./forms";
 import { packageTerms } from "../../../../modules/packages/terms";
 import { minDp, rupiah, sessions, sharingLabel } from "./model";
 
 export const metadata: Metadata = { title: "Templat Paket" };
+const dayFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
 async function Body() {
   const p = await loadPaket();
@@ -47,6 +48,16 @@ async function Body() {
                 </div>
                 <span className="tabular text-base font-semibold">{rupiah(t.row.normalPrice)}</span>
               </div>
+              {t.stopped && (
+                <div className="grid min-w-0 gap-1">
+                  <StatusBadge tone="locked" className="justify-self-start">Tidak dijual</StatusBadge>
+                  <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    {t.stopped.since && t.stopped.by_name && t.stopped.reason
+                      ? `Dihentikan ${dayFmt.format(new Date(t.stopped.since))} oleh ${t.stopped.by_name}: ${t.stopped.reason}`
+                      : "Paket ini tidak dijual."}
+                  </p>
+                </div>
+              )}
               {t.contents === null ? <p className="m-0 text-sm text-muted-foreground">Isi paket tidak dapat dibaca.</p> : rows.length === 0
                 ? <StatusBadge tone="warning" className="self-start">Isi paket belum diatur</StatusBadge>
                 : (
@@ -69,6 +80,7 @@ async function Body() {
               <div className="mt-auto flex min-w-0 flex-wrap items-start gap-2 border-t border-border pt-4">
                 <Button asChild variant="outline" size="sm"><Link href={`/katalog/${t.row.itemId}`} className="no-underline"><Pencil />Ubah di Katalog</Link></Button>
                 <Button asChild variant={t.contents && rows.length === 0 ? "default" : "outline"} size="sm"><Link href={`/kasir/paket-saldo/isi-paket?versi=${t.row.versionId}`} className="no-underline"><ListChecks />{t.contents?.sold ? "Lihat Isi Paket" : "Isi Paket"}</Link></Button>
+                <SaleForm ctx={p.ctx} item={t.row.itemId} name={t.row.name} onSale={!t.stopped} />
                 {p.role === "owner" && t.sharing?.can_change && <SharingForm ctx={p.ctx} item={t.row.itemId} enabled={t.sharing.enabled} name={t.row.name} />}
               </div>
             </li>

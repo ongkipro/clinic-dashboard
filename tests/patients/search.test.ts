@@ -16,7 +16,7 @@ import { setServices, upsertRoom } from "../../src/modules/org/branches/branches
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
 import { marketingContacts } from "../../src/modules/patients/consents/consents";
 import { deleteSegment, maskPhone, mySegments, saveSegment, searchPatients } from "../../src/modules/patients/search/search";
-import { checkIn } from "../../src/modules/visits/visits";
+import { cancelArrival, checkIn } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local"; // synthetic data (MIG-2)
@@ -173,6 +173,20 @@ describe("scenario PR-76: search projection", () => {
     expect((await rows(as(OWN, (db) => searchPatients(db, "Cabang Dua Saja", { branch_id: A.b1 })))).rows).toEqual([]);
     expect((await rows(as(OWN, (db) => searchPatients(db, "Cabang Dua Saja", { branch_id: A.b2 })))).rows.map((r) => r.id)).toEqual([pt]);
     expect(await code(as(OWN, (db) => searchPatients(db, "x y", { q: "bocor" } as never)))).toBe("ERR_INVALID_INPUT");
+  });
+});
+
+describe("a cancelled arrival is no visit (0667)", () => {
+  it("it is not the last visit, not in 30 or 90 days, and the patient counts as never here", async () => {
+    const pt = await phoned(A, "Pasien Batal Datang", "+6281255667788");
+    const find = async (f = {}) => (await rows(as(FO, (db) => searchPatients(db, "Pasien Batal Datang", f)))).rows;
+    const v = await visitAt(pt, A.b1, FO);
+    expect((await find({ last_visit: "30d" })).map((r) => r.id)).toEqual([pt]);
+    await as(FO, (db) => cancelArrival(db, key(), v, "wrong_patient"));
+    expect((await find())[0]).toMatchObject({ id: pt, openVisitBranch: null, lastVisitAt: null });
+    for (const f of [{ last_visit: "30d" }, { last_visit: "90d" }, { visiting_now: true }]) expect(await find(f), JSON.stringify(f)).toEqual([]);
+    expect((await find({ last_visit: "never" })).map((r) => r.id)).toEqual([pt]);
+    await clearLog(FO);
   });
 });
 

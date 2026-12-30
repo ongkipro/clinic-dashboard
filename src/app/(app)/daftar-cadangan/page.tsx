@@ -54,7 +54,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
                     <td data-number>{time(new Date(r.at), list.timezone)}</td>
                     <th scope="row">{r.patient_name}<br />{r.patient_mrn}<br />{`Lahir ${dateText(r.birth_date)}`}</th>
                     <td>{allergy.strong ? <strong>{allergy.text}</strong> : allergy.text}</td>
-                    <td>{medicineWords(r, list.now).map((t, i) => <div key={i}>{t}</div>)}</td>
+                    <td>{medicineWords(r, list.now, list.timezone).map((t, i) => <div key={i}>{t}</div>)}</td>
                     <td>{serviceWords(r)}{r.performer && <><br />{r.performer}</>}</td>
                   </tr>
                 );

@@ -23,5 +23,5 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const { slug } = await params;
   const page = await loadPage(slug, { page: "home" });
   if (!page) notFound();
-  return <DrawnPage {...page} ld={homeLd(page.site.dto, await urlOf(slug))} pixel="/" />;
+  return <DrawnPage {...page} ld={homeLd(page.site.dto, await urlOf(slug), page.model.cover?.src ?? null)} pixel="/" />;
 }

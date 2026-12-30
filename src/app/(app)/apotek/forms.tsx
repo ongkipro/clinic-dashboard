@@ -32,7 +32,7 @@ type Depot = { id: string; name: string; kind: string };
 type Action = (p: PharmacyFormState, f: FormData) => Promise<PharmacyFormState>;
 // Without `said` the action's own words are read out: what left the shelf and from which batch (N08).
 // `next`: where the person goes on with this very row.
-const useSaid = (action: Action, said?: string, next?: { href: string; label: string }) => {
+export const useSaid = (action: Action, said?: string, next?: { href: string; label: string }) => {
   const announce = useAnnounce();
   return useActionState<PharmacyFormState, FormData>(async (p, f) => {
     const r = await action(p, f);

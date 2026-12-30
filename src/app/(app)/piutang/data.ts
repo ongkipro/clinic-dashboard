@@ -7,10 +7,10 @@ import type { Role } from "../../../auth/policy";
 import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { piutang, receivableSource, refundOptions, refundPicks, type Piutang, type RefundOptions, type RefundPick } from "../../../modules/cashier/receivables/receivables";
-import { payoutOptions, refundDetail, refundList, type RefundListState } from "../../../modules/cashier/refunds/refunds";
+import { payoutOptions, refundDetail, refundList, type RefundListState, takeOffOwed } from "../../../modules/cashier/refunds/refunds";
 import { messageFacts } from "../../../modules/privacy/contacts/contacts";
 import { drawerHolds } from "../../../modules/cashier/shifts/shifts";
-import { kasirInvoice, type KasirInvoice, kasirQueue, type KasirQueue, kasirVisitLines } from "../../../modules/cashier/kasir/kasir";
+import { kasirQueue, type KasirQueue, kasirVisitLines } from "../../../modules/cashier/kasir/kasir";
 import { patientBalance } from "../../../modules/balance/balance";
 import { instalmentSchedules, type InstalmentSchedules } from "../../../modules/packages/schedules/schedules";
 import { takesPaylater } from "../../../modules/cashier/kasir/methods";
@@ -95,7 +95,10 @@ export async function loadPayout(patient: string) {
 /** Batalkan Item of an issued bill (P05): its lines with what may be taken off, and what is still owed. */
 export async function loadTakeOff(invoice: string) {
   if (!UUID.test(invoice)) return { kind: "not-found" as const };
-  return frame(async (db) => ({ opts: await refundOptions(db, invoice), outstanding: Number(((await kasirInvoice(db, invoice)) as KasirInvoice).outstanding), approver: await cashApprover(db) }));
+  return frame(async (db) => {
+    const opts = await refundOptions(db, invoice);
+    return { opts, owed: await takeOffOwed(db, opts), approver: await cashApprover(db) };
+  });
 }
 // Who approves a cash refund here (SET-11): the owner, or the owner or a manager.
 async function cashApprover(db: Db) {

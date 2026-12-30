@@ -2,7 +2,7 @@
 // clinic or from an online booking; before the code only clinic, branch and the masked phone show. Behind it: the next appointments, health questions before
 // the visit, a word to the clinic, sessions left, the plan, products at home, aftercare and receipts. No diagnosis, no photo but a new one of her own, no staff session, no
 // tracking, no third-party script (AGENTS.md, PRIV-10); the tenant accent only (UI-8).
-import { MapPin, TriangleAlert } from "lucide-react";
+import { CalendarPlus, MapPin, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
@@ -21,10 +21,11 @@ import { onlineState } from "../../../../modules/clinical/online/checks";
 import { lineNotes, PARTS } from "../../../../modules/clinical/routine/words";
 import { OUTCOME, type OnlineState } from "../../../../modules/clinical/online/words";
 import { CAN_TEXT, depositText, paidText, QUESTIONS, REQUEST_TEXT, rp, STATE_TEXT } from "./labels";
-import { AskForm, Instructions, LeavePage, OnlineCheckForm, PayDeposit, PhoneNow, PrevisitForm, ProductsAgain, VisitActions } from "./opened";
+import { AskForm, Instructions, LeavePage, OnlineCheckDisclosure, PayDeposit, PrevisitDisclosure, PrevisitForm, ProductsAgain, VisitActions } from "./opened";
 import { OtpFlow } from "./otp-flow";
+import { PhoneNow } from "./phone-now";
 import { ClinicContact, deadLinkAction, panel, PatientFrame, PatientHead, shell } from "../_frame";
-import { buttonVariants } from "../../../../components/ui/button";
+import { buttonVariants } from "../../../../components/ui/button-variants";
 
 export const metadata: Metadata = { title: "Halaman Pasien", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
@@ -61,7 +62,10 @@ function Visit({ v, pay, token, write, today, last }: { v: PageAppointment; pay?
         <p className="m-0 text-[1.125rem] font-semibold tabular-nums text-tint-ink">{clock(v.starts_at, v.timezone)}</p>
         <p className="m-0">{v.service}</p>
         <p className={quiet}>{v.branch}{v.address ? `, ${v.address}` : ""}</p>
-        {v.map_url && <a href={v.map_url} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-[var(--target)] items-center gap-1.5 justify-self-start text-tint-ink underline-offset-4 hover:underline"><MapPin aria-hidden className="size-4" />Lihat Peta</a>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {v.map_url && <a href={v.map_url} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-[var(--target)] items-center gap-1.5 text-tint-ink underline-offset-4 hover:underline"><MapPin aria-hidden className="size-4" />Lihat Peta</a>}
+          <a href={`/aftercare/${token}/kalender/${v.id}`} download="janji-kunjungan.ics" className="inline-flex min-h-[var(--target)] items-center gap-1.5 text-tint-ink underline-offset-4 hover:underline"><CalendarPlus aria-hidden className="size-4" />Simpan ke Kalender</a>
+        </div>
         <p className={quiet}>{STATE_TEXT[v.state]}{v.hold_until ? `, jamnya ditahan sampai ${at(v.hold_until, v.timezone, { day: "numeric", month: "long" })}, ${clock(v.hold_until, v.timezone)}` : ""}</p>
       </div>
       {(v.before.text || v.before.days) && (
@@ -91,7 +95,7 @@ function OnlineCheck({ o, token, phone, write }: { o: OnlineState; token: string
     <Card id="cek" name="Cek Kondisi Online" note="Kulit terasa berbeda setelah perawatan? Kirim foto, dokter menjawab.">
       {o.sent.some((x) => x.red && !x.called && x.answers.length === 0) && <PhoneNow phone={phone} sent />}
       {(o.why === "waiting" || o.why === "week") && <p className="m-0">{WHY[o.why]}</p>}
-      {open && <details><summary className="min-h-[var(--target)] cursor-pointer content-center font-semibold text-tint-ink">Kirim Cek Baru</summary><div className="pt-3"><OnlineCheckForm key={o.sent[0]?.id ?? "baru"} token={token} phone={phone} hours={o.hours} /></div></details>}
+      {open && <OnlineCheckDisclosure key={o.sent[0]?.id ?? "baru"} token={token} phone={phone} hours={o.hours} />}
       {o.sent.length > 0 && (
         <ul className={list}>
           {o.sent.map((x) => (
@@ -210,7 +214,7 @@ function Page_({ p, pay, token, online, phone, book }: { p: PatientPageContent; 
                   ))}
                 </dl>
                 <p className={quiet}>Terkirim {at(p.answers.at, tz, { day: "numeric", month: "long" })}, {clock(p.answers.at, tz)}.</p>
-                <details><summary className="min-h-[var(--target)] cursor-pointer content-center font-semibold text-tint-ink">Ubah Jawaban</summary><div className="pt-3"><PrevisitForm key={p.answers.at} token={token} female={p.female} before={p.answers.answers} /></div></details>
+                <PrevisitDisclosure key={p.answers.at} token={token} female={p.female} before={p.answers.answers} />
               </>
             ) : <PrevisitForm token={token} female={p.female} before={p.answers?.answers ?? null} />}
           </Card>
@@ -253,17 +257,20 @@ async function Content({ params }: { params: Promise<{ token: string }> }) {
   await connection();
   const { token } = await params;
   const session = (await cookies()).get(sessionCookie(token))?.value ?? null;
-  const p = await aftercarePage(await appPool(), token, session);
+  const db = await appPool();
+  const p = await aftercarePage(db, token, session);
   if (p.state === "not_found") return <EdgePage title="Halaman Pasien">Tautan ini tidak dikenali. Buka kembali tautan dari klinik, atau minta tautan baru.</EdgePage>;
-  const site = await patientSite(await appPool(), p.site_slug);
+  const page = p.state === "verified" ? p.page : undefined;
+  const [site, book, pay, online] = await Promise.all([
+    patientSite(db, p.site_slug),
+    page && page.appointments.length === 0 ? openBooking(db, p.site_slug) : null,
+    // the DP part never closes the page: without it the visit says to ask the clinic
+    page && session ? payments(db, { token, session }).catch((e) => { logFailure("patient_page: payments", e); return []; }) : [],
+    page ? onlineState(db, { token, session }) : null,
+  ]);
   const dead = { title: p.clinic_name, accent: p.accent, logo: site?.logo, action: deadLinkAction(site) };
   if (p.state === "ended") return <EdgePage {...dead}>Tautan ini sudah tidak berlaku. Pakai tautan terbaru dari klinik, atau minta yang baru, misalnya dengan membalas pesan yang berisi tautan ini.</EdgePage>;
   if (p.state === "link_expired") return <EdgePage {...dead}>Tautan ini sudah kedaluwarsa. Minta tautan baru ke klinik, misalnya dengan membalas pesan yang berisi tautan ini.</EdgePage>;
-  const page = p.state === "verified" ? p.page : undefined;
-  const book = page && page.appointments.length === 0 ? await openBooking(await appPool(), p.site_slug) : null;
-  // the DP part never closes the page: without it the visit says to ask the clinic
-  const pay = page && session ? await payments(await appPool(), { token, session }).catch((e) => { logFailure("patient_page: payments", e); return []; }) : [];
-  const online = page ? await onlineState(await appPool(), { token, session }) : null;
   return (
     <PatientFrame site={site} head={p}>
       <div className={page && !sparse(page) ? panel.replace("max-w-[640px]", "max-w-[640px] min-[1000px]:max-w-[1080px]") : panel}>

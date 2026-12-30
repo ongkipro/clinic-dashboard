@@ -5,7 +5,8 @@ import "server-only";
 import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import { consentPage } from "../../../modules/clinical/consent/consent";
-import { examQueue, examSheet, type HandOverOptions, handOverOptions, type Queue, type Sheet } from "../../../modules/clinical/exam/exam";
+import { catalogOff, type EarlierList, examEarlier, examQueue, examSheet, type HandOverOptions, handOverOptions, type Queue, type Sheet, withOff } from "../../../modules/clinical/exam/exam";
+import type { OffReason } from "../../../modules/clinical/exam/plan-state";
 import { type Unsigned, unsignedExams } from "../../../modules/clinical/exam/unsigned";
 import { type AllergyAnswer, allergyAnswers, cautionValues } from "../../../modules/clinical/intake/intake";
 import { getRecord, type SignedRecord } from "../../../modules/clinical/records/records";
@@ -46,7 +47,8 @@ export async function loadQueue(): Promise<QueueData> {
     const now = (await db.query<{ now: Date }>(`select clock_timestamp() as now`)).rows[0].now.toISOString();
     const noAllergy = await noAllergyOf(db, queue.visits.filter((v) => !v.closed && v.cautions > 0).map((v) => v.patient_id));
     const answers = await answersOf(db, queue.visits.filter((v) => !v.closed && v.cautions === 0).map((v) => v.patient_id));
-    const packages = isDoctor ? await sessionsLeftOrNull(db, queue.visits.filter((v) => !v.closed).map((v) => v.patient_id)) : null;
+    const open = queue.visits.filter((v) => !v.closed).map((v) => v.patient_id);
+    const packages = !isDoctor ? null : open.length ? await sessionsLeftOrNull(db, open) : new Map<string, PackageLeft[]>();
     const unsigned = signs ? await unsignedOrNull(db, c.activeBranchId!) : null;
     return { kind: "ok" as const, ctx: renderedContext(c), queue, staffId: c.staffId, isDoctor, alsoDoctor: !isDoctor && rc.kind === "ok" && rc.active.roles.includes("doctor"), now, noAllergy, allergyAnswers: answers, packages, signs, unsigned };
   });
@@ -66,6 +68,7 @@ async function noAllergyOf(db: Db, patientIds: string[]): Promise<Set<string>> {
   }
 }
 async function answersOf(db: Db, patientIds: string[]): Promise<Map<string, AllergyAnswer>> {
+  if (!patientIds.length) return new Map();
   await db.query("savepoint queue_answers");
   try {
     const m = await allergyAnswers(db, patientIds);
@@ -91,7 +94,7 @@ async function unsignedOrNull(db: Db, branchId: string): Promise<Unsigned | null
   }
 }
 
-export type CatalogOption = { versionId: string; name: string; kind: string; category?: string | null };
+export type CatalogOption = { versionId: string; name: string; kind: string; category?: string | null; off?: OffReason };
 // The consent state per active plan (19:87 "status persetujuan"), from the Persetujuan Tindakan reader (doctor or
 // nurse of the branch, audited). Null when the reader refuses or fails: the sheet then omits the line.
 export type PlanConsents = Record<string, string> | null;
@@ -99,7 +102,7 @@ export type SheetData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string } // `role`: the acting role, for the way out on the refusal
   | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; devices: string[]; // `devices`: the device types the planned treatments use
+  | { kind: "ok"; ctx: RenderedContext; sheet: Sheet; earlier: EarlierList; plannedCategories: string[]; devices: string[]; // `devices`: the device types the planned treatments use
       staffId: string; isDoctor: boolean; alsoDoctor: boolean; catalog: CatalogOption[]; consents: PlanConsents; record: SignedRecord | null;
       prescriptions: SheetRx[] | null; selection: string | null; made: MadeChoice | null; late: boolean; packages: PackageLeft[] | null; role: string; handOver: HandOverOptions | null; unlicensed: boolean };
 // The visit's prescriptions for the Resep panel (D-06): `mine` marks the prescriber's own (only they edit or sign).
@@ -175,14 +178,23 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const sheet = await examSheet(db, visitId);
+      const earlier = await examEarlier(db, visitId);
       const isDoctor = c.actingRole === "doctor";
+      const off = isDoctor ? await catalogOff(db) : null;
+      if (off) sheet.plans = withOff(sheet.plans, off);
       // The plan and map pickers: active catalog versions (no clinical fields; the database checks the kind).
       const catalog = isDoctor
-        ? (await commercialCatalog(db)).map((r) => ({ versionId: r.versionId, name: r.name, kind: r.kind, category: r.category }))
+        ? (await commercialCatalog(db)).map((r) => ({ versionId: r.versionId, name: r.name, kind: r.kind, category: r.category, ...(off?.has(r.itemId) ? { off: off.get(r.itemId) } : {}) }))
         : [];
       const planned = sheet.plans.flatMap((p) => p.items.map((i) => i.version_id));
-      const devices = isDoctor && planned.length > 0
-        ? (await db.query<{ code: string }>(`select distinct code from service_resources where kind = 'device' and version_id = any ($1::uuid[])`, [planned])).rows.map((r) => r.code) : [];
+      // Safety follows the version in the plan even after a price change supersedes it in the picker.
+      const risks = isDoctor && planned.length > 0
+        ? (await db.query<{ category: string | null; code: string | null }>(
+          `select distinct v.category, r.code from catalog_versions v
+             left join service_resources r on r.tenant_id = v.tenant_id and r.version_id = v.id and r.kind = 'device'
+            where v.tenant_id = $1 and v.id = any ($2::uuid[])`, [c.tenantId, planned])).rows : [];
+      const plannedCategories = risks.flatMap((r) => r.category ? [r.category] : []);
+      const devices = risks.flatMap((r) => r.code ? [r.code] : []);
       const consents = isDoctor && sheet.plans.length > 0 ? await planConsents(db, visitId) : null;
       const record = sheet.examination?.state === "signed" ? await signedRecord(db, sheet.examination.id) : null;
       // Rule 112 (0219): an examination signed after the day of its visit has no correction window at all.
@@ -206,7 +218,7 @@ export async function loadSheet(visitId: string): Promise<SheetData> {
       const unlicensed = isDoctor && !sheet.visit.closed && sheet.examination?.state !== "signed" && !!c.activeBranchId && !(await credentialValid(db, c.staffId, c.activeBranchId));
       // The sessions left of the patient's packages (rank 8), the doctor only; null when they could not be read.
       const packages = isDoctor ? await sessionsLeftOrNull(db, [sheet.patient.id]) : null;
-      return { kind: "ok" as const, ctx: renderedContext(c), packages: packages && (packages.get(sheet.patient.id) ?? []), sheet, devices, staffId: c.staffId, isDoctor, alsoDoctor: !isDoctor && rc.kind === "ok" && rc.active.roles.includes("doctor"), catalog, consents, record, prescriptions, selection, made, late, role: c.actingRole, handOver, unlicensed };
+      return { kind: "ok" as const, ctx: renderedContext(c), packages: packages && (packages.get(sheet.patient.id) ?? []), sheet, earlier, plannedCategories, devices, staffId: c.staffId, isDoctor, alsoDoctor: !isDoctor && rc.kind === "ok" && rc.active.roles.includes("doctor"), catalog, consents, record, prescriptions, selection, made, late, role: c.actingRole, handOver, unlicensed };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

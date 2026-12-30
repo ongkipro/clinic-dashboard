@@ -2,7 +2,7 @@
 // FF-4 (PR-71, UX-6): what a walk-in can have now. "Bisa mulai 13.15 dengan Wulan Sari, Ruang B", at most one time per person; or an honest "penuh" with what
 // comes next here and at the other branches. The first offer is chosen already; nothing is reserved before Catat Datang is pressed.
 import { startTransition, useActionState, useEffect } from "react";
-import { CHOICE } from "../jadwal/janji-forms";
+import { CHOICE } from "../jadwal/labels";
 import { FormNotice } from "../../../components/ui/form-notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Offer } from "../../../modules/visits/walk-in/walk-in";

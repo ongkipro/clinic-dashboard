@@ -3,7 +3,7 @@
 // is said first. An item is offered with what is left of it; one that is paid, given or billed is sold again only by ticking its own "Beli Lagi".
 import { useId } from "react";
 import { FormInput } from "../../../components/ui/form-input";
-import { offeredNow, paidBefore, restOf, sellable, stateText, takenBefore } from "../../../modules/clinical/exam/plan-state";
+import { OFF_LABEL, offeredNow, paidBefore, restOf, sellable, stateText, takenBefore } from "../../../modules/clinical/exam/plan-state";
 import type { Plan } from "../../../modules/clinical/exam/exam";
 import { formatQtyId } from "../../../modules/import/sheet";
 
@@ -46,6 +46,7 @@ export function ChoiceRow({ item: i, plan, note, ticked, values, session = false
           <input type="checkbox" name="item" value={i.id} defaultChecked={values ? values[`item_${i.id}`] === "1" : ticked} disabled={!can} className="size-5 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             <span className="font-semibold">{more ? `Beli Lagi: ${i.name}` : i.name}</span>
+            {i.off && <span className="block text-xs font-medium text-warning">{OFF_LABEL[i.off]}</span>}
             <span className={`block ${hint}`}>{`${plan} · tahap ${i.stage}${note}`}</span>
             {has && <span className="block text-xs font-medium text-foreground first-letter:uppercase">{has}</span>}
           </span>

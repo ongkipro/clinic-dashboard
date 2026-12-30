@@ -8,16 +8,42 @@ export const MAX_SHEET_CHARS = 2_000_000;
 // The T-128 batch cap (parser.ts MAX_BATCH_ROWS), repeated so this file stays free of node:crypto for the client bundle.
 export const MAX_SHEET_ROWS = 2_000;
 
-export type SheetIssue = { rowNo: number; code: string };
+export type SheetIssue = { rowNo: number; code: string; column?: number };
 export type SheetRow = { rowNo: number; cells: Record<string, string> };
+
+/** A column with this normalised heading is left out on purpose (never reported as unknown_column). */
+export const IGNORED = /^abaikan(_\d+)?$/;
 
 const delimiterOf = (header: string) => {
   const count = (d: string) => header.split(d).length - 1;
   return ["\t", ";", ","].reduce((best, d) => (count(d) > count(best) ? d : best), ",");
 };
 
+const normaliseHeading = (h: string) => h.trim().toLowerCase().replace(/\s+/g, "_");
+
+// Locate the end of the first RFC 4180 record (respecting quotes and line breaks inside quotes) and collect its unquoted
+// characters so delimiter detection is not thrown off by a comma or line break inside a quoted heading.
+function firstRecordSpan(clean: string): { unquoted: string; end: number } {
+  let quoted = false;
+  let unquoted = "";
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (quoted) {
+      if (ch === '"' && clean[i + 1] === '"') i++;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"' && (i === 0 || clean[i - 1] === "," || clean[i - 1] === ";" || clean[i - 1] === "\t")) {
+      quoted = true;
+    } else if (ch === "\r" || ch === "\n") {
+      return { unquoted, end: i };
+    } else {
+      unquoted += ch;
+    }
+  }
+  return { unquoted, end: clean.length };
+}
+
 // RFC 4180 fields (quotes, doubled quotes, delimiters and line breaks inside quotes).
-function records(text: string, delim: string): string[][] {
+function records(text: string, delim: string): string[][] | SheetIssue {
   const out: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -35,27 +61,145 @@ function records(text: string, delim: string): string[][] {
       row.push(field); out.push(row); row = []; field = "";
     } else field += ch;
   }
+  if (quoted) return { rowNo: out.length + 1, code: "unclosed_quote" };
   if (field !== "" || row.length > 0) { row.push(field); out.push(row); }
   return out;
 }
 
-// The header names the columns (any order, case-insensitive); unknown columns are ignored, a missing required one is an issue.
-export function parseSheet(text: string, required: readonly string[]):
-  { ok: true; rows: SheetRow[] } | { ok: false; issues: SheetIssue[] } {
-  if (text.length > MAX_SHEET_CHARS) return { ok: false, issues: [{ rowNo: 0, code: "file_too_large" }] };
+function splitSheet(text: string): { delim: string; all: string[][]; rawHeader: string[]; header: string[] } | SheetIssue {
+  if (text.length > MAX_SHEET_CHARS) return { rowNo: 0, code: "file_too_large" };
   // Excel's "CSV (Comma delimited)" is Windows-1252: read as UTF-8 its non-ASCII letters become U+FFFD (review m7).
-  if (text.includes("\uFFFD")) return { ok: false, issues: [{ rowNo: 0, code: "bad_encoding" }] };
+  if (text.includes("\uFFFD")) return { rowNo: 0, code: "bad_encoding" };
   const clean = text.replace(/^\uFEFF/, "");
-  const firstLine = clean.split(/\r?\n/, 1)[0] ?? "";
-  const all = records(clean, delimiterOf(firstLine));
-  const header = (all[0] ?? []).map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
+  const delim = delimiterOf(firstRecordSpan(clean).unquoted);
+  const all = records(clean, delim);
+  if (!Array.isArray(all)) return all;
+  const rawHeader = all[0] ?? [];
+  return { delim, all, rawHeader, header: rawHeader.map(normaliseHeading) };
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function hasWholeParts(outer: string[], inner: string[]): boolean {
+  if (inner.length === 0 || inner.length > outer.length) return false;
+  for (let i = 0; i <= outer.length - inner.length; i++) {
+    if (inner.every((part, j) => outer[i + j] === part)) return true;
+  }
+  return false;
+}
+
+function fitsKnown(heading: string, known: string): boolean {
+  if (!heading) return false;
+  const maxDist = known.length >= 6 ? 2 : known.length >= 4 ? 1 : -1;
+  if (maxDist >= 0 && editDistance(heading, known) <= maxDist) return true;
+  const hp = heading.split("_").filter(Boolean);
+  const kp = known.split("_").filter(Boolean);
+  return hasWholeParts(hp, kp) || hasWholeParts(kp, hp);
+}
+
+function findStrange(all: string[][], rawHeader: string[], header: string[], known: readonly string[]): { at: number; heading: string; near: string | null }[] {
+  if (!header.some(Boolean)) return []; // an empty first line is no header: missing_column says so
+  const knownSet = new Set(known);
+  const usedInFile = new Set(header.filter((h) => knownSet.has(h)));
+  const available = known.filter((k) => !usedInFile.has(k));
+  const proposed = new Set<string>();
+  const out: { at: number; heading: string; near: string | null }[] = [];
+  for (let at = 0; at < header.length; at++) {
+    const norm = header[at];
+    if (knownSet.has(norm) || IGNORED.test(norm)) continue;
+    if (norm === "") {
+      let filled = false;
+      for (let r = 1; r < all.length; r++) {
+        if ((all[r][at] ?? "").trim() !== "") { filled = true; break; }
+      }
+      if (!filled) continue;
+    }
+    let near: string | null = null;
+    if (norm) {
+      const fits = available.filter((k) => fitsKnown(norm, k));
+      if (fits.length === 1 && !proposed.has(fits[0])) {
+        near = fits[0];
+        proposed.add(fits[0]);
+      }
+    }
+    out.push({ at, heading: (rawHeader[at] ?? "").trim(), near });
+  }
+  return out;
+}
+
+/** Known columns already present in the file's header. */
+export function usedHeadings(text: string, known: readonly string[]): Set<string> {
+  const s = splitSheet(text);
+  if (!("header" in s)) return new Set();
+  const knownSet = new Set(known);
+  return new Set(s.header.filter((h) => knownSet.has(h)));
+}
+
+/** Headings in file order that are neither in `known` nor IGNORED (an unnamed column counts only when a cell below it is filled). */
+export function strangeHeadings(text: string, known: readonly string[]): { at: number; heading: string; near: string | null }[] {
+  const s = splitSheet(text);
+  if (!("header" in s)) return [];
+  return findStrange(s.all, s.rawHeader, s.header, known);
+}
+
+/** Replace the headings at the given 0-based indexes; everything after the first record (including line endings and BOM) stays byte for byte. */
+export function nameHeadings(text: string, names: Readonly<Record<number, string>>): string {
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = bom ? text.slice(1) : text;
+  const { unquoted, end } = firstRecordSpan(body);
+  const delim = delimiterOf(unquoted);
+  const parsed = records(body.slice(0, end), delim);
+  if (!Array.isArray(parsed) || parsed.length === 0) return text;
+  const row = parsed[0];
+  let changed = false;
+  const next = row.map((cell, i) => {
+    const replacement = names[i];
+    if (!replacement) return cell;
+    changed = true;
+    return replacement;
+  });
+  if (!changed) return text;
+  const quote = (s: string) =>
+    s.includes(delim) || s.includes('"') || s.includes("\n") || s.includes("\r")
+      ? `"${s.replace(/"/g, '""')}"`
+      : s;
+  return `${bom}${next.map(quote).join(delim)}${body.slice(end)}`;
+}
+
+// The header names the columns (any order, case-insensitive). With `known`, any unknown column (not IGNORED) is refused
+// with unknown_column before the missing_column check; without `known`, unknown columns are ignored as before.
+export function parseSheet(text: string, required: readonly string[], known?: readonly string[]):
+  { ok: true; rows: SheetRow[] } | { ok: false; issues: SheetIssue[] } {
+  const s = splitSheet(text);
+  if (!("header" in s)) return { ok: false, issues: [s] };
+  const { all, rawHeader, header } = s;
+  const named = header.filter((h) => h && !(known && IGNORED.test(h))); // two columns may both be left out as "abaikan"
+  if (new Set(named).size !== named.length) return { ok: false, issues: [{ rowNo: 1, code: "duplicate_column" }] };
+  if (known) {
+    const strange = findStrange(all, rawHeader, header, known);
+    if (strange.length > 0) {
+      return { ok: false, issues: strange.map((h) => ({ rowNo: 1, code: "unknown_column", column: h.at + 1 })) };
+    }
+  }
   const missing = required.filter((c) => !header.includes(c));
   if (missing.length > 0) return { ok: false, issues: [{ rowNo: 1, code: "missing_column" }] };
   const rows: SheetRow[] = [];
-  all.slice(1).forEach((cells, i) => {
-    if (cells.every((c) => c.trim() === "")) return; // blank spreadsheet rows
-    rows.push({ rowNo: i + 2, cells: Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()])) });
-  });
+  for (let i = 1; i < all.length; i++) {
+    const cells = all[i];
+    if (cells.every((c) => c.trim() === "")) continue; // blank spreadsheet rows
+    if (cells.slice(header.length).some((c) => c.trim() !== "")) return { ok: false, issues: [{ rowNo: i + 1, code: "extra_column" }] };
+    rows.push({ rowNo: i + 1, cells: Object.fromEntries(header.map((h, j) => [h, (cells[j] ?? "").trim()])) });
+  }
   if (rows.length === 0) return { ok: false, issues: [{ rowNo: 0, code: "file_empty" }] };
   if (rows.length > MAX_SHEET_ROWS) return { ok: false, issues: [{ rowNo: 0, code: "too_many_rows" }] };
   return { ok: true, rows };

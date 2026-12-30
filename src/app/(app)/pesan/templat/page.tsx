@@ -15,7 +15,8 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { loadTemplates, TEMPLATE_READERS } from "../data";
 import { SyncTemplates, TemplateForm } from "../forms";
 import { SectionCard } from "../../../../components/dashboard/section-card";
-import { TEMPLATE_DRAFTS } from "../../../../modules/messaging/template-drafts";
+import { pageUrl } from "../../../../modules/crm/patient-page/page";
+import { TEMPLATE_DRAFTS, withBookingOrigin } from "../../../../modules/messaging/template-drafts";
 import { activeZone } from "../../active-zone";
 import { momentAt } from "../../branch-time";
 import { CATEGORY, sections, TEMPLATE_STATUS } from "../labels";
@@ -37,7 +38,8 @@ async function Body() {
   const connected = d.waba !== null;
   const tz = await activeZone();
   const { tabs, tabsLabel, secondary } = sections(d.role, "templat");
-  const missing = TEMPLATE_DRAFTS.filter((t) => !l.templates.some((x) => x.name === t.name));
+  const bookingOrigin = pageUrl("");
+  const missing = TEMPLATE_DRAFTS.filter((t) => !l.templates.some((x) => x.name === t.name)).map((t) => withBookingOrigin(t, bookingOrigin)).filter((t) => !t.body.includes("<BOOKING_HOST>")); // no host set: no draft with a hole in its link
   return (
     <>
     <ListPage noun="templat" as="section" title={TITLE} subtitle={ABOUT} tabs={tabs} tabsLabel={tabsLabel} secondary={secondary?.map((x) => ({ ...x, icon: <Smartphone aria-hidden="true" /> }))}
@@ -64,7 +66,7 @@ async function Body() {
       </RowList>
     </ListPage>
     {l.can_manage && connected && missing.length > 0 && (
-      <SectionCard id="draf-siap" title={`Draf siap pakai (${missing.length})`} description="Pesan otomatis dan tagihan dari Kasir memakai templat ini. Nama, isian dan kalimatnya sudah disiapkan.">
+      <SectionCard id="draf-siap" title={`Draf siap pakai (${missing.length})`} description="Pesan otomatis, panduan perawatan, dan tagihan dari Kasir memakai templat ini. Nama, isian dan kalimatnya sudah disiapkan.">
         <ul aria-label="Draf siap" className="m-0 grid min-w-0 list-none grid-cols-[minmax(0,1fr)] gap-3 p-0 @min-[48em]:grid-cols-2">
           {missing.map((t) => (
             <li key={t.name} className="grid min-w-0 content-start justify-items-start gap-2 rounded-lg border border-border p-3">

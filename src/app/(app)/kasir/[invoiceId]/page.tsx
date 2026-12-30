@@ -1,7 +1,6 @@
 // Kasir ▸ Tagihan (UX-12): lines with the frozen price and tax badge, totals, the remaining amount, the tender sheet
 // (Terima Rp…), receipts, and the void request (secondary; unpaid tagihan only). HYG-AUDIT-2 R3: a discount waiting for approval
 // per line (E1-02), Kirim Tagihan WhatsApp on an unpaid visit tagihan (E1-04), and the Atribusi BC card (E1-17).
-import { activeZone } from "../../active-zone";
 import { tenderNote } from "../../../../modules/cashier/kasir/tender";
 import type { Metadata } from "next";
 import { CalendarCheck, ListX, Printer, Receipt, Undo2 } from "lucide-react";
@@ -73,8 +72,8 @@ const LINES: [DataColumn<Line>, ...DataColumn<Line>[]] = [
 async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await params;
   const d = await loadInvoice(invoiceId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan" />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const i = d.inv;
   // Received on the lines, not total − outstanding: a remainder made a receivable, or cancelled with its package, leaves the outstanding
   // amount without a payment (kasir_outstanding), and "Lunas" or "Dibayar" would claim money nobody paid.

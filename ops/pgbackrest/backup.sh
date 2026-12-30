@@ -34,7 +34,8 @@ fi
 status="$("${pgbr[@]}" "--repo=$repo" --output=json info | grep -o '"status":{"code":[0-9]*' | head -1 | grep -o '[0-9]*$' || true)"
 if [ "$status" = 1 ] || [ "$status" = 3 ]; then "${pgbr[@]}" stanza-create >/dev/null; fi
 
-"${pgbr[@]}" "--repo=$repo" "--type=$kind" backup
+# Wait up to 5 min for WAL archiving (default 60 s can time out under slow bucket uploads; stanza-create rejects this option).
+"${pgbr[@]}" "--repo=$repo" "--type=$kind" --archive-timeout=300 backup
 if [ "$repo" = 1 ]; then echo "repo1 (local) backup done; not recorded"; exit 0; fi
 
 # The newest backup on this repository and its newest full. pgBackRest takes a full instead of a diff/incr when the repository has

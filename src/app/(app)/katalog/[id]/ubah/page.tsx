@@ -18,6 +18,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (p.kind === "forbidden") return <RefusedPage title="Ubah item" object="katalog" page="/katalog" />;
   if (p.kind === "not-found") notFound();
   if (!p.canEdit) return <RefusedPage title="Ubah item" object="perubahan katalog" roles={EDITORS} role={p.role} />;
+  if (p.item.kind === "service") redirect(`/layanan/${p.item.id}/ubah`);
   // Review round 1 (P1): blocked only while a review waits. Without an active version (a first version
   // rejected or withdrawn) the form starts from the latest version and the clinical baseline is empty:
   // nothing clinical was ever approved, so any clinical content goes to review again.

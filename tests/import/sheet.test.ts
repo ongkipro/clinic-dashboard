@@ -2,7 +2,7 @@
 // both files (no database). Synthetic data (MIG-2).
 import { describe, expect, it } from "vitest";
 import { readCatalogSheet } from "../../src/modules/import/catalog-import";
-import { CATALOG_TEMPLATE, formatQtyId, parseQtyId, qtyField, parseRupiah, parseSheet, parseWholeId, STOCK_TEMPLATE } from "../../src/modules/import/sheet";
+import { CATALOG_TEMPLATE, formatQtyId, IGNORED, nameHeadings, parseQtyId, qtyField, parseRupiah, parseSheet, parseWholeId, STOCK_TEMPLATE, strangeHeadings } from "../../src/modules/import/sheet";
 import { readStockSheet } from "../../src/modules/import/stock-opening";
 
 const HEAD = "jenis,kode,nama,kategori_pajak,dasar_pajak,harga_normal,kode_cabang,harga_cabang";
@@ -109,5 +109,76 @@ describe("readStockSheet", () => {
       "S-1,B5,2027-01-01,2,100,",
     ].join("\n"));
     expect(codes(r)).toEqual(["2:invalid_batch_no", "3:invalid_expiry", "4:invalid_quantity", "5:invalid_unit_cost", "6:invalid_unit", "8:duplicate_batch_row"]);
+  });
+});
+
+describe("strangeHeadings and nameHeadings", () => {
+  const KNOWN = ["kode_pasien", "nama", "nik", "no_hp", "alergi", "catatan"] as const;
+
+  it("proposes one fitting column by edit distance or whole parts; leaves ambiguous or already-claimed ones null", () => {
+    const csv = "kode_pasien,Nama Pasien,HP,Allergi,Riwayat Alergi,Catatan Alergi,niks\nP1,Ani,0812,Udang,Debu,Penting,123\n";
+    expect(strangeHeadings(csv, KNOWN)).toEqual([
+      { at: 1, heading: "Nama Pasien", near: "nama" },
+      { at: 2, heading: "HP", near: "no_hp" },
+      { at: 3, heading: "Allergi", near: "alergi" },
+      { at: 4, heading: "Riwayat Alergi", near: null }, // same proposal "alergi" already given to the first
+      { at: 5, heading: "Catatan Alergi", near: null }, // fits both alergi and catatan
+      { at: 6, heading: "niks", near: null }, // known "nik" is shorter than 4 letters
+    ]);
+    // Ambiguous when two known columns fit (catatan_alergi while both alergi and catatan are free).
+    expect(strangeHeadings("kode_pasien,catatan_alergi\nP1,x\n", KNOWN)).toEqual([
+      { at: 1, heading: "catatan_alergi", near: null },
+    ]);
+    // A column already used in the file is never proposed again.
+    expect(strangeHeadings("kode_pasien,alergi,Allergi\nP1,Udang,Debu\n", KNOWN)).toEqual([
+      { at: 2, heading: "Allergi", near: null },
+    ]);
+  });
+
+  it("counts an unnamed column only when a cell below it is filled, and ignores abaikan columns", () => {
+    expect(strangeHeadings("kode_pasien,nama,,\nP1,Ani,,\n", KNOWN)).toEqual([]);
+    expect(strangeHeadings("kode_pasien,nama,,\nP1,Ani,isi,\n", KNOWN)).toEqual([{ at: 2, heading: "", near: null }]);
+    expect(strangeHeadings("kode_pasien,nama,abaikan,abaikan_3,Abaikan 4\nP1,Ani,x,y,z\n", KNOWN)).toEqual([]);
+    expect(IGNORED.test("abaikan")).toBe(true);
+    expect(IGNORED.test("abaikan_5")).toBe(true);
+    expect(IGNORED.test("abaikan_x")).toBe(false);
+    // Unparseable file (unclosed quote) answers [].
+    expect(strangeHeadings('kode_pasien,"nama\nP1,Ani\n', KNOWN)).toEqual([]);
+  });
+
+  it("nameHeadings handles semicolons, quoted headings with line breaks, keeps CRLF and BOM byte for byte, and quotes when needed", () => {
+    const src = '\uFEFFkode_pasien;"Nama\nLengkap";Allergi\r\nP1;"Ani; Budi";Udang\r\n';
+    expect(strangeHeadings(src, KNOWN)).toEqual([
+      { at: 1, heading: "Nama\nLengkap", near: "nama" },
+      { at: 2, heading: "Allergi", near: "alergi" },
+    ]);
+    const out = nameHeadings(src, { 1: "nama", 2: "alergi" });
+    expect(out).toBe('\uFEFFkode_pasien;nama;alergi\r\nP1;"Ani; Budi";Udang\r\n');
+    expect(nameHeadings("kode_pasien,Allergi\nP1,Udang\n", { 1: 'a"b,c' })).toBe('kode_pasien,"a""b,c"\nP1,Udang\n');
+  });
+
+  it("parseSheet with known refuses unknown columns with column numbers before missing_column and accepts two ignored columns", () => {
+    const bad = parseSheet("kode_pasien,Allergi,Catatan_Extra\nP1,Udang,Halo\n", ["kode_pasien", "nama"], KNOWN);
+    expect(bad).toEqual({
+      ok: false,
+      issues: [
+        { rowNo: 1, code: "unknown_column", column: 2 },
+        { rowNo: 1, code: "unknown_column", column: 3 },
+      ],
+    });
+    expect(JSON.stringify(bad)).not.toMatch(/Allergi|Udang|Catatan_Extra/);
+    const ok = parseSheet("kode_pasien,nama,abaikan_3,abaikan_4\nP1,Ani,x,y\n", ["kode_pasien", "nama"], KNOWN);
+    expect(ok.ok).toBe(true);
+    // The words on the screen say "ganti menjadi abaikan": two columns with that same heading are no double column; two real ones are.
+    expect(parseSheet("kode_pasien,nama,abaikan,abaikan\nP1,Ani,x,y\n", ["kode_pasien", "nama"], KNOWN).ok).toBe(true);
+    expect(codes(parseSheet("kode_pasien,nama,nama\nP1,Ani,Ani\n", ["kode_pasien", "nama"], KNOWN))).toEqual(["1:duplicate_column"]);
+    // An empty first line is no column to choose: the refusal says that the headings are missing.
+    expect(strangeHeadings("\nkode_pasien,nama\nP1,Ani\n", KNOWN)).toEqual([]);
+    expect(codes(parseSheet("\nkode_pasien,nama\nP1,Ani\n", ["kode_pasien", "nama"], KNOWN))).toEqual(["1:missing_column"]);
+    // Catalog and stock sheets also refuse unknown columns.
+    expect(readCatalogSheet("jenis,kode,nama,harga_normal,extra\nlayanan,F-1,Facial,100000,x\n"))
+      .toEqual({ ok: false, issues: [{ rowNo: 1, code: "unknown_column", column: 5 }] });
+    expect(readStockSheet("kode_item,no_batch,kedaluwarsa,jumlah,harga_pokok_satuan,extra\nS-1,B1,2027-01-01,1,100,x\n"))
+      .toEqual({ ok: false, issues: [{ rowNo: 1, code: "unknown_column", column: 6 }] });
   });
 });

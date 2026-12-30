@@ -10,8 +10,9 @@ import { ListPage, PageTitle } from "../../../../components/templates/templates"
 import { LoadingList } from "../../../../components/ui/states";
 import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import type { PickupRow } from "../../../../modules/pharmacy/pickups";
+import { activeZone } from "../../active-zone";
+import { dayAt } from "../../branch-time";
 import { NoBranch } from "../../ruang/no-branch";
-import { date } from "../labels";
 import { loadPickups } from "../rx-data";
 import { href, next, PickupLine, status, what } from "./row";
 import { PickupSearch } from "./search";
@@ -19,11 +20,11 @@ import { PickupSearch } from "./search";
 const TITLE = "Resep Berlanjut";
 export const metadata: Metadata = { title: "Resep Berlanjut" };
 
-const COLUMNS: [DataColumn<PickupRow>, ...DataColumn<PickupRow>[]] = [
+const columns = (tz: string): [DataColumn<PickupRow>, ...DataColumn<PickupRow>[]] => [
   { id: "pasien", label: "Pasien", cell: (x) => <PersonCell name={x.patient.name} detail={x.patient.mrn ?? undefined} href={href(x)} /> },
   { id: "obat", label: "Obat", cell: (x) => x.item.name },
   { id: "ambil", label: "Yang bisa diambil", cell: what },
-  { id: "berlaku", label: "Resep berlaku sampai", cell: (x) => <span className="tabular whitespace-nowrap">{date(x.valid_until)}</span> },
+  { id: "berlaku", label: "Resep berlaku sampai", cell: (x) => <span className="tabular whitespace-nowrap">{dayAt(x.valid_until, tz)}</span> },
   { id: "status", label: "Status", cell: status },
   { id: "aksi", label: "Aksi", numeric: true, cell: next },
 ];
@@ -34,11 +35,12 @@ async function Body() {
   if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "resep berlanjut", page: "/apotek/resep", role: r.role }} />;
   if (r.kind === "no-branch") return <NoBranch title={TITLE} />;
   if (r.kind === "not-found") notFound();
+  const tz = await activeZone();
   const { rows, total } = r;
   return (
     <ListPage noun="resep" as="section" title={TITLE} subtitle="Resep yang masih punya sisa obat atau boleh diulang." toolbar={rows.length > 0 && <PickupSearch ctx={r.ctx} />}
       state={rows.length > 0 ? { kind: "rows" } : { kind: "empty", message: "Belum ada resep dengan sisa obat atau ulangan di cabang ini." }}>
-      <TableOrRows label={TITLE} columns={COLUMNS} rows={rows} rowKey={(x) => x.item_id}
+      <TableOrRows label={TITLE} columns={columns(tz)} rows={rows} rowKey={(x) => x.item_id}
         row={(x) => <PickupLine key={x.item_id} x={x} />} />
       {total > rows.length && <p className="m-0 text-sm text-muted-foreground">{`Tampil ${rows.length} dari ${total}. Cari nama pasien untuk menemukan yang lain.`}</p>}
     </ListPage>

@@ -42,7 +42,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
             <PersonCell name={d.patient.name} detail={d.patient.mrn} />
             <dl className="m-0 flex min-w-0 flex-wrap gap-x-8 gap-y-3 text-sm">
               {d.branch && <div className="grid min-w-0"><dt className="text-xs text-muted-foreground">Cabang</dt><dd className="m-0 [overflow-wrap:anywhere]">{d.branch.name}</dd></div>}
-              <div className="grid min-w-0"><dt className="text-xs text-muted-foreground">Asal</dt><dd className="m-0 [overflow-wrap:anywhere]">{d.when ? `${FROM[d.from]}, ${when(d.when)}` : FROM[d.from]}</dd></div>
+              <div className="grid min-w-0"><dt className="text-xs text-muted-foreground">Asal</dt><dd className="m-0 [overflow-wrap:anywhere]">{d.when ? `${FROM[d.from]}, ${when(d.when, d.tz)}` : FROM[d.from]}</dd></div>
             </dl>
           </div>
         ) : d.from === "pasien" ? <PatientPick href="/keluhan/lapor" /> : null}

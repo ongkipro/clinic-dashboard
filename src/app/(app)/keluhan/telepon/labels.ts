@@ -1,5 +1,6 @@
 // Telepon Pasien (rulebook 139, 0258): who calls, the states in words, the message that says nothing about the treatment.
 import type { CallState, CallView } from "../../../../modules/treatment/calls";
+import { PATIENT_EDITORS } from "../../../../modules/patients/patients";
 
 export const CALLERS = ["nurse", "doctor", "facility_head", "fo_cashier"] as const;
 export const DECIDERS = new Set(["doctor", "facility_head"]);
@@ -23,3 +24,7 @@ export const phoneText = (p: string) => p.replace(/^(\+62)(\d{3})(\d{4})(\d+)$/,
 // PROVISIONAL text (rulebook 139): no treatment, no reason. Staff send it by hand.
 export const neutralMessage = (name: string, clinic: string) =>
   `Halo ${name}, kami dari ${clinic}. Kami mencoba menelepon untuk tindak lanjut kunjungan Anda. Mohon hubungi kami kembali. Bila ada keluhan yang berat, segera ke IGD terdekat. Terima kasih.`;
+export const missingPhoneUnblock = (role: string) =>
+  (PATIENT_EDITORS as readonly string[]).includes(role)
+    ? "Lengkapi nomornya di Data Pasien, lalu telepon"
+    : "Minta front office melengkapi nomornya di Data Pasien, lalu telepon";

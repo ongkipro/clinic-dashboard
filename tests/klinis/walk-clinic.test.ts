@@ -155,3 +155,30 @@ describe("Pasien Menolak", () => {
   });
 });
 
+describe("Unggah Dokumen: date validation", () => {
+  it("refuses impossible calendar dates and tomorrow, keeps typed values, and accepts today", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-24T07:00:00Z")); // 14:00 WIB on 24 Dec
+      vi.doMock("../../src/db/rls/context", () => ({ withTenantContext: async () => null }));
+      vi.resetModules();
+      const { documentAction } = await import("../../src/app/(app)/pemeriksaan/_media/actions");
+      const send = (takenOn: string) => {
+        const f = new FormData();
+        f.set("key", U(8));
+        f.set("path", `/pemeriksaan/${U(4)}`);
+        f.set("visit", U(4));
+        f.set("name", "Analisis kulit");
+        f.set("taken_on", takenOn);
+        f.set("file", new Blob(["%PDF-1.4\n"], { type: "application/pdf" }), "hasil.pdf");
+        return documentAction({}, f);
+      };
+      expect(await send("2026-02-31")).toMatchObject({ error: expect.stringContaining("paling akhir hari ini"), values: { name: "Analisis kulit", taken_on: "2026-02-31" } });
+      expect(await send("2026-12-25")).toMatchObject({ error: expect.stringContaining("paling akhir hari ini"), values: { name: "Analisis kulit", taken_on: "2026-12-25" } });
+      expect(await send("2026-12-24")).toMatchObject({ ok: "Dokumen tersimpan." });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+

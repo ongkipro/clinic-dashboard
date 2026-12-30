@@ -18,7 +18,7 @@ import { SecondTrack } from "../../../components/templates/own-tabs";
 import { EmptyState, LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { BatchSummary } from "../../../modules/commission/commission";
-import { BATCH_READERS, lastMonth, loadBatches, siblings } from "./data";
+import { BATCH_READERS, lastMonth, loadBatches, siblings, thisMonth } from "./data";
 import { OpenBatchForm } from "./forms";
 import { BATCH, closes, day, month, overdue, rp } from "./labels";
 import { debtState } from "./piutang";
@@ -46,7 +46,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const adj = Number(l.unbatched.adjustments);
   return (
     <ListPage as="section" title={TITLE} subtitle="Komisi staf per bulan dalam satu batch, disetujui Owner, lalu dibayar." tabs={siblings(l.role, "rekap-komisi")} state={{ kind: "rows" }}
-      actionSlot={l.can_open && <OpenBatchForm ctx={d.ctx} period={lastMonth()} max={lastMonth()} />}>
+      actionSlot={l.can_open && <OpenBatchForm ctx={d.ctx} period={lastMonth()} max={thisMonth()} />}>
       {l.role === "auditor" && <p className={muted}>Mode baca: auditor melihat batch tanpa mengubahnya.</p>}
       {d.asked > 0 && (
         <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">

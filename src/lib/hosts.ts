@@ -122,7 +122,7 @@ export function isPublicSitePath(path: string): boolean {
 // public writes. `to` is the route that renders it; undefined = refused. An exact list, so a new route is never reachable on a proxied host by accident.
 export type ClinicRoute = { kind: "page" | "file" | "media" | "api" | "asset"; path: string; to: string };
 const CLINIC_FILES: readonly string[] = ["/robots.txt", "/sitemap.xml"];
-const CLINIC_APIS: readonly string[] = ["/api/v1/public/booking/otp", "/api/v1/public/booking/verify", "/api/v1/public/pixel-consent"];
+const CLINIC_APIS: readonly string[] = ["/api/v1/public/booking/otp", "/api/v1/public/booking/verify", "/api/v1/public/booking/kalender", "/api/v1/public/pixel-consent"];
 const MEDIA_FILE = /^[0-9a-f]{64}\.(?:jpg|jpeg|png|webp)$/; // exactly what the media route serves (src/modules/public-site/media.ts)
 export function clinicRoute(rawPath: string, slug: string): ClinicRoute | undefined {
   const path = canonicalPath(rawPath);

@@ -125,7 +125,7 @@ describe("Logbook", () => {
   const ov = { role: "pharmacist", can_write: true, can_schedule: false, today: T, devices: [], rooms: [], entries: [], total: 120, page_size: 50, can_place: true, can_decide: false,
     kit: { checked: true, checked_on: "2026-11-01", due_on: "2026-12-01", problems: ["late"] }, kit_list: null, places: [{ id: "p", name: "Kulkas obat", kind: "fridge", low: 20, high: 80, active: true }],
     stored: [{ id: "w", category: "infectious", grams: 1500, stored_on: "2026-12-20", store_until: "2026-12-22", storage: "normal" }] };
-  const open = (o: object, query: Record<string, string>) => { io.log = { kind: "ok", ctx, branch: { id: "b", name: "Kemang" }, branches: [{ id: "b", name: "Kemang" }], wide: false, patients: [], ov: { ...ov, ...o } }; return body(import("../../src/app/(app)/logbook/page"), q(query)); };
+  const open = (o: object, query: Record<string, string>) => { io.log = { kind: "ok", ctx, branch: { id: "b", name: "Kemang" }, tz: "Asia/Jakarta", branches: [{ id: "b", name: "Kemang" }], wide: false, patients: [], ov: { ...ov, ...o } }; return body(import("../../src/app/(app)/logbook/page"), q(query)); };
   it("temperatures out of range, waste past its day, a late kit, and page 2 of 120 entries", async () => {
     const heat = await open({ entries: [{ ...entry, kind: "temperature", place_id: "p", place_name: "Kulkas obat", slot: "morning", temp_low: 30, temp_high: 95, temp_now: 90, limit_low: 20, limit_high: 80, out_of_range: true }] }, { tab: "temperature" });
     expect(text(heat)).toMatch(/Kulkas obat/);

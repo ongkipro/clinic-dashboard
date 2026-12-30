@@ -9,6 +9,7 @@ import { PrintPreview, SAVE_PDF } from "../../../../../../components/print/print
 import { ListPage, PageTitle } from "../../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../../components/ui/states";
 import { NoBranch } from "../../../../ruang/no-branch";
+import { activeZone } from "../../../../active-zone";
 import { when } from "../../../../ruang/sisa/labels";
 import { loadCopy } from "../../../data";
 import { CopyForm } from "../../../rx-forms";
@@ -24,6 +25,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "salinan resep", page: "/apotek/serahkan", role: r.role }} />;
   if (r.kind === "no-branch") return <NoBranch title={TITLE} />;
   if (r.kind === "not-found") notFound();
+  const tz = await activeZone();
   const c = r.copy;
   const missing = missingOn(c).join(", ");
   return (
@@ -33,9 +35,9 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       <PrintPreview title="Salinan ini" items={["Diberikan ke pasien setelah ditandatangani Apoteker.", "Diagnosis tidak ikut tercetak.", SAVE_PDF]} side={
       <section aria-label="Tujuan salinan" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6 print:hidden">
         <CopyForm ctx={r.ctx} dispensing={id} />
-        {c.copies?.length > 0 && <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Tercatat: ${c.copies.map((x) => `${x.purpose === "arsip" ? "arsip" : "beli di tempat lain"}, ${when(x.at)}${x.by ? `, ${x.by}` : ""}`).join("; ")}.`}</p>}
+        {c.copies?.length > 0 && <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{`Tercatat: ${c.copies.map((x) => `${x.purpose === "arsip" ? "arsip" : "beli di tempat lain"}, ${when(x.at, tz)}${x.by ? `, ${x.by}` : ""}`).join("; ")}.`}</p>}
       </section>}>
-        <RxPrint c={c} title={TITLE} />
+        <RxPrint tz={tz} c={c} title={TITLE} />
       </PrintPreview>
     </>
   );

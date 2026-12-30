@@ -1,4 +1,4 @@
-// Kepatuhan ▸ Contoh Naskah (d-start): a sample of one of the six papers a clinic needs before it opens, to print, complete and sign. Read by
+// Kepatuhan ▸ Contoh Naskah (d-start): a sample of one of the eight papers a clinic needs before it opens, to print, complete and sign. Read by
 // whoever reads the register; the agreement with KlinikMu shows KlinikMu's own text instead (0614), once there is one.
 // A sample: nothing is stored, and the sheet says that nobody has checked it.
 import type { Metadata } from "next";

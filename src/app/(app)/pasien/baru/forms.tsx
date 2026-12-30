@@ -9,8 +9,9 @@ import Link from "next/link";
 import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ContextFields } from "../../../../components/context-fields";
+import { MORE_PATIENTS } from "../../../../components/patients/label";
 import { SourceFields } from "../../../../components/patients/source-fields";
-import { GUARDIAN_DOC } from "../[id]/labels";
+import { GuardianFields, isMinor } from "../_components/guardian-fields";
 import { FormColumns, FormFoot, FormGuide, FormSection } from "../../../../components/templates/form-page";
 import { PersonCell } from "../../../../components/templates/person";
 import { WorkRow } from "../../../../components/templates/rows";
@@ -37,7 +38,6 @@ export const RELIGION = { islam: "Islam", kristen: "Kristen", katolik: "Katolik"
 export const EDUCATION = { tidak_sekolah: "Tidak sekolah", sd: "SD", smp: "SMP", sma: "SMA/SMK", diploma: "Diploma", s1: "S1", s2: "S2", s3: "S3", lainnya: "Lainnya" };
 export const MARITAL = { belum_kawin: "Belum kawin", kawin: "Kawin", cerai_hidup: "Cerai hidup", cerai_mati: "Cerai mati" };
 const IDENTITY = { nik: "NIK (KTP/KK)", passport: "Paspor", kitas: "KITAS/KITAP", newborn_via_guardian: "Bayi baru lahir (lewat wali)" };
-const RELATION = { ayah: "Ayah", ibu: "Ibu", wali: "Wali", lainnya: "Lainnya" };
 
 // Booking for a patient: from a lead it goes on in that lead's booking, else in Jadwal.
 const booking = (patient: string, lead?: string) => lead ? { href: `/lead/${lead}/janji?pasien=${patient}`, label: "Lanjutkan Janji dari Lead" } : { href: `/jadwal/baru?pasien=${patient}`, label: "Buat Janji" };
@@ -136,7 +136,7 @@ function SearchFirst({ ctx, lead, onNew }: { ctx: RenderedContext; lead?: string
       </div>
       <FormNotice answer={state} />
       {state.searched && (state.matches?.length
-        ? <MatchList label="Hasil pencarian" matches={state.matches} lead={lead} />
+        ? <><MatchList label="Hasil pencarian" matches={state.matches} lead={lead} />{state.more && <p className={hintCls}>{MORE_PATIENTS}</p>}</>
         : <p role="status" className="m-0 text-sm font-medium">Belum ada pasien yang cocok. Lanjutkan dengan mengisi data pasien baru.</p>)}
       {/* the prominent button is the likely next one: the search, or the form once nobody matched */}
       <div className="border-t border-border pt-4">
@@ -197,13 +197,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, sourc
   const [type, setType] = useState(v.identity_type ?? "nik");
   const refill = useCallback((el: HTMLInputElement | null) => { if (el) el.value = typedId.current; }, [typedId]); // the value alone: the number stands in no HTML
   const [birth, setBirth] = useState(v.birth_date ?? "");
-  const minor = (() => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return false;
-    const [y, m, d] = birth.split("-").map(Number);
-    const now = new Date();
-    const eighteen = new Date(y + 18, m - 1, d);
-    return eighteen > now;
-  })();
+  const minor = isMinor(birth);
   const pause = state.pause;
   const sealed = pause?.sealed ?? null;
   const showGuardian = minor || type === "newborn_via_guardian" || !!v.g_name;
@@ -329,25 +323,7 @@ function RegisterFields({ ctx, branches, needsBranch, state, action, lead, sourc
       </FormSection>
       {showGuardian && (
         <FormSection title="Wali" stacked description={minor || type === "newborn_via_guardian" ? "Wajib untuk pasien di bawah 18 tahun dan bayi baru lahir." : "Opsional."}>
-          <Field label="Nama wali" error={err.g_name}>{(c) => <FormInput {...c} lock="letters" name="g_name" defaultValue={v.g_name ?? ""} placeholder="Masukkan nama lengkap wali" autoComplete="off" />}</Field>
-          <div className="grid min-w-0 gap-4 min-[700px]:grid-cols-2 items-start">
-            <Field label="Hubungan">
-              {(c) => (
-                <FormSelect {...c} name="g_relation" defaultValue={v.g_relation ?? "ibu"}>
-                  {Object.entries(RELATION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </FormSelect>
-              )}
-            </Field>
-            <Field label="HP wali" optional error={err.g_phone}>{(c) => <FormInput {...c} lock="phone" name="g_phone" defaultValue={v.g_phone ?? ""} placeholder="Contoh: 081234567890" autoComplete="off" />}</Field>
-            <Field label="Dokumen wali yang dilihat" optional>
-              {(c) => (
-                <FormSelect {...c} name="g_document" defaultValue={v.g_document ?? ""}>
-                  <option value="">Belum dilihat</option>
-                  {Object.entries(GUARDIAN_DOC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </FormSelect>
-              )}
-            </Field>
-          </div>
+          <GuardianFields values={v} errors={err} />
         </FormSection>
       )}
       </FormColumns>

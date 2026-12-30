@@ -80,7 +80,7 @@ export function CourseForm({ ctx, branch, tz, today, patient, sources, preset, p
           <FormSelect {...c} value={String(many)} onChange={(e) => setN(Number(e.target.value))}>{Array.from({ length: most }, (_, i) => most - i).map((x) => <option key={x} value={String(x)}>{x === most ? `${x} (semua yang tersisa)` : String(x)}</option>)}</FormSelect>
         )}</Field>
         {many > 1 && <Field label="Jarak antar sesi (hari)" help={src.planDays ? `Dokter menetapkan ${src.planDays} hari${src.minDays ? `, jarak dari klinik paling singkat ${src.minDays} hari` : ""}.` : src.minDays ? `Jarak dari klinik paling singkat ${src.minDays} hari.` : "Klinik belum menetapkan jaraknya. Tanyakan ke dokter bila ragu."}>{(c) => <FormInput {...c} lock="digits" maxLength={3} placeholder="Contoh: 14" value={gap || String(days)} onChange={(e) => setGap(e.target.value)} onFocus={(e) => e.currentTarget.select()} />}</Field>}
-        <Field label="Sesi pertama mulai">{(c) => <FormDatePicker {...c} min={today} value={first || src.from} onChange={(e) => setFirst(e.target.value)} />}</Field>
+        <Field label="Sesi pertama mulai">{(c) => <FormDatePicker validateWith={form} {...c} min={today} value={first || src.from} onChange={(e) => setFirst(e.target.value)} />}</Field>
       </FormSection>
       {src.owing && <p role="note" className="m-0 rounded-lg border border-border bg-muted/40 p-3 text-sm">Paket ini belum lunas. Janjinya boleh dibuat sekarang, sesi berikutnya bisa dipakai setelah cicilannya dibayar.</p>}
       <FormSection title="Keinginan pasien" description="Kosongkan bila bebas.">

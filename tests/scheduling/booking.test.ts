@@ -434,7 +434,12 @@ describe("rules, roles, idempotency, events", () => {
     for (const p of [BC, DOC2, NUR, FIN, MK]) {
       expect(await code(as(p, (db) => book(db, key(), { branchId: A.b1, patientId: pt, versionId: consult.versionId, startsAt: at(D12, "16:00"), channel: "staff" }))), p.role).toBe("ERR_FORBIDDEN");
     }
-    for (const p of [BC, DOC2, NUR]) expect((await as(p, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: D12 }))).length, p.role).toBeGreaterThanOrEqual(0);
+    for (const p of [BC, DOC2, NUR]) {
+      const available = await as(p, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: D12 }));
+      const starts = available.map((x) => hhmm(x.startsAt));
+      expect(starts, p.role).toContain("16:00"); // the refused attempts reserved nothing
+      expect(starts, p.role).not.toContain("09:00"); // already booked
+    }
     for (const p of [FIN, MK]) expect(await code(as(p, (db) => slots(db, { branchId: A.b1, versionId: consult.versionId, date: D12 }))), p.role).toBe("ERR_FORBIDDEN");
     for (const p of [FIN, MK]) expect(Number((await as(p, (db) => db.query(`select count(*) from appointments`))).rows[0].count), p.role).toBe(0);
     for (const p of [FO, CS, BC]) expect(Number((await as(p, (db) => db.query(`select count(*) from appointments`))).rows[0].count), p.role).toBeGreaterThan(0);

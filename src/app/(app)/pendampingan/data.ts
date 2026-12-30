@@ -2,7 +2,7 @@
 // page. The BC role only (07:44, nav "BC"); the database decides (pendampingan_visits / pendampingan_visit).
 import "server-only";
 import { type Db, withTenantContext } from "../../../db/rls/context";
-import { planOptions, type Plan } from "../../../modules/clinical/exam/exam";
+import { catalogOff, planOptions, type Plan, withOff } from "../../../modules/clinical/exam/exam";
 import { type Caution, patientCautions, type Queue, queue, type VisitIntake, visitIntake } from "../../../modules/clinical/intake/intake";
 import { getBranch } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
@@ -66,19 +66,21 @@ export type OfferedPackage = { id: string; name: string; plan: string; price: nu
 export const addable = (plans: Plan[], made: MadeChoice): Plan[] =>
   plans.map((p) => ({ ...p, items: p.items.filter((i) => sellable(i) && !made.items.some((m) => m.plan_item_id === i.id)) })).filter((p) => p.items.length > 0);
 const chosen = (v: VisitIntake["visit"]) => v.selection === "done" || v.selection === "not_needed";
-async function choosable(db: Db, v: VisitIntake["visit"]): Promise<{ plans: Plan[] | null; offered: OfferedPackage[]; made: MadeChoice | null; more: Plan[] }> {
+async function choosable(db: Db, v: VisitIntake["visit"], choices: VisitChoices | null): Promise<{ plans: Plan[] | null; offered: OfferedPackage[]; made: MadeChoice | null; more: Plan[] }> {
   const none = { made: null, more: [] };
   if (v.closed || v.doctor !== "done") return { plans: [], offered: [], ...none };
   await db.query("savepoint bc_plans");
   try {
     const r = await planOptions(db, v.id);
-    const holds = await packageServices(db, r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package").map((i) => i.item_id)));
+    const plans = withOff(r.plans, await catalogOff(db));
+    const holds = await packageServices(db, plans.flatMap((p) => p.items.filter((i) => i.kind === "package").map((i) => i.item_id)));
     const made = v.selection === "done" ? await madeChoice(db, v.id) : null;
     await db.query("release savepoint bc_plans");
     return {
-      made, more: made && !made.fixed ? addable(r.plans, made) : [],
-      plans: chosen(v) ? [] : r.plans,
-      offered: r.plans.flatMap((p) => p.items.filter((i) => i.kind === "package" && !i.refused).map((i) => ({ id: i.id, name: i.name, plan: p.title, price: i.unit_price, services: holds[i.item_id] ?? [], bought: restOf(i) === 0 }))),
+      made, more: made && !made.fixed ? addable(plans, made) : [],
+      plans: chosen(v) ? [] : plans,
+      // a package that is not sold any more stays only while the patient has it chosen, so it can be taken back
+      offered: plans.flatMap((p) => p.items.filter((i) => i.kind === "package" && !i.refused && (!i.off || choices?.packages.some((x) => x.plan_item_id === i.id))).map((i) => ({ id: i.id, name: i.name, plan: p.title, price: i.unit_price, services: holds[i.item_id] ?? [], bought: restOf(i) === 0 }))),
     };
   } catch (e) {
     await db.query("rollback to savepoint bc_plans");
@@ -159,8 +161,9 @@ export async function loadVisit(visitId: string): Promise<VisitData> {
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
       const page = await visitIntake(db, visitId);
+      const choices = await choicesFor(db, page.visit.id);
       return { kind: "ok" as const, ctx: renderedContext(c), page, staffId: c.staffId, isBc: true, tz: (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta",
-        ...(await choosable(db, page.visit)), choices: await choicesFor(db, page.visit.id), cautions: await cautionsFor(db, page),
+        ...(await choosable(db, page.visit, choices)), choices, cautions: await cautionsFor(db, page),
         guiding: await guidingFor(db, page.visit.id), running: await runningFor(db, page.patient.id), today: await branchToday(db, page.visit.branchId) };
     });
   } catch (e) {

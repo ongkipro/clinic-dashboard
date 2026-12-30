@@ -70,7 +70,7 @@ export function CourseRows({ form, ctx, branch, tz, patient, source = "", sessio
               {start && person && <input type="hidden" form={form} name="part" value={`${sessions[k].own ?? versionId}|${start.start}|${person.id}`} />}
               <div className="grid min-w-0 items-center gap-2 @min-[40em]:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_7rem_minmax(0,1.2fr)]">
                 <span className="grid min-w-0"><span className="font-medium [overflow-wrap:anywhere]">{sessions[k].name}</span>{x.day && <span className="text-xs text-muted-foreground">{dayTitle(x.day)}</span>}</span>
-                <FormDatePicker aria-label={`Tanggal ${sessions[k].name}`} min={today} value={x.day ?? x.target} onChange={(e) => { const v = e.target.value; if (v) { setOn((o) => ({ ...o, [k]: v })); setAt((o) => ({ ...o, [k]: "" })); } }} />
+                <FormDatePicker validateWith={form} aria-label={`Tanggal ${sessions[k].name}`} min={today} value={x.day ?? x.target} onChange={(e) => { const v = e.target.value; if (v) { setOn((o) => ({ ...o, [k]: v })); setAt((o) => ({ ...o, [k]: "" })); } }} />
                 {start && person && <>
                   <FormSelect aria-label={`Jam ${sessions[k].name}`} value={start.start} onChange={(e) => { const v = e.target.value; setAt((o) => ({ ...o, [k]: v })); }}>
                     {x.starts.map((q) => <option key={q.start} value={q.start}>{q.label}</option>)}

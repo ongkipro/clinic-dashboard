@@ -4,12 +4,13 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Role } from "../../src/auth/policy";
-import { unsurveyed } from "../../src/app/(app)/lead/survei/visits";
+import { unsurveyed, unsurveyedTotal } from "../../src/app/(app)/lead/survei/visits";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { recordSurvey } from "../../src/modules/crm/surveys/surveys";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { cancelArrival } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
 process.env.DEPLOY_ENV = "local";
@@ -100,6 +101,14 @@ describe("Catat Survei (HYG-AUDIT-22)", () => {
     expect((await as(MGR1, (db) => unsurveyed(db))).map((v) => v.id)).not.toContain(closed);
   });
 
+  it("a cancelled arrival (0667) is not offered and not counted", async () => {
+    const before = await as(MGR1, (db) => unsurveyedTotal(db));
+    const v = await visit(A, FO1, A.b1, true);
+    await as(FO1, (db) => cancelArrival(db, crypto.randomUUID(), v, "wrong_patient"));
+    expect((await as(MGR1, (db) => unsurveyed(db))).map((x) => x.id)).not.toContain(v);
+    expect(await as(MGR1, (db) => unsurveyedTotal(db))).toBe(before);
+  });
+
   it("a manager of two branches acting at one lists and records only that branch's visits, as survey_record does (review L1)", async () => {
     const acc = (await h.admin.query(`insert into auth_user (name, email) values ('X', $1) returning id`, [`sc${++n}@klinik-sintetis.test`])).rows[0].id as string;
     const { staffId } = await createMembership(owner, { tenantId: A.tenantId, accountId: acc, displayName: `Manajer Dua Cabang ${n}` });
@@ -121,5 +130,76 @@ describe("Catat Survei (HYG-AUDIT-22)", () => {
     const a = await visit(A, FO1, A.b1);
     expect((await as(BMGR, (db) => unsurveyed(db))).map((v) => v.id)).not.toContain(a);
     expect(await code(as(BMGR, (db) => recordSurvey(db, crypto.randomUUID(), { visitId: a, score: 4 })))).toBe("ERR_NOT_FOUND");
+  });
+
+  it("52 closed visits -> 50 rows, total >= 52; oldest found by No. RM and name in other case; '%' finds nothing; other branch/clinic excluded", async () => {
+    // Insert the oldest target visit first with a distinct name and explicit closed_at 10 days ago.
+    const oldestPt = (await h.admin.query(
+      `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, no_identity_reason, religion, occupation,
+         education, marital_status, registered_branch_id, created_by, created_as)
+       values ($1, 'RM-7775551', 'Cempaka Kuno Unik', '1990-06-15', 'female', 'newborn_via_guardian', 'Fixture sintetis',
+         'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id, mrn`,
+      [A.tenantId, A.b1, FO1.staffId],
+    )).rows[0] as { id: string; mrn: string };
+    const oldestVisit = (await h.admin.query(
+      `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at)
+       values ($1, $2, $3, 'walk_in', $4, now() - interval '10 days') returning id`,
+      [A.tenantId, A.b1, oldestPt.id, FO1.staffId],
+    )).rows[0].id as string;
+    await h.admin.query(`alter table visits disable trigger visits_guard`);
+    try {
+      await h.admin.query(`update visits set closed_at = now() - interval '10 days', closed_by = $2 where id = $1`, [oldestVisit, FO1.staffId]);
+    } finally {
+      await h.admin.query(`alter table visits enable always trigger visits_guard`);
+    }
+
+    // 51 newer closed visits in A.b1 so total >= 52 and oldestVisit falls past the newest 50.
+    for (let i = 0; i < 51; i++) {
+      await visit(A, FO1, A.b1);
+    }
+    // Also a matching-name visit in A.b2 and in clinic B to confirm scoping.
+    const otherBranchPt = await patient(A, "Cempaka Kuno Unik Cabang Dua");
+    const otherBranchVisit = (await h.admin.query(
+      `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [A.tenantId, A.b2, otherBranchPt, FO2.staffId],
+    )).rows[0].id as string;
+    const otherTenantPt = await patient(B, "Cempaka Kuno Unik Klinik B");
+    const otherTenantVisit = (await h.admin.query(
+      `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+      [B.tenantId, B.b1, otherTenantPt, BFO.staffId],
+    )).rows[0].id as string;
+    await h.admin.query(`alter table visits disable trigger visits_guard`);
+    try {
+      await h.admin.query(`update visits set closed_at = clock_timestamp(), closed_by = $2 where id = $1`, [otherBranchVisit, FO2.staffId]);
+      await h.admin.query(`update visits set closed_at = clock_timestamp(), closed_by = $2 where id = $1`, [otherTenantVisit, BFO.staffId]);
+    } finally {
+      await h.admin.query(`alter table visits enable always trigger visits_guard`);
+    }
+
+    const top = await as(MGR1, (db) => unsurveyed(db));
+    const total = await as(MGR1, (db) => unsurveyedTotal(db));
+    expect(top).toHaveLength(50);
+    expect(total).toBeGreaterThanOrEqual(52);
+    expect(top.map((v) => v.id)).not.toContain(oldestVisit);
+
+    // Search by No. RM finds the oldest visit.
+    const byMrn = await as(MGR1, (db) => unsurveyed(db, "7775551"));
+    expect(byMrn.map((v) => v.id)).toEqual([oldestVisit]);
+    expect(await as(MGR1, (db) => unsurveyedTotal(db, "7775551"))).toBe(1);
+
+    // Search by part of name in other case finds only A.b1's visit, not A.b2's or B's.
+    const byName = await as(MGR1, (db) => unsurveyed(db, "cempaka KUNO"));
+    expect(byName.map((v) => v.id)).toEqual([oldestVisit]);
+    expect(await as(MGR1, (db) => unsurveyedTotal(db, "cempaka KUNO"))).toBe(1);
+
+    // '%' wildcard finds nothing.
+    expect(await as(MGR1, (db) => unsurveyed(db, "%"))).toEqual([]);
+    expect(await as(MGR1, (db) => unsurveyedTotal(db, "%"))).toBe(0);
+
+    // Tenant B sees neither A's visits nor counts them.
+    expect(await as(BMGR, (db) => unsurveyed(db, "7775551"))).toEqual([]);
+    expect(await as(BMGR, (db) => unsurveyedTotal(db, "7775551"))).toBe(0);
+    expect((await as(BMGR, (db) => unsurveyed(db, "cempaka KUNO"))).map((v) => v.id)).toEqual([otherTenantVisit]);
+    expect(await as(BMGR, (db) => unsurveyedTotal(db, "cempaka KUNO"))).toBe(1);
   });
 });

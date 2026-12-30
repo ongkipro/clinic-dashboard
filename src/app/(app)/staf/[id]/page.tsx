@@ -18,7 +18,7 @@ import { StatusBadge } from "../../../../components/ui/status-badge";
 import { formatPhone } from "../../../../lib/phone";
 import { type Credential, completeSet, credentialStatus, statusBadge } from "../../../../modules/org/licences/licences";
 import { certificateBranches, loadStaffDetail, permitBranches, STAFF_READERS } from "../../../../modules/org/staff/page-data";
-import { AssignRoleSheet, PhoneForm, RemoveRole, ReturnSheet, RevokeSession, WhatsAppLink } from "../forms";
+import { AssignRoleSheet, NameForm, PhoneForm, RemoveRole, ReturnSheet, RevokeSession, WhatsAppLink } from "../forms";
 import { EndMembership, WithdrawEnd } from "../leaving-forms";
 import { leavingLines } from "../left-labels";
 import { assignChoices, bracketRole, returnChoices, roleConflict } from "../roles";
@@ -62,7 +62,7 @@ function device(ua: string | null): string {
 type Tab = "peran" | "izin" | "akses" | "berhenti";
 const TABS: readonly (readonly [Tab, string])[] = [["peran", "Peran"], ["izin", "Izin"], ["akses", "Akses"], ["berhenti", "Berhenti"]];
 const TAB_OF: Record<string, Tab> = {
-  peran: "peran", kontak: "peran", foto: "peran", dulu: "peran", situs: "peran", "status-kerja": "peran", kredensial: "izin", sesi: "akses", pemulihan: "akses",
+  peran: "peran", nama: "peran", kontak: "peran", foto: "peran", dulu: "peran", situs: "peran", "status-kerja": "peran", kredensial: "izin", sesi: "akses", pemulihan: "akses",
   kembali: "berhenti", keanggotaan: "berhenti", "belum-ditandatangani": "berhenti", pekerjaan: "berhenti",
 };
 
@@ -208,6 +208,29 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
             </div>
           ),
         },
+        ...(d.canManage ? [{
+              id: "nama",
+              label: "Nama",
+              side: true,
+              content: (
+                <div className="grid min-w-0 justify-items-start gap-3">
+                  {d.names.length === 0 ? (
+                    <p className="m-0 text-sm text-muted-foreground">Nama belum pernah diubah.</p>
+                  ) : (
+                    <ul className="m-0 grid w-full list-none divide-y divide-border p-0">
+                      {d.names.map((c, i) => (
+                        <li key={`${c.at.toISOString()}-${i}`} className="grid min-w-0 gap-0.5 py-2 text-sm first:pt-0 last:pb-0">
+                          <span className="font-medium [overflow-wrap:anywhere]">{`${c.from} menjadi ${c.to}`}</span>
+                          <span className="text-muted-foreground [overflow-wrap:anywhere]">{`${wibDay.format(c.at)} oleh ${c.by}. Alasan: ${c.reason}`}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <NameForm staffId={d.staff.staffId} name={d.staff.name} ctx={d.ctx} />
+                  {d.canSite && <p className="m-0 text-sm text-muted-foreground">Nama di situs klinik diganti terpisah, lewat Persetujuan tampil di situs.</p>}
+                </div>
+              ),
+            }] : []),
         ...(d.contact ? [{
               id: "kontak",
               label: "Kontak",

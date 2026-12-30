@@ -390,6 +390,29 @@ describe("one batch", () => {
     expect(t).toContain("Belum pasti, lihat batch");
     expect(t).not.toMatch(/Dihitung saat diajukan/i);
   });
+  it("Buat Batch allows this month so a SET-44 closing day before month end can be opened", async () => {
+    const { lastMonth, thisMonth } = await import("../../src/app/(app)/komisi/data");
+    const { isMonthDisabled } = await import("../../src/components/ui/form-date");
+    const mod = await import("../../src/app/(app)/komisi/page");
+    io.r = { role: "finance", staff_id: ID, can_open: true, can_pay: true, can_approve: false, unbatched: { gross: 0, adjustments: 0 }, receivables: [], batches: [] };
+    const el = mod.default({ searchParams: Promise.resolve({}) }) as unknown as El;
+    const body = el.props.children.props.children;
+    const listPage = (await body.type(body.props)) as { props: { actionSlot: { props: { period: string; max: string } } } };
+    expect(listPage.props.actionSlot.props.period).toBe(lastMonth());
+    expect(listPage.props.actionSlot.props.max).toBe(thisMonth());
+    expect(isMonthDisabled(thisMonth(), undefined, listPage.props.actionSlot.props.max)).toBe(false);
+  });
+  it("a paid batch with a tax correction places Diterima before Koreksi pajak so Sebelum pajak + Pajak dipotong = Diterima", async () => {
+    io.r = batch("paid", [line("Ayu BC", { withheld: 2_500, tax_corrected: 1_000 })]);
+    const html = await render(await page());
+    expect(heads(html)).toEqual(["Penerima", "Jenis kontribusi", "Sebelum pajak", "Pajak dipotong", "Diterima", "Koreksi pajak"]);
+  });
+  it("DebtForm posts the owed amount it showed as hidden seen", async () => {
+    const { createElement } = await import("react");
+    const { DebtForm } = await import("../../src/app/(app)/komisi/piutang/[id]/form");
+    const html = renderToStaticMarkup(createElement(DebtForm, { ctx: {} as never, id: ID, staff: "Ayu BC", owed: 600_000, since: "2026-11-01", today: "2026-12-24", later: true }));
+    expect(html).toContain('name="seen" value="600000"');
+  });
   it("a refused role gets the title", async () => {
     io.role = "manager";
     expect(await render(await page())).toMatch(/<h1[^>]*>Batch Komisi/);

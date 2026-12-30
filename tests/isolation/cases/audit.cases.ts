@@ -15,7 +15,7 @@ async function ownerOf(env: IsolationEnv, tenantId: string): Promise<string> {
     `insert into auth_user (name, email) values ('Owner', $1) returning id`,
     [`owner.${tenantId}@klinik-sintetis.test`],
   )).rows[0].id as string;
-  const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: "Owner" });
+  const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: `Owner Audit ${tenantId}` });
   const c = await env.owner.connect();
   try {
     await assignRole(c, { tenantId, staffId, role: "owner" });
@@ -35,16 +35,24 @@ export default defineCases({
   marker: () => seeded ?? "",
   async run(env) {
     const victimOwner = await ownerOf(env, env.victim.tenantId);
+    const victimStaffName = `Owner Audit ${env.victim.tenantId}`;
+    env.victimSecret(victimStaffName);
     if (!seeded) {
       const ctx = await resolveContext(env.app, victimOwner, { tenantId: env.victim.tenantId, actingRole: "owner" });
       seeded = await withTenantContext(env.app, ctx, (db) => record(db, { action: "export", objectKind: "tenant" }));
       env.victimSecret(seeded);
     }
     const caller = await ownerOf(env, env.actor.tenantId);
-    // The caller selects the victim's tenant first (refused), then reads its own log.
+    // The caller selects the victim's tenant first (refused), then reads its own log and audit_staff_names() (0595).
     const asked = await auditPageFor(env.app, caller, { tenantId: env.victim.tenantId, role: "owner", filter: {} });
     const own = await auditPageFor(env.app, caller, { tenantId: env.actor.tenantId, role: "owner", filter: {} });
+    const ownCtx = await resolveContext(env.app, caller, { tenantId: env.actor.tenantId, actingRole: "owner" });
+    const staffNames = await withTenantContext(env.app, ownCtx, async (db) =>
+      (await db.query<{ id: string; name: string }>(`select id, name from audit_staff_names()`)).rows.map((r) => r.name));
+    if (env.actor.tenantId === env.victim.tenantId && !staffNames.includes(victimStaffName)) {
+      throw new Error("audit_staff_names missing victim owner in positive control");
+    }
     const rows = own.kind === "ok" ? own.rows.map((r) => ({ id: r.id, objectKind: r.objectKind })) : [];
-    return { status: 200, body: { asked: asked.kind, rows } };
+    return { status: 200, body: { asked: asked.kind, rows, staffNames } };
   },
 });

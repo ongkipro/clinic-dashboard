@@ -214,6 +214,7 @@ export function FormSelect({
 }: FormSelectProps) {
   const isMobile = useIsPhone();
   const listboxId = React.useId();
+  const errorId = React.useId();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -351,8 +352,9 @@ export function FormSelect({
     <input type="hidden" name={name} value={resolvedValue} disabled={disabled} />
   ) : null;
 
+  const describedBy = requiredInvalid ? [errorId, ariaDescribedBy].filter(Boolean).join(" ") : ariaDescribedBy;
   const invalidNote = requiredInvalid ? (
-    <span role="alert" className="block text-xs text-destructive">
+    <span id={errorId} role="alert" className="block text-xs text-destructive">
       {requiredMessage}
     </span>
   ) : null;
@@ -386,7 +388,7 @@ export function FormSelect({
           aria-invalid={isInvalid || undefined}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
-          aria-describedby={ariaDescribedBy}
+          aria-describedby={describedBy}
           disabled={disabled}
           onClick={() => handleOpenChange(true)}
           data-slot={useSearch ? "combobox-trigger" : "select-trigger"}
@@ -520,7 +522,7 @@ export function FormSelect({
               aria-invalid={isInvalid || undefined}
               aria-label={ariaLabel}
               aria-labelledby={ariaLabelledBy}
-              aria-describedby={ariaDescribedBy}
+              aria-describedby={describedBy}
               disabled={disabled}
               data-slot="combobox-trigger"
               data-placeholder={unset ? "" : undefined}
@@ -600,7 +602,7 @@ export function FormSelect({
           aria-invalid={isInvalid || undefined}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
-          aria-describedby={ariaDescribedBy}
+          aria-describedby={describedBy}
           {...(unset && { "data-placeholder": "" })}
           className={className}
         >

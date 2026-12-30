@@ -42,12 +42,12 @@ export function projectRows(raw: unknown, supervisor = false): Row[] | null {
   return out;
 }
 
-// Pilih menurut masalah: by problem, only what it needs: a start that can still be changed below. Every table is a row of support_object_kinds; one the database no
-// longer offers is left out.
+// Pilih menurut masalah: by problem, only what it needs and only kinds with a view (support/view.ts): a start that can still be changed below. Every table is a row
+// of support_object_kinds; one the database no longer offers is left out.
 export const PROBLEMS: { label: string; tables: string[] }[] = [
-  { label: "Jadwal atau jam buka salah", tables: ["branches", "branch_hours", "branch_closures", "rooms", "staff_shifts"] },
+  { label: "Jam buka atau ruangan salah", tables: ["branches", "branch_hours", "branch_closures", "rooms"] },
   { label: "Layanan atau harga salah", tables: ["catalog_items", "branch_services", "branch_prices", "package_contents"] },
   { label: "WhatsApp tidak terkirim", tables: ["waba_accounts", "wa_numbers", "wa_templates"] },
-  { label: "QRIS atau VA bermasalah", tables: ["payment_port_configs", "payment_webhook_events", "gateway_settlements", "gateway_settlement_reversals"] },
-  { label: "Janji pasien tidak tampil", tables: ["appointments", "resource_reservations", "queue_tickets"] },
+  { label: "QRIS atau VA bermasalah", tables: ["payment_port_configs", "payment_webhook_events"] },
+  { label: "Jam janji tidak muncul", tables: ["branches", "branch_hours", "branch_closures", "rooms", "catalog_items", "branch_services"] },
 ];

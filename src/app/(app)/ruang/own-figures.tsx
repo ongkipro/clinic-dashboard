@@ -63,8 +63,8 @@ const rupiah = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency"
 const monthName = (m: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`));
 const LATER = "Belum bisa dibaca. Muat ulang halaman.";
 
-export function OwnFiguresRow({ own, visits, waits, tz }: { own: OwnFigures; visits: RoomVisit[]; waits: Waits | null; tz: string }) {
-  const n = nextPatient(visits, waits);
+export function OwnFiguresRow({ own, visits, waits, additions, tz }: { own: OwnFigures; visits: RoomVisit[]; waits: Waits | null; additions?: ReadonlySet<string> | null; tz: string }) {
+  const n = nextPatient(visits, waits, additions);
   const { booking: b, commission: c } = own;
   // Integer rupiah only (11): anything else is no evidence.
   const money = c && Number.isSafeInteger(c.amount) ? c : undefined;

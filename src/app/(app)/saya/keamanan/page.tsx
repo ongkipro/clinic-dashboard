@@ -4,7 +4,7 @@
 // request's active context (no new reader); the rest reads only this account's auth rows
 // (server side, by the request's session).
 import { cn } from "cn";
-import { Globe, Repeat } from "lucide-react";
+import { Globe, Pencil, Repeat } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -53,13 +53,15 @@ async function Body() {
         ["Cabang", a.tenantWide ? "Semua cabang" : a.branches.map((b) => b.name).join(", ") || "Belum ada cabang"],
       ]
     : [["Email", me.email]];
+  const ownerSelf = a?.context.actingRole === "owner" && a.context.staffId ? `/staf/${a.context.staffId}` : null;
   const card = (
     <FormSection
       id="profil"
       title="Profil"
-      description={a ? (a.context.actingRole === "owner" ? "Peran dan cabang staf diatur di Data Staf." : "Peran dan cabang diatur oleh Owner atau Admin Pusat.") : undefined}
-      foot={(switches.length > 0 || a?.context.actingRole === "doctor") && (
+      description={a ? (a.context.actingRole === "owner" ? "Nama, peran, dan cabang staf diatur di Data Staf." : "Nama, peran, dan cabang diatur oleh Owner atau Admin Pusat. Email masuk diganti oleh Owner.") : undefined}
+      foot={(switches.length > 0 || a?.context.actingRole === "doctor" || ownerSelf) && (
         <FormFoot>
+          {ownerSelf && <Link href={ownerSelf} className={linkCls}><Pencil aria-hidden="true" />Perbaiki nama saya</Link>}
           {a?.context.actingRole === "doctor" && <Link href="/situs/dokter" className={linkCls}><Globe aria-hidden="true" />Atur profil saya di situs klinik</Link>}
           {switches.map((p) => <Link key={p.id} href={p.href} className={linkCls}><Repeat aria-hidden="true" />{p.label}</Link>)}
         </FormFoot>

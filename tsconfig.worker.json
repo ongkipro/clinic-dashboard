@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "sourceMap": false
   },
-  "include": ["src/workers/runner.ts"]
+  "include": ["src/workers/runner.ts", "src/db/storage-confirm.ts"]
 }

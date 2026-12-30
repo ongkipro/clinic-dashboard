@@ -2,7 +2,6 @@
 import { createElement as el } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Instructions } from "../../src/app/(public)/aftercare/[token]/forms";
 import PublicSiteNotFound from "../../src/app/(public)/[slug]/not-found";
 import type { PublicSiteDto } from "../../src/modules/public-site";
 import { siteLinks } from "../../src/modules/public-site/links";
@@ -12,6 +11,21 @@ import { SiteFrame } from "../../src/site-designs/_parts/frame";
 import { legalBlocks, legalParts, LegalText } from "../../src/site-designs/_parts/legal";
 
 vi.mock("server-only", () => ({}));
+const calendar = vi.hoisted(() => ({ loaded: false }));
+const buttonClient = vi.hoisted(() => ({ loaded: false }));
+const photoEncoder = vi.hoisted(() => ({ loaded: false }));
+vi.mock("../../src/components/ui/form-date", async (original) => {
+  calendar.loaded = true;
+  return original<typeof import("../../src/components/ui/form-date")>();
+});
+vi.mock("../../src/components/ui/button-element", async (original) => {
+  buttonClient.loaded = true;
+  return original<typeof import("../../src/components/ui/button-element")>();
+});
+vi.mock("../../src/app/(app)/pemeriksaan/_media/encode", async (original) => {
+  photoEncoder.loaded = true;
+  return original<typeof import("../../src/app/(app)/pemeriksaan/_media/encode")>();
+});
 let host = "book.test";
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
@@ -63,6 +77,10 @@ describe("published policy page", () => {
 describe("site frame", () => {
   const frame = (kind: "booking" | "legal") => renderToStaticMarkup(el(SiteFrame, {
     site: fixedSiteInfo({ dto: site(RULE), look: normalizeLook(null), licences: {}, doctors: [], links: siteLinks(), bookingOpen: true, now: new Date() }, kind), children: "isi" }));
+  it("renders without loading the client button element or submit guard", () => {
+    expect(frame("legal")).toContain("Klinik Senja");
+    expect(buttonClient.loaded).toBe(false);
+  });
   it("offers the menu except while booking; the clinic's name stays the way home and the policies stay", () => {
     expect(frame("legal")).toContain('aria-label="Navigasi situs klinik"');
     expect(frame("booking")).not.toContain('aria-label="Navigasi situs klinik"');
@@ -90,11 +108,31 @@ describe("site frame", () => {
 });
 
 describe("aftercare instructions", () => {
-  const list = (n: number) => renderToStaticMarkup(el(Instructions, { items: Array.from({ length: n }, (_, i) => ({ name: `Perawatan ${i + 1}`, aftercare: "Istirahat." })) }));
-  it("shows the search only above five treatments and always every text", () => {
-    expect(list(5)).not.toContain("Cari panduan");
-    expect(list(6)).toContain("Cari panduan");
-    expect(list(5).match(/<li /g)).toHaveLength(5);
-    expect(list(6).match(/<li /g)).toHaveLength(6);
+  const list = async (n: number) => {
+    const { Instructions } = await import("../../src/app/(public)/aftercare/[token]/forms");
+    return renderToStaticMarkup(el(Instructions, { items: Array.from({ length: n }, (_, i) => ({ name: `Perawatan ${i + 1}`, aftercare: "Istirahat." })) }));
+  };
+  it("can load the guide, initial visit actions, and product reorder without loading the calendar or photo encoder", async () => {
+    expect(await list(1)).toContain("Istirahat.");
+    const { VisitActions } = await import("../../src/app/(public)/aftercare/[token]/visit-actions");
+    const { ProductsAgain } = await import("../../src/app/(public)/aftercare/[token]/products-again");
+    const visitHtml = renderToStaticMarkup(el(VisitActions, {
+      token: "t", today: "2026-12-25", last: "2027-02-23",
+      visit: { id: "v1", starts_at: "2026-12-28T03:00:00Z", timezone: "Asia/Jakarta", service: "Facial", branch: "BSD", address: null, map_url: null, state: "booked", hold_until: null, can: "self", limit_hours: 24, deposit: null, asked: null, before: { text: null, days: null } },
+    }));
+    const productsHtml = renderToStaticMarkup(el(ProductsAgain, {
+      token: "t", today: "2026-12-25", last: "2027-01-24",
+      branches: [{ id: "b1", name: "BSD", address: null, items: [{ item_id: "i1", name: "Serum", price: 150_000 }] }],
+    }));
+    expect(visitHtml).toContain("Ubah Jadwal");
+    expect(productsHtml).toContain("Serum");
+    expect(calendar.loaded).toBe(false);
+    expect(photoEncoder.loaded).toBe(false);
+  });
+  it("shows the search only above five treatments and always every text", async () => {
+    expect(await list(5)).not.toContain("Cari panduan");
+    expect(await list(6)).toContain("Cari panduan");
+    expect((await list(5)).match(/<li /g)).toHaveLength(5);
+    expect((await list(6)).match(/<li /g)).toHaveLength(6);
   });
 });

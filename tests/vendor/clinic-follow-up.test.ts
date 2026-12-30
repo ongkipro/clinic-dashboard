@@ -16,6 +16,7 @@ import { addDemoApplication, type DemoByHand, clearDemoApplication, demoApplicat
 import { cancelLifecycle, decideLifecycle, listLifecycle, requestClosure, requestLifecycle, runLifecycleExecutor } from "../../src/modules/vendor/lifecycle/lifecycle";
 import { bootstrapVendor, createVendorStaff, type VendorCaller } from "../../src/modules/vendor/staff/staff";
 import { PROBLEMS } from "../../src/app/vendor/sesi/model";
+import { viewable } from "../../src/modules/vendor/support/view";
 import { reasonWords, stageView } from "../../src/modules/vendor/tenants/health";
 import { addClinicNote, call, cancelOwnerInvite, createTenant, type NewTenant, requestOwnerInvite, setClinicContact, tenantDetail, type TenantDetail, withdrawClinicNote } from "../../src/modules/vendor/tenants/tenants";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -508,7 +509,10 @@ describe("Pengajuan Demo dengan tangan sampai menjadi klinik", () => {
 
 describe("Sesi Dukungan", () => {
   it("every problem offers only data a session can open, under the name the database gives it", async () => {
-    const open = new Set((await h.admin.query(`select table_name from support_object_kinds where support_class <> 'never'`)).rows.map((r) => r.table_name));
-    expect(PROBLEMS.flatMap((p) => p.tables).filter((t) => !open.has(`public.${t}`))).toEqual([]);
+    const classes = new Map((await h.admin.query<{ table_name: string; support_class: string }>(`select table_name, support_class from support_object_kinds where support_class <> 'never'`)).rows.map((r) => [r.table_name, r.support_class]));
+    const tables = PROBLEMS.flatMap((p) => p.tables);
+    expect(tables.filter((t) => !classes.has(`public.${t}`))).toEqual([]);
+    expect(tables.filter((t) => !viewable(t))).toEqual([]);
+    expect(tables.filter((t) => !["config", "money_total"].includes(classes.get(`public.${t}`) ?? ""))).toEqual([]);
   });
 });

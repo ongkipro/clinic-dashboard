@@ -17,6 +17,8 @@ import { decideApproval } from "../../src/modules/approvals/approvals";
 import { publish } from "../../src/modules/catalog/catalog";
 import { setRoomActive, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { mergePatients } from "../../src/modules/patients/merge/merge";
+import { findMatches } from "../../src/modules/patients/patients";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { callTicket, displayFeed, pairDisplay, queueBoard, revokeDisplay, searchPatients, skipTicket, walkIn } from "../../src/modules/visits/queue/queue";
 import { checkIn, closeVisit } from "../../src/modules/visits/visits";
@@ -222,7 +224,7 @@ describe("calling the queue", () => {
 });
 
 describe("the walk-in search", () => {
-  it("the four board roles search by name, MRN or phone digits; at most 20; masked phone; others refused", async () => {
+  it("the four board roles search by name, MRN or phone digits; at most 21 (one more than shown); masked phone; others refused", async () => {
     const pt = await patient(A, "Zaskia Unik Cari");
     await h.admin.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', '+6281299887766')`, [A.tenantId, pt]);
     const mrn = (await h.admin.query(`select mrn from patients where id = $1`, [pt])).rows[0].mrn;
@@ -237,9 +239,44 @@ describe("the walk-in search", () => {
     expect((await as(FO, (db) => searchPatients(db, "%%"))).length).toBe(0); // a wildcard is literal
     expect(await code(as(FO, (db) => searchPatients(db, "z")))).toBe("ERR_INVALID_INPUT"); // two characters at least
     for (let i = 0; i < 22; i++) await patient(A, `Banyak Sekali ${i}`);
-    expect((await as(FO, (db) => searchPatients(db, "banyak sekali"))).length).toBe(20);
+    expect((await as(FO, (db) => searchPatients(db, "banyak sekali"))).length).toBe(21);
     for (const p of [CS, DOC, FIN]) expect(await code(as(p, (db) => searchPatients(db, "zaskia"))), p.role).toBe("ERR_FORBIDDEN");
     expect(await as(BFO, (db) => searchPatients(db, "zaskia"))).toEqual([]);
+  });
+
+  it("best match comes first in queue_patient_search and patient_matches, and a merged record counts once", async () => {
+    for (let i = 1; i <= 25; i++) await patient(A, `Ayu Siti ${String(i).padStart(2, "0")}`);
+    const best = await patient(A, "Siti Zubaidah");
+    const bySiti = await as(FO, (db) => searchPatients(db, "siti"));
+    expect(bySiti).toHaveLength(21);
+    expect(bySiti[0].id).toBe(best);
+
+    // Typed MRN digits beat a name starting with the same digits.
+    const mrnPt = await patient(A, "Zeta Nomor RM");
+    const mrn = (await h.admin.query(`select mrn from patients where id = $1`, [mrnPt])).rows[0].mrn as string;
+    const digits = mrn.replace(/^RM-0*/, "");
+    await patient(A, `${digits} Awal Nama`);
+    const byDigits = await as(FO, (db) => searchPatients(db, digits));
+    expect(byDigits[0].id).toBe(mrnPt);
+
+    // patient_matches: best match first (21 rows) and MRN rank 0 ahead of name rank 1.
+    const matched = await as(FO, (db) => findMatches(db, { name: "siti" }));
+    expect(matched).toHaveLength(21);
+    expect(matched[0].id).toBe(best);
+    const ranked = await as(FO, (db) => findMatches(db, { mrn, name: "siti" }));
+    expect(ranked[0].id).toBe(mrnPt);
+    expect(ranked[1].id).toBe(best);
+
+    // Merged record appears once in patient_matches and does not take two of the 21 slots.
+    const ro = await person(A, "records_officer", A.b1);
+    const surv = await patient(A, "Gabung Unik Utama");
+    const dup = await patient(A, "Gabung Unik Ganda");
+    await as(ro, (db) => mergePatients(db, key(), surv, dup, "Rekam ganda pasien sama"));
+    for (let i = 1; i <= 20; i++) await patient(A, `Zzz Gabung Unik ${String(i).padStart(2, "0")}`);
+    const mergedMatches = await as(FO, (db) => findMatches(db, { name: "gabung unik" }));
+    expect(mergedMatches).toHaveLength(21);
+    expect(mergedMatches.filter((m) => m.id === surv)).toHaveLength(1);
+    expect(mergedMatches[0].id).toBe(surv);
   });
 });
 

@@ -1,5 +1,6 @@
 // Logbook labels (UX-9 ▸ Logbook, 17:189, 19:105, PR-82; T-068): shared by the page, the actions and the forms.
 import { ROLE_LABEL } from "../../../components/shell/nav";
+import { momentAt } from "../branch-time";
 
 type Tone = "neutral" | "warning" | "success" | "danger";
 export const SEG = [
@@ -30,8 +31,7 @@ export const KIT_OPENERS = new Set(["doctor", "nurse", "therapist", "pharmacist"
 export const WIDE = new Set(["owner", "admin_pusat", "auditor"]);
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
 export const date = (d: string) => fmt.format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
-const fmtAt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
-export const when = (iso: string) => `${fmtAt.format(new Date(iso))}\u00a0WIB`;
+export const when = (iso: string, tz: string) => momentAt(iso, tz).replace(/ ([^ ]+)$/, "\u00a0$1");
 export const grams = (g: number) => (g >= 1000 ? `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(g / 1000)}\u00a0kg` : `${g}\u00a0g`);
 export const STORAGE: Record<string, string> = { normal: "Suhu ruang atau dingin", frozen: "Beku, 0 °C atau di bawahnya" };
 export const PLACE_KIND: Record<string, string> = { fridge: "Kulkas", room: "Ruang", freezer: "Freezer" };

@@ -15,6 +15,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { saveItem } from "../../src/modules/inventory/stock";
 import { receiveTransfer, sendToBranch } from "../../src/modules/inventory/depots/depots";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { setStaffName } from "../../src/modules/org/staff/staff";
 import { addSpecialItem } from "../../src/modules/pharmacy/pharmacy";
 import {
   getPurchaseOrder, listReceipts, payableOverview, purchasingContext, receiveGoods, recordInvoice, recordPayment, savePurchaseOrder, sendPurchaseOrder,
@@ -352,7 +353,12 @@ describe("STOCK-29 and STOCK-33: from the start date of a branch", () => {
     expect((await one(`select count(*)::int c from supplier_receipts r join stock_batches b on b.id = r.batch_id where b.batch_no = 'OBT-1'`)).c).toBe(0);
     expect(await why(as(PUR2, (db) => submitReceipt(db, key(), A.b2, { supplierId: PBF, poId: po, lines })))).toBe("ERR_VERSION_CONFLICT:draft_waiting");
     for (const p of [PH, BPH]) expect(await why(as(p, (db) => getReceiptDraft(db, d1.draftId!)))).toBe("ERR_NOT_FOUND:prepared receipt not found");
-    expect(JSON.stringify(await as(PH2, (db) => listReceiptDrafts(db, null)))).not.toMatch(/11000|unit_cost/);
+    const drafts = await as(PH2, (db) => listReceiptDrafts(db, null));
+    const draft = drafts.find((d) => d.id === d1.draftId);
+    expect(draft).toMatchObject({ po_id: po, state: "waiting", delivery_note: "SJ-20" });
+    expect(draft?.lines).toEqual([{ item_id: obat, name: "Salep Uji", unit: "btl", batch_no: "OBT-1", expiry: lines[0].expiry, quantity: 20, bonus: false }]);
+    // Match the cost as a value, not digits inside an id or the preparation timestamp.
+    expect(JSON.stringify(drafts)).not.toMatch(/:"?11000(?:\.0+)?"?[,}\]]|unit_cost|unitCost/);
     const confirm = (p: P, check = {}, key_ = key()) => as(p, (db) => submitReceipt(db, key_, p.branch ? null : A.b2, { supplierId: PBF, poId: po, draftId: d1.draftId, deliveryNote: "SJ-20", check, lines: [{ ...lines[0], unitCost: undefined, quantity: "18" }] }));
     expect(await why(confirm(PH2))).toBe("ERR_INVALID_INPUT:goods_unchecked");
     expect(await why(confirm(TTK2, { checked: true }))).toBe("ERR_FORBIDDEN:confirmer_paper"); // no SIPA, no delegation
@@ -415,6 +421,21 @@ describe("print and tables", () => {
       expect(await why(as(OWN, (db) => db.query(`select 1 from ${t}`))), t).toMatch(/^raw:42501/);
       expect(await h.admin.query(`delete from ${t}`).then((r) => `deleted ${r.rowCount}`, (e) => e.code as string), t).toBe("42501"); // every table has rows by now
     }
+  });
+  it("0665: poFacts keeps the signer's name of the signing day while printed_by uses the current name", async () => {
+    const phSig = await person(A, "pharmacist", A.b2);
+    await sipa(phSig, A.b2);
+    const po1 = await order([{ itemId: obat, quantity: "2", unitPrice: 10_000 }], { branch: A.b2, supplier: PBF, send: false });
+    const v1 = (await as(phSig, (db) => poFacts(db, po1))).version;
+    await as(phSig, (db) => signPurchaseOrder(db, key(), po1, v1));
+    await as(OWN, (db) => setStaffName(db, phSig.staffId, { seen: phSig.name, name: "apt. Nama Baru PO", reason: "Perbaikan nama apoteker" }));
+    const f1 = await as(phSig, (db) => poFacts(db, po1));
+    expect(f1.signature?.name).toBe(phSig.name);
+    expect(f1.printed_by).toBe("apt. Nama Baru PO");
+    const po2 = await order([{ itemId: obat, quantity: "2", unitPrice: 10_000 }], { branch: A.b2, supplier: PBF, send: false });
+    const v2 = (await as(phSig, (db) => poFacts(db, po2))).version;
+    await as(phSig, (db) => signPurchaseOrder(db, key(), po2, v2));
+    expect((await as(phSig, (db) => poFacts(db, po2))).signature?.name).toBe("apt. Nama Baru PO");
   });
   void BSUP;
 });

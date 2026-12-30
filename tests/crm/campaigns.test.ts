@@ -212,13 +212,14 @@ describe("a segment is put away, only a WhatsApp campaign is scheduled", () => {
   });
   it("the ready drafts are saved as they stand, with the fields the automation fills", async () => {
     expect(["promo_bulan_ini", "sapaan_ulang_tahun"].map(templateTitle)).toEqual(["Promo bulan ini", "Ucapan ulang tahun"]); // Kampanye names a template in words
-    expect(TEMPLATE_DRAFTS.map((t) => t.name)).toEqual(TEMPLATES_USED.map(([, , name]) => name).filter((x) => x !== "ajakan_ulasan").concat("tagihan_kunjungan")); // the last one is the bill of Kasir (0652)
+    expect(TEMPLATE_DRAFTS.map((t) => t.name)).toEqual(TEMPLATES_USED.map(([, , name]) => name).filter((x) => x !== "ajakan_ulasan").concat("tagihan_kunjungan", "perawatan_anda")); // the last two are the bill of Kasir (0652) and the aftercare link (PR-70)
     const names = async () => (await h.admin.query(`select name from wa_templates where tenant_id = $1 and name = any($2) order by name`, [A.tenantId, TEMPLATE_DRAFTS.map((t) => t.name)])).rows.map((x) => x.name as string);
     const had = await names(); // recorded ones: the pages offer only the drafts that are missing
     for (const t of TEMPLATE_DRAFTS) {
       const [scenario, kind] = TEMPLATES_USED.find(([, , name]) => name === t.name) ?? [null, "Perawatan"];
       expect(t.category, t.name).toBe(kind === "Promo" ? "marketing" : "utility");
-      expect(t.body.match(/\{\{\d\}\}/g), t.name).toEqual(scenario ? FIELDS[scenario].match(/\{\{\d\}\}/g) : ["{{1}}", "{{2}}", "{{3}}", "{{4}}"]);
+      const expectedFields = scenario ? FIELDS[scenario].match(/\{\{\d\}\}/g) : t.name === "perawatan_anda" ? ["{{1}}", "{{2}}", "{{3}}"] : ["{{1}}", "{{2}}", "{{3}}", "{{4}}"];
+      expect(t.body.match(/\{\{\d\}\}/g), t.name).toEqual(expectedFields);
       expect(t.body, t.name).not.toMatch(/\u2014|\bpesanan\b/i);
       const body = t.category === "marketing" ? withStopLine(t.body) : t.body;
       if (!had.includes(t.name)) await as(MKT, (db) => saveTemplate(db, key(), { name: t.name, category: t.category, body, paramCount: (body.match(/\{\{\d\}\}/g) ?? []).length }));

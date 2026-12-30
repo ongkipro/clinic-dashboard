@@ -3,14 +3,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../../../active-zone";
 import { FormColumns, FormGuide, FormSection } from "../../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../../components/ui/status-badge";
 import { correctionSheet } from "../../../../../../modules/cashier/corrections/corrections";
 import { getReceipt, type Receipt } from "../../../../../../modules/cashier/kasir/kasir";
-import { frame } from "../../../data";
+import { frame, receiptZone } from "../../../data";
 import { Main, muted, NotOkState, pair } from "../../../frame";
 import { rp, when } from "../../../labels";
 import { CORRECTION_BLOCKED, CORRECTION_STATE, tenderName } from "../../correction";
@@ -21,9 +20,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function Body({ params }: { params: Promise<{ receiptId: string }> }) {
   const { receiptId } = await params;
-  const d = UUID.test(receiptId) ? await frame(async (db) => ({ sheet: await correctionSheet(db, receiptId), receipt: (await getReceipt(db, receiptId)) as Receipt })) : { kind: "not-found" as const };
-  const tz = await activeZone();
+  const d = UUID.test(receiptId) ? await frame(async (db) => ({ sheet: await correctionSheet(db, receiptId), receipt: (await getReceipt(db, receiptId)) as Receipt, tz: await receiptZone(db, receiptId) })) : { kind: "not-found" as const };
   if (d.kind !== "ok") return <NotOkState d={d} title="Koreksi Metode" missing="Struk tidak ditemukan di cabang ini." />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const { sheet: s, receipt: r } = d;
   // AU-money-23: before the money of the shift is counted the whole payment can be taken back; after that a wrong amount is a refund
   const wrongAmount = r.invoice_id && !r.cancel_blocked && r.cancel?.state !== "approved";

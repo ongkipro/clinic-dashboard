@@ -111,8 +111,8 @@ describe("something to start from", () => {
       expect(r.values?.body).toBe(body);
     }
   });
-  it("the six papers of the list have a sample, without a store word or a long dash", () => {
-    expect(Object.keys(SAMPLES).sort()).toEqual(["appointment_pharmacist", "appointment_responsible_person", "clinical_authority_matrix", "sop_downtime", "sop_incident", "sop_waste"]);
+  it("the eight papers of the list have a sample, without a store word or a long dash", () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(["appointment_dpo", "appointment_pharmacist", "appointment_responsible_person", "clinical_authority_matrix", "dpia", "sop_downtime", "sop_incident", "sop_waste"]);
     expect(JSON.stringify(SAMPLES)).not.toMatch(/—|keranjang|checkout|pesanan|pembeli|pengiriman/i);
   });
   it("the sheet's heading is for the readers of the register only", async () => {
@@ -125,6 +125,7 @@ describe("something to start from", () => {
     const row = { scope: "tenant" as const, status: "missing" as const, mayAct: true, mayDecide: false };
     expect(nextStep({ ...row, area: "clinical" })).toMatch(/^Unggah dokumen yang sudah ditandatangani/);
     expect(nextStep({ ...row, area: "tax" })).toMatch(/^Unggah bukti dari ahlinya/);
+    expect(nextStep({ ...row, area: "privacy", obligationKey: "dpia" })).toMatch(/^Cetak contohnya, lengkapi, tanda tangani, lalu unggah\. Setelah itu Owner menyetujuinya/);
     expect(nextStep({ ...row, area: "privacy", obligationKey: "processor_agreement_signed" })).toMatch(/^Minta naskahnya ke KlinikMu, tanda tangani, lalu unggah\. Setelah itu Owner menyetujuinya/);
     expect(nextStep({ ...row, area: "privacy", obligationKey: "processor_agreement_signed" }, false, true)).toMatch(/^Unduh naskahnya di bawah, tanda tangani, lalu unggah\./);
   });

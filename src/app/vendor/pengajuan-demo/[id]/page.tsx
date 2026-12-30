@@ -12,11 +12,12 @@ import { Facts } from "../../../../components/templates/facts";
 import { FormColumns, FormSection } from "../../../../components/templates/form-page";
 import { buttonVariants } from "../../../../components/ui/button";
 import { SURFACE_CARD } from "../../../../components/ui/form-styles";
+import { ReadyText } from "../../../../components/ui/ready-text";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { demoApplication } from "../../../../modules/vendor/demo/demo";
 import { BRANCH_LABEL, CLEARED_WHATSAPP, CONSENT_CHANNEL, pastKeep, ROLE_LABEL, SOURCE_LABEL, STATE_LABEL, STATE_TONE, TOLD_CHANNEL } from "../../../../modules/vendor/demo/labels";
 import { formatPhone } from "../../../../lib/phone";
-import { demoAfter, demoBefore, KEEP_HOURS } from "../../../../lib/ready-messages";
+import { demoAfter, demoBefore, demoFirst, KEEP_HOURS } from "../../../../lib/ready-messages";
 import { consoleGate, vendorPool } from "../../_lib/server";
 import { Attentions, ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, whenWib } from "../../_lib/shell";
 import { ClearForm } from "./clear-form";
@@ -119,6 +120,14 @@ export default async function PengajuanDemoDetailPage({ params }: { params: Prom
               ["WhatsApp", !number ? "Data dihapus" : <a key="wa" className={LINK} href={`https://wa.me/${a.whatsapp.replace(/^\+/, "")}`} target="_blank" rel="noopener noreferrer">{formatPhone(a.whatsapp)}</a>],
               ["Email", a.email ? <a key="email" className={LINK} href={`mailto:${a.email}`}>{a.email}</a> : NONE],
             ]} />
+            {(a.state === "baru" || a.state === "dihubungi") && works && number && (
+              <ReadyText
+                name="Pesan pertama"
+                note="Isi dua pilihan jadwal sebelum dikirim. Tidak ada pesan yang dikirim otomatis dari sini."
+                text={demoFirst({ staff: gate.user.name, contact: a.contact_name, clinic: a.clinic_name, emailMissing: !a.email })}
+                phone={a.whatsapp}
+              />
+            )}
           </FormSection>
           <FormSection id="pengajuan-klinik" title="Klinik" stacked>
             <Facts rows={[

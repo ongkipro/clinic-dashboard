@@ -245,7 +245,7 @@ describe("the browser side: fragment read once, cleared at once, never rendered"
     const pw = "perahu layar menepi 2027";
     m.lookupOwnerInvite.mockResolvedValue(null);
     for (const [Form, base, gone, run] of [
-      [AcceptForm, "/undangan", "Undangan ini tidak berlaku lagi. Kalau sudah pernah Anda terima, langsung masuk. Kalau belum, minta undangan baru dari Owner atau Admin Pusat klinik Anda.", (ok: boolean | null) => m.acceptWithNewAccount.mockResolvedValueOnce(ok)],
+      [AcceptForm, "/undangan", "Undangan ini tidak berlaku lagi. Kalau sudah pernah Anda terima, langsung masuk. Kalau belum, minta undangan baru dari Owner atau Admin Pusat klinik Anda. Kalau Anda Owner pertama, minta undangan baru ke tim KlinikMu.", (ok: boolean | null) => m.acceptWithNewAccount.mockResolvedValueOnce(ok)],
       [RecoverForm, "/masuk/pulihkan", "Tautan pemulihan ini tidak berlaku lagi. Minta tautan baru dari orang yang memberikannya.", (ok: boolean | null) => m.recoverWithLink.mockResolvedValueOnce(ok ? "ok" : "gone")],
     ] as const) {
       m.formActions.length = 0;
@@ -409,7 +409,7 @@ describe("the server actions accept the posted token; one neutral answer otherwi
     expect(m.acceptWithNewAccount).toHaveBeenCalledWith(expect.anything(), expect.anything(), TOKEN, pw);
     m.acceptWithNewAccount.mockResolvedValue(null);
     expect(await invitation.acceptAction({}, form({ token: OTHER, password: pw, confirm: pw }))).toEqual({
-      error: "Undangan ini tidak berlaku lagi. Kalau sudah pernah Anda terima, langsung masuk. Kalau belum, minta undangan baru dari Owner atau Admin Pusat klinik Anda.",
+      error: "Undangan ini tidak berlaku lagi. Kalau sudah pernah Anda terima, langsung masuk. Kalau belum, minta undangan baru dari Owner atau Admin Pusat klinik Anda. Kalau Anda Owner pertama, minta undangan baru ke tim KlinikMu.",
     });
     expect(await invitation.acceptAction({}, form({ password: pw, confirm: pw }))).toMatchObject({ error: expect.stringMatching(/^Undangan ini tidak berlaku lagi\./) }); // malformed: the one neutral answer too
     // T4: an address that already has an account gets words that do not say so.

@@ -7,6 +7,7 @@ import { commercialCatalog, type CommercialRow } from "../../../../modules/catal
 import { type BranchSummary, priceBranches, type PriceBranch, priceRows, summarise } from "../../../../modules/catalog/prices/prices";
 import { offeredServices } from "../../../../modules/org/branches/branches";
 import { emptyPackageVersions } from "../../../../modules/packages/contents";
+import { stoppedItems } from "../../../../modules/packages/on-sale";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
@@ -34,7 +35,8 @@ export async function loadPriceList(cabang: string | undefined): Promise<PriceLi
     if (!branch) return { kind: "choose" as const, branches };
     const all = await priceRows(db);
     const services = new Set(await offeredServices(db, branch.id));
-    const sold = (await commercialCatalog(db)).filter((r) => r.kind !== "material");
+    const off = await stoppedItems(db);
+    const sold = (await commercialCatalog(db)).filter((r) => r.kind !== "material" && !off.has(r.itemId));
     const empty = await emptyPackageVersions(db, sold.filter((r) => r.kind === "package").map((r) => r.versionId));
     const rows = sold.map((r): PriceLine => ({
       itemId: r.itemId, kind: r.kind, code: r.code, name: r.name, normalPrice: r.normalPrice, bookingDpEnabled: r.bookingDpEnabled,

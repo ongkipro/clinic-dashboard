@@ -13,6 +13,7 @@ import { disposalView, disposeBatch, holdBatch, receiveStock, saveItem } from ".
 import { compound, type CompoundForm, compoundingOptions } from "../../src/modules/pharmacy/compounding";
 import { makeCopy, prescriptionCopy } from "../../src/modules/pharmacy/copy";
 import { addPrescriptionItem, createPrescription, getPrescription, setPrescriptionWeight, signPrescription } from "../../src/modules/pharmacy/pharmacy";
+import { setStaffName } from "../../src/modules/org/staff/staff";
 import { stepUpForTests } from "../support/step-up";
 import { clinic, type Clinic, day, key, type Person, type Product, why } from "./clinic";
 
@@ -239,5 +240,21 @@ describe("weight and the doctor's print (P17, P18)", () => {
     const x = await prescribed(cream, 10);
     await pay(x, cream, 95_000);
     expect(await why(c.as(c.DOC, (db) => makeCopy(db, key(), x.d, "beli_lain")))).toBe("ERR_VERSION_CONFLICT:paid_waiting");
+  });
+  it("0665: prescriptionCopy keeps the prescriber's name of the signing day while the printing pharmacist uses the new name", async () => {
+    const ph = await c.person("pharmacist");
+    const nameOf = async (id: string) => (await c.q(`select display_name from staff where id = $1`, [id]))[0].display_name as string;
+    const docOld = await nameOf(c.DOC.staffId);
+    const phOld = await nameOf(ph.staffId);
+    const d1 = (await prescribed(cream, 10)).d;
+    await c.as(c.OWN, (db) => setStaffName(db, c.DOC.staffId, { seen: docOld, name: "dr. Nama Baru Resep", reason: "Perbaikan nama dokter" }));
+    await c.as(c.OWN, (db) => setStaffName(db, ph.staffId, { seen: phOld, name: "apt. Nama Baru Apoteker", reason: "Perbaikan nama apoteker" }));
+    const copy1 = await c.as(ph, (db) => prescriptionCopy(db, d1));
+    expect(copy1.prescriber).toBe(docOld);
+    expect(copy1.pharmacist).toBe("apt. Nama Baru Apoteker");
+    const d2 = (await prescribed(cream, 10)).d;
+    const copy2 = await c.as(ph, (db) => prescriptionCopy(db, d2));
+    expect(copy2.prescriber).toBe("dr. Nama Baru Resep");
+    expect(copy2.pharmacist).toBe("apt. Nama Baru Apoteker");
   });
 });

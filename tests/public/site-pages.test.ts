@@ -4,6 +4,14 @@ import { createElement as el } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { appCsp } from "../../src/proxy";
+import Home, { generateMetadata as homeMeta } from "../../src/app/(public)/[slug]/page";
+import TreatmentsPageRoute from "../../src/app/(public)/[slug]/perawatan/page";
+import DoctorsPageRoute from "../../src/app/(public)/[slug]/dokter/page";
+import BranchesPageRoute from "../../src/app/(public)/[slug]/cabang/page";
+import { generateMetadata as treatmentMeta } from "../../src/app/(public)/[slug]/perawatan/[treatment]/page";
+import { GET as sitemap } from "../../src/app/(public)/[slug]/sitemap.xml/route";
+import KlinikMuClinicSite from "../../src/app/klinikmu/situs-klinik/page";
+import KlinikMuContact from "../../src/app/klinikmu/kontak/page";
 import type { PublicDoctorDto } from "../../src/modules/public-site/doctors";
 import { siteLinks } from "../../src/modules/public-site/links";
 import { normalizeLook } from "../../src/modules/public-site/look";
@@ -18,6 +26,17 @@ import { SiteRoot } from "../../src/site-designs/_root";
 import { previewHref } from "../../src/app/(app)/situs/tampilan/preview";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/server", async (real) => ({ ...(await real<object>()), connection: async () => {} }));
+vi.mock("../../src/modules/org/context/store", async (real) => ({ ...(await real<object>()), appPool: async () => ({}) }));
+vi.mock("../../src/modules/public-site/booking/open", () => ({ onlineBookingOpen: async () => false }));
+vi.mock("../../src/modules/public-site/hosts", async (real) => {
+  const hosts = await real<typeof import("../../src/modules/public-site/hosts")>();
+  return {
+    ...hosts,
+    resolveHostName: async () => ({ main: { kind: "own", name: "senja.test" } }),
+    siteUrl: (main: Parameters<typeof hosts.siteUrl>[0], path: string) => hosts.siteUrl(main, path, { CLINIC_SITE_DOMAIN: "clinics.test" }),
+  };
+});
 const shown = vi.hoisted(() => ({ site: {} as unknown, doctors: [] as unknown }));
 vi.mock("../../src/modules/public-site/db", async (real) => ({ ...(await real<object>()), resolvePublicSiteBySlug: async () => shown.site }));
 vi.mock("../../src/modules/public-site/doctors", async (real) => ({ ...(await real<object>()), resolvePublicDoctorsBySlug: async () => shown.doctors }));
@@ -48,6 +67,22 @@ const asks = (i: SiteInput): PageAsk[] => [{ page: "home" }, { page: "treatments
 const html = (i: SiteInput, ask: PageAsk) => { const m = buildPage(i, ask); return m && renderToStaticMarkup(el(SiteRoot, { mood: i.look.mood, accent: i.look.accent, bar: true, children: renderSitePage(m) })); };
 
 describe("the default design", () => {
+  it("does not preload a directory of portraits, but prioritises the profile photo", () => {
+    const doctors = Array.from({ length: 20 }, (_, i) => ({ ...doctor(`nama${i}`), photoUrl: `/api/v1/public/doctor-photo/senja/nama${i}?v=123` }));
+    const clinic = input({}, doctors);
+    const list = html(clinic, { page: "doctors" })!;
+    expect(list.match(/<img [^>]*loading="lazy"/g)).toHaveLength(20);
+    expect(list).not.toMatch(/<link [^>]*as="image"/);
+    const profile = html(clinic, { page: "doctor", slug: doctors[0].slug })!;
+    expect(profile).toMatch(/<img [^>]*fetchPriority="high"/i);
+    expect(profile).not.toContain('loading="lazy"');
+  });
+  it("prioritises the hero photo on the treatment detail page", () => {
+    const withPhoto = input({ treatments: [treatment("facial", { heroPhoto: "/media/public/senja/abc.webp", heroAlt: "Ruang facial" })] });
+    const detail = html(withPhoto, { page: "treatment", slug: "facial" })!;
+    expect(detail).toMatch(/<img [^>]*fetchPriority="high"/i);
+    expect(detail).not.toContain('loading="lazy"');
+  });
   it("says the next closure with its date and how many follow, never only that something will change", () => {
     const off = (date: string) => ({ branchSlug: "dago", date, opens: null, closes: null });
     expect(html(input(), { page: "home" })).toContain("Kamis, 31 Desember: Tutup sepanjang hari<");
@@ -135,8 +170,113 @@ describe("what is not public has no page", () => {
   });
 });
 
+describe("search and sharing on the clinic's own domain", () => {
+  const ctx = { params: Promise.resolve({ slug: "senja", treatment: "facial" }) };
+  const photo = `/media/public/senja/${"a".repeat(64)}.jpg`;
+  it("names the website on the canonical host and connects it to the clinic", () => {
+    const home = homeLd(dto(), (p) => `https://senja.test${p}`);
+    expect(home["@graph"]).toContainEqual({
+      "@type": "WebSite", name: "Klinik Senja", url: "https://senja.test/", inLanguage: "id-ID", publisher: { "@id": "https://senja.test/#klinik" },
+    });
+  });
+  it("an illustration instead of the uploaded cover keeps that photo out of home JSON-LD and share metadata", async () => {
+    const page = async (cover: string) => {
+      shown.site = { state: "published", dto: dto({ heroPhoto: photo }), look: normalizeLook({ cover }), licences: {} };
+      return { ld: JSON.stringify((await Home(ctx)).props.ld), meta: await homeMeta(ctx) };
+    };
+    const asPhoto = await page("foto");
+    expect(asPhoto.ld).toContain(`https://senja.test${photo}`);
+    expect(asPhoto.meta.openGraph?.images).toEqual([{ url: `https://senja.test${photo}`, alt: "Suasana Klinik Senja" }]);
+    const asDrawing = await page("gambar");
+    expect(asDrawing.ld).not.toContain(photo);
+    expect(JSON.stringify(asDrawing.meta.openGraph?.images)).not.toContain(photo);
+    expect(JSON.stringify(asDrawing.meta.openGraph?.images)).toMatch(/\/media\/public\/senja\/[0-9a-f]{64}\.png/);
+  });
+  it("shares the treatment's reviewed alternative text on its own photo, and no blank one", async () => {
+    const heroAlt = "Ruang perawatan dengan tempat tidur putih";
+    shown.site = { state: "published", dto: dto({ treatments: [treatment("facial", { heroPhoto: photo, heroAlt })] }), look: normalizeLook(null), licences: {} };
+    const meta = await treatmentMeta(ctx);
+    expect(meta.alternates?.canonical).toBe("https://senja.test/perawatan/facial");
+    expect(meta.openGraph?.images).toEqual([{ url: `https://senja.test${photo}`, alt: heroAlt }]);
+    shown.site = { state: "published", dto: dto({ treatments: [treatment("facial", { heroPhoto: photo, heroAlt: null })] }), look: normalizeLook(null), licences: {} };
+    const bare = await treatmentMeta(ctx);
+    expect(bare.openGraph?.images).toEqual([{ url: `https://senja.test${photo}` }]);
+  });
+  it("emits BreadcrumbList JSON-LD on clinic index pages (/perawatan, /dokter, /cabang)", async () => {
+    shown.site = { state: "published", dto: dto(), look: normalizeLook(null), licences: {} };
+    shown.doctors = [doctor("ani")];
+    const check = (ld: unknown, name: string, path: string) => expect(ld).toEqual({
+      "@context": "https://schema.org",
+      "@graph": [{ "@type": "BreadcrumbList", itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Beranda", item: "https://senja.test/" },
+        { "@type": "ListItem", position: 2, name, item: `https://senja.test${path}` },
+      ] }],
+    });
+    check((await TreatmentsPageRoute({ params: ctx.params, searchParams: Promise.resolve({}) })).props.ld, "Perawatan", "/perawatan");
+    check((await DoctorsPageRoute(ctx)).props.ld, "Dokter", "/dokter");
+    check((await BranchesPageRoute(ctx)).props.ld, "Cabang", "/cabang");
+  });
+  it("KlinikMu /situs-klinik breadcrumb JSON-LD matches visible Fitur > Situs Klinik trail and /kontak links to #website", async () => {
+    vi.stubEnv("SITE_HOST", "klinikmu.test");
+    try {
+      const ldOf = (markup: string) => JSON.parse(/<script type="application\/ld\+json">([^<]+)<\/script>/.exec(markup)![1])["@graph"] as Record<string, unknown>[];
+      const [situsCrumbs] = ldOf(renderToStaticMarkup(await KlinikMuClinicSite()));
+      expect(situsCrumbs).toEqual({
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "KlinikMu", item: "https://klinikmu.test/" },
+          { "@type": "ListItem", position: 2, name: "Fitur", item: "https://klinikmu.test/fitur" },
+          { "@type": "ListItem", position: 3, name: "Situs Klinik", item: "https://klinikmu.test/situs-klinik" },
+        ],
+      });
+      const kontakGraph = ldOf(renderToStaticMarkup(await KlinikMuContact()));
+      expect(kontakGraph).toContainEqual({
+        "@type": "ContactPage", name: "Kontak KlinikMu", inLanguage: "id-ID", url: "https://klinikmu.test/kontak", isPartOf: { "@id": "https://klinikmu.test/#website" },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("dates only the three policies whose effective date is printed, in Jakarta", async () => {
+    shown.site = { state: "published", dto: dto({ builtAt: "2026-12-20T18:00:00Z" }) };
+    shown.doctors = [doctor("ani")];
+    const xml = await (await sitemap(new Request("https://senja.test/sitemap.xml"), ctx)).text();
+    expect(xml).toContain("<loc>https://senja.test/dokter/ani</loc></url>");
+    expect(xml).not.toContain("/booking");
+    expect(xml.match(/<lastmod>/g)).toHaveLength(3);
+    for (const kind of Object.keys(legal)) expect(xml).toContain(`<loc>https://senja.test/${kind}</loc><lastmod>2026-12-21</lastmod>`);
+  });
+});
+
 describe("structured data and titles", () => {
   const url = (p: string) => `https://senja.klinikmu.test${p}`;
+  it("a lunch break overrides the weekly hours with both remaining intervals on that date only", () => {
+    const b = branch("dago", { closures: [
+      { date: "2026-12-31", opens: "12:00", closes: "13:00" },
+      { date: "2026-12-31", opens: "16:00", closes: "19:00" },
+      { date: "2027-01-01", opens: "08:00", closes: "19:00" },
+    ] });
+    const on = (date: string, opens: string, closes: string) => ({ "@type": "OpeningHoursSpecification", validFrom: date, validThrough: date, opens, closes });
+    const [place] = branchLd(dto(), b, url)["@graph"] as Record<string, unknown>[];
+    expect(place.specialOpeningHoursSpecification).toEqual([
+      on("2026-12-31", "09:00", "12:00"), on("2026-12-31", "13:00", "16:00"), on("2027-01-01", "00:00", "00:00"),
+    ]);
+  });
+  it("uses the physician's clinic membership without Person-only properties", () => {
+    const [profile] = doctorLd(dto(), { ...doctor("ani"), title: "Dokter" }, url)["@graph"] as Record<string, unknown>[];
+    expect(profile).toMatchObject({ "@type": "Physician", name: "dr. ani", memberOf: { "@id": url("/#klinik"), name: "Klinik Senja" } });
+    expect(profile).not.toHaveProperty("worksFor");
+    expect(profile).not.toHaveProperty("jobTitle");
+  });
+  it("does not repeat a branch's brand in the search title or description", () => {
+    const words = pageWords(input()).branch(branch("dago", { name: "Klinik Senja Dago", address: null }));
+    expect(words.title).toBe("Klinik Senja Dago");
+    expect(words.description).toBe("Klinik Senja Dago. Jam buka, peta, dan janji temu.");
+  });
+  it("keeps the end of the reviewed purpose even if a qualifier crosses character 155", () => {
+    const purpose = "Membantu membersihkan pori dan merawat kulit wajah sesuai kebutuhan yang dinilai dokter saat konsultasi. Perawatan ini tidak untuk semua kondisi kulit.";
+    expect(pageWords(input()).treatment(treatment("facial", { purpose })).description).toContain(purpose);
+  });
   it("one place carries its own hours and closed days; no review and no rating", () => {
     const ld = JSON.stringify(homeLd(dto(), url));
     expect(ld).toContain('"dayOfWeek":"Monday"');
@@ -234,7 +374,22 @@ describe("prices that differ by branch (B4)", () => {
     expect(procedure).toMatchObject({ "@type": "MedicalProcedure", "@id": "https://senja.test/perawatan/facial#perawatan" });
     expect(Object.keys(procedure)).not.toEqual(expect.arrayContaining(["offers"]));
     expect(procedure).not.toHaveProperty("provider");
-    expect(clinic).toMatchObject({ "@type": "MedicalClinic", availableService: { "@id": procedure["@id"] }, makesOffer: { "@type": "AggregateOffer", lowPrice: 350000, priceCurrency: "IDR" } });
+    expect(clinic).toMatchObject({ "@type": "MedicalClinic", availableService: { "@id": procedure["@id"] }, makesOffer: { "@type": "AggregateOffer", lowPrice: 350000, highPrice: 500000, offerCount: 2, priceCurrency: "IDR" } });
+    // consultation at one branch: highPrice and offerCount are unknown and omitted
+    const [, mixedClinic] = graph(at(ask, rp(350000)));
+    expect(mixedClinic.makesOffer).toMatchObject({ "@type": "AggregateOffer", lowPrice: 350000, priceCurrency: "IDR" });
+    expect(mixedClinic.makesOffer).not.toHaveProperty("highPrice");
+    expect(mixedClinic.makesOffer).not.toHaveProperty("offerCount");
+    // hidden branches: the page says "Mulai dari" the lowest price only, so neither the highest price nor the number of branches is told here
+    const hiddenBranches = at(rp(500000), rp(350000));
+    const [, hiddenClinic] = graph({ ...hiddenBranches, dto: { ...hiddenBranches.dto, sections: { treatments: true, branches: false, doctors: false } } });
+    expect(hiddenClinic.makesOffer).toMatchObject({ "@type": "AggregateOffer", lowPrice: 350000, priceCurrency: "IDR" });
+    expect(hiddenClinic.makesOffer).not.toHaveProperty("highPrice");
+    expect(hiddenClinic.makesOffer).not.toHaveProperty("offerCount");
+    // visible treatment photo is included on MedicalProcedure
+    const photo = `/media/public/senja/${"b".repeat(64)}.jpg`;
+    const [withImg] = treatmentLd(dto(), treatment("facial", { heroPhoto: photo }), (p) => `https://senja.test${p}`)["@graph"] as Record<string, unknown>[];
+    expect(withImg).toMatchObject({ "@type": "MedicalProcedure", image: `https://senja.test${photo}` });
     expect(graph(at(rp(350000), rp(350000)))[1]).toMatchObject({ makesOffer: { "@type": "Offer", price: 350000 } });
     expect(graph(at(ask, ask))[1]).not.toHaveProperty("makesOffer");
   });

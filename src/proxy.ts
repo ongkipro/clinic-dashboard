@@ -31,7 +31,7 @@ import { openAppPool } from "./db/rls/pool";
 import { appAlias, clinicRoute, type HostConfig, hostConfigFromEnv, hostKind, isPublicSitePath, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
 import { notFoundDocument, type Page } from "./lib/not-found-page";
 import { PAGE_HEADER } from "./lib/return-to";
-import { resolvePublicSiteBySlug } from "./modules/public-site";
+import { resolvePublicSiteBySlug, type ResolvedPublicSite } from "./modules/public-site";
 import { type ClinicHost, clinicHostName, clinicSiteConfig, finalDot, mainOrigin, PROBE_NONCE, PROBE_PATH, probeAnswer, resolveHostName } from "./modules/public-site/hosts";
 import { sitePageShown } from "./modules/public-site/shown";
 
@@ -172,6 +172,17 @@ function publicHeaders(response: NextResponse, csp: string): NextResponse {
 }
 
 const isRead = (request: NextRequest) => request.method === "GET" || request.method === "HEAD";
+// Sign-in shortcuts can arrive with a private query. Drop it and keep the redirect itself out of caches.
+const entryRedirect = (request: NextRequest, path: string) =>
+  NextResponse.redirect(new URL(path, request.url), {
+    status: 308,
+    headers: {
+      "cache-control": "private, no-store",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+    },
+  });
+
 const askDatabase = () => {
   const url = process.env.APP_DATABASE_URL;
   if (!url) throw new Error("APP_DATABASE_URL is not set");
@@ -224,11 +235,13 @@ async function clinicSite(request: NextRequest): Promise<NextResponse> {
   }
   if ((!clinic.serves && !clinic.broken) || request.headers.has("next-action")) return refused();
   const slug = clinic.slug;
+  let resolvedSite: ResolvedPublicSite | undefined;
+  const getSite = async () => (resolvedSite ??= await resolvePublicSiteBySlug(slug, await askDatabase()));
   // A wrong path of a published clinic leads back to its home; any other clinic looks like one that is not there. Only a page someone opens is worth the read.
   const missing = async () => {
     if (!isRead(request) || !(request.headers.get("accept") ?? "").includes("text/html")) return refused();
     try {
-      return refuse(request, (await resolvePublicSiteBySlug(slug, await askDatabase())).state === "published" ? "clinic" : "booking");
+      return refuse(request, (await getSite()).state === "published" ? "clinic" : "booking");
     } catch {
       return unavailable(request);
     }
@@ -252,8 +265,11 @@ async function clinicSite(request: NextRequest): Promise<NextResponse> {
   }
   // A treatment, doctor, branch or section this clinic does not show: a real 404, which a streamed page can no longer send.
   if (route.kind === "page") {
+    const [, area] = route.path.split("/");
     try {
-      if (!(await sitePageShown(clinic.slug, route.path, await askDatabase()))) return missing();
+      if ((area === "perawatan" || area === "dokter" || area === "cabang") && !(await sitePageShown(clinic.slug, route.path, await askDatabase(), await getSite()))) {
+        return missing();
+      }
     } catch {
       return unavailable(request);
     }
@@ -268,7 +284,7 @@ async function clinicSite(request: NextRequest): Promise<NextResponse> {
   if (pre.consentedProviders) {
     const target = eligibleTargetFromPath(route.to);
     try {
-      const site = await resolvePublicSiteBySlug(clinic.slug, await askDatabase());
+      const site = await getSite();
       const routeVisible =
         target !== null &&
         site.state === "published" &&
@@ -304,11 +320,12 @@ export async function proxy(request: NextRequest) {
   if (own === "booking" && isPublicSitePath(request.nextUrl.pathname)) return oldAddress(request, request.nextUrl.pathname);
   // G-23: the vendor host's bare root opens the console instead of an empty 404 (the booking host's root stays refused).
   if (request.nextUrl.pathname === "/" && own === "vendor") {
-    return NextResponse.redirect(new URL("/vendor", request.url), 308);
+    if (!isRead(request) || request.headers.has("next-action")) return refused();
+    return entryRedirect(request, "/vendor");
   }
   // Words people type for the sign-in (/login, /lupa-password): the app host leads them to the real page.
   const alias = request.method === "GET" && own === "app" ? appAlias(request.nextUrl.pathname) : undefined;
-  if (alias) return NextResponse.redirect(new URL(alias, request.url), 308);
+  if (alias) return entryRedirect(request, alias);
   const decision = resolveRequest(config(), request.headers.get("host"), request.nextUrl.pathname);
   if (!decision.allow) return refused();
   const method = request.method.toUpperCase();
@@ -320,6 +337,11 @@ export async function proxy(request: NextRequest) {
     const pathname = request.nextUrl.pathname;
     if (request.headers.has("next-action")) return refused();
     if (method !== "GET" && method !== "HEAD" && !pathname.startsWith("/api/v1/")) return refused();
+    if (pathname.startsWith("/_next/static/")) {
+      const response = NextResponse.next();
+      response.headers.set("x-content-type-options", "nosniff");
+      return response;
+    }
     const nonce = newNonce();
     const csp = publicBaseCsp(nonce);
     return publicHeaders(NextResponse.next({ request: { headers: withCsp(request, csp, nonce) } }), csp);
@@ -370,6 +392,7 @@ export async function proxy(request: NextRequest) {
     // No includeSubDomains: the site may sit on the apex domain, whose other names are not this app's to pin.
     response.headers.set("strict-transport-security", "max-age=31536000");
     response.headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    if (process.env.DEPLOY_ENV !== "production") response.headers.set("x-robots-tag", "noindex, nofollow");
     return response;
   }
   if (decision.host === "app") {

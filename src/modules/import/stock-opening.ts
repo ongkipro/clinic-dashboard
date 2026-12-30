@@ -10,7 +10,7 @@ import { lockClinic, runCommand, type Json } from "../../lib/command";
 import { itemOptions, listItems } from "../inventory/stock";
 import { assertProductionGoLive } from "../vendor/profile/profile";
 import { ImportRowError, rowError } from "./row-error";
-import { isIsoDate, parseQtyId, parseRupiah, parseSheet, STOCK_REQUIRED, type SheetIssue } from "./sheet";
+import { isIsoDate, parseQtyId, parseRupiah, parseSheet, STOCK_COLUMNS, STOCK_REQUIRED, type SheetIssue } from "./sheet";
 
 export type StockImportRow = { rowNo: number; code: string; batchNo: string; expiry: string; quantity: string; unitCost: number; unit: string | null };
 
@@ -26,7 +26,7 @@ function isoOf(raw: string): string | null {
 }
 
 export function readStockSheet(text: string): { ok: true; rows: StockImportRow[] } | { ok: false; issues: SheetIssue[] } {
-  const sheet = parseSheet(text, STOCK_REQUIRED);
+  const sheet = parseSheet(text, STOCK_REQUIRED, STOCK_COLUMNS);
   if (!sheet.ok) return sheet;
   const issues: SheetIssue[] = [];
   const rows: StockImportRow[] = [];

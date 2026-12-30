@@ -19,7 +19,7 @@ export type RegisterPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: string }
   // filter: null = Perlu diurus, "semua" = the whole register, else one status. counts: of everything this role reads.
-  | { kind: "ok"; rows: RegisterRow[]; filter: string | null; counts: Partial<Record<EvidenceStatus, number>>; due: number; missing: number; total: number; papers: PapersDue | null }; // null: this role does not read Dokumen Cabang
+  | { kind: "ok"; rows: RegisterRow[]; filter: string | null; counts: Partial<Record<EvidenceStatus, number>>; due: number; missing: number; holding: number; total: number; papers: PapersDue | null }; // null: this role does not read Dokumen Cabang
 export type PapersDue = { past: number; soon: number; report: number };
 
 // What Dokumen Cabang shows in red and amber: a paper that ended or ends within 60 days, and a change of doctor not reported yet.
@@ -47,7 +47,9 @@ export async function loadRegister(status: string | undefined): Promise<Register
   // Who may act on items (Owner all, the facility head clinical, Finance tax) sees their own work first; Admin Pusat and the auditor act on none and see what is due for the clinic.
   const acts = rows.some((r) => r.mayAct);
   const due = rows.filter((r) => isDue(r) && (!acts || r.mayAct));
-  return { kind: "ok", rows: filter === null ? due : filter === "semua" ? rows : rows.filter((r) => r.status === filter), filter, counts, due: due.length, missing: rows.filter((r) => r.scope === "tenant" && r.status === "missing" && (!acts || r.mayAct)).length, total: rows.length, papers };
+  const missingRows = rows.filter((r) => r.scope === "tenant" && r.status === "missing" && (!acts || r.mayAct));
+  const holding = missingRows.filter((r) => r.gates.includes("clinical_go_live") || r.gates.includes("real_patient_go_live")).length;
+  return { kind: "ok", rows: filter === null ? due : filter === "semua" ? rows : rows.filter((r) => r.status === filter), filter, counts, due: due.length, missing: missingRows.length, holding, total: rows.length, papers };
 }
 
 export type ItemPage =

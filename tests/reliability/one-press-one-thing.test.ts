@@ -5,7 +5,8 @@ import { resolveContext } from "../../src/modules/org/identity";
 import { createDepot } from "../../src/modules/inventory/depots/depots";
 import { issueRefill, requestRefill } from "../../src/modules/inventory/rooms";
 import { publish } from "../../src/modules/catalog/catalog";
-import { openIntake } from "../../src/modules/clinical/intake/intake";
+import { openIntake, visitIntake } from "../../src/modules/clinical/intake/intake";
+import { examSheet, openExam } from "../../src/modules/clinical/exam/exam";
 import { prepareDispensing } from "../../src/modules/pharmacy/pharmacy";
 import { setKekRingForTests } from "../../src/lib/keys/runtime";
 import { goodsWorld, type GoodsWorld, key, type Person } from "../support/goods-world";
@@ -23,12 +24,14 @@ const { labelAction } = await import("../../src/app/(app)/apotek/actions");
 const { holdAction, saveItemAction } = await import("../../src/app/(app)/stok/actions");
 const { supplierAction } = await import("../../src/app/(app)/pembelian/actions");
 const { saveAction } = await import("../../src/app/(app)/pendampingan/actions");
+const { INTAKE_STALE_VERSION } = await import("../../src/app/(app)/pendampingan/labels");
+const { INTAKE_QUESTION } = await import("../../src/app/(app)/pemeriksaan/safety");
 const { createLeadAction } = await import("../../src/app/(app)/lead/actions");
 
 let w: GoodsWorld;
 beforeAll(async () => { w = await goodsWorld("Satu Tekan"); io.pool = w.app; setKekRingForTests({ current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) }); }, 300_000);
 afterAll(() => { setKekRingForTests(undefined); return w?.close(); });
-type S = { n?: number; error?: string; ok?: string };
+type S = { n?: number; error?: string; ok?: string; shown?: string };
 async function press(act: (p: S, f: FormData) => Promise<S>, p: Person, k: string, o: Record<string, string | string[]>): Promise<S> {
   const context = await resolveContext(w.app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
   io.rc = { kind: "ok", active: { context } };
@@ -79,10 +82,48 @@ describe("a second press with the same key and another choice", () => {
   });
   it("Simpan Draf: other goals of the patient are refused, not dropped under \"Draf tersimpan\"", async () => {
     const v = await visit(), { intakeId } = await w.as(w.BC, (db) => openIntake(db, key(), v));
-    const k = key(), f = { intake: intakeId, visit: v, intent: "save", complaint: "Kulit kusam" };
+    const shown = (await w.as(w.BC, (db) => visitIntake(db, v))).intake!.version;
+    const k = key(), f = { intake: intakeId, visit: v, intent: "save", complaint: "Kulit kusam", shown };
     expect(await press(saveAction, w.BC, k, { ...f, hope: "Kulit lebih cerah" })).toMatchObject({ n: 4, ok: "Draf tersimpan." });
     expect(await press(saveAction, w.BC, k, { ...f, hope: "Kulit lebih cerah" })).toMatchObject({ n: 4, ok: "Draf tersimpan." });
     expect(await press(saveAction, w.BC, k, { ...f, hope: "Bekas jerawat hilang" })).toMatchObject({ n: 3, error: expect.stringMatching(/Muat ulang halaman/) });
+  });
+  it("Row 1b: emptied safety question blocks send with returned shown, removed fact is absent on examSheet, post without kinds removes nothing", async () => {
+    const DOC = await w.person(w, "doctor");
+    const v = await visit(), { intakeId } = await w.as(w.BC, (db) => openIntake(db, key(), v));
+    const v0 = (await w.as(w.BC, (db) => visitIntake(db, v))).intake!.version;
+    const kinds = "allergy,medication,pregnancy,condition,skincare,prior_treatment,note";
+    // Save with answered safety questions and a condition
+    const s1 = await press(saveAction, w.BC, key(), {
+      intake: intakeId, visit: v, intent: "save", complaint: "Jerawat", kinds, shown: v0,
+      ans_allergy: "no", ans_medication: "no", ans_pregnancy: "no", fact_condition: "Asma ringan",
+    });
+    expect(s1).toMatchObject({ ok: "Draf tersimpan.", shown: expect.any(String) });
+    // Stale shown is refused with INTAKE_STALE_VERSION
+    expect(await press(saveAction, w.BC, key(), { intake: intakeId, visit: v, intent: "save", complaint: "Lama", kinds, shown: v0 })).toMatchObject({ error: INTAKE_STALE_VERSION });
+    // Post without kinds removes nothing
+    const sKeep = await press(saveAction, w.BC, key(), { intake: intakeId, visit: v, intent: "save", complaint: "Jerawat", shown: s1.shown! });
+    expect(sKeep).toMatchObject({ ok: "Draf tersimpan.", shown: expect.any(String) });
+    expect((await w.as(w.BC, (db) => visitIntake(db, v))).intake!.facts.map((x) => x.kind)).toContain("condition");
+    // Empty allergy (safety question) and condition, press Kirim ke Dokter -> saved, not sent, question named, new shown returned
+    const s2 = await press(saveAction, w.BC, key(), {
+      intake: intakeId, visit: v, intent: "send", send_key: key(), complaint: "Jerawat", kinds, shown: sKeep.shown!,
+      ans_medication: "no", ans_pregnancy: "no",
+    });
+    expect(s2.error).toContain("Draf tersimpan, tetapi belum terkirim.");
+    expect(s2.error).toContain(INTAKE_QUESTION.allergy.ask);
+    expect(s2.shown).toBeTruthy();
+    expect((await w.as(w.BC, (db) => visitIntake(db, v))).intake!.facts.map((x) => x.kind)).toEqual(["medication", "pregnancy"]);
+    // Answer allergy and send with returned shown -> sent; examSheet shows no removed condition
+    const s3 = await press(saveAction, w.BC, key(), {
+      intake: intakeId, visit: v, intent: "send", send_key: key(), complaint: "Jerawat", kinds, shown: s2.shown!,
+      ans_allergy: "no", ans_medication: "no", ans_pregnancy: "no",
+    });
+    expect(s3).toMatchObject({ ok: "Terkirim ke dokter. Dokter melihat intake ini di pemeriksaan." });
+    await w.as(DOC, (db) => openExam(db, key(), v));
+    const sheet = await w.as(DOC, (db) => examSheet(db, v));
+    expect(sheet.intake?.facts.some((x) => x.kind === "condition")).toBe(false);
+    expect(sheet.intake?.facts.map((x) => x.kind).sort()).toEqual(["allergy", "medication", "pregnancy"]);
   });
   it("Pemasok: another delivery time is refused, not dropped under a page that says saved", async () => {
     const k = key(), f = { supplier: w.supplier, name: "PT Pemasok Tekan", active: "on", return_days: "" };

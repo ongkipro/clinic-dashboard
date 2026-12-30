@@ -5,7 +5,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { activeZone } from "../../active-zone";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { DataTable, pageOf, Pager } from "../../../../components/templates/data-table";
 import { PersonCell } from "../../../../components/templates/person";
@@ -37,11 +36,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sp = await searchParams;
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const d = await loadShifts({ branch: s("cabang"), state: s("status") });
-  const tz = await activeZone();
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <PermissionState title={TITLE} object="tutup kasir" page="/kasir/tutup" role={d.role} />;
   if (d.kind !== "ok") return <ListPage as="section" title={TITLE} state={{ kind: "empty", message: "Pilih cabang dulu untuk membuka halaman ini.", action: "Ganti Cabang", actionHref: "/saya/cabang" }} />;
-  const l = d.l;
+  const { l, tz, zones } = d;
+  const zoneOf = (id: string) => zones?.[id] ?? tz;
   const wide = !["manager", "fo_cashier"].includes(l.role);
   // AU-money-15: the day a shift was opened, and its cashier.
   // lazy: cash_shift_list answers with every shift, so this narrows what was read; give the function both once a clinic has thousands of them.
@@ -49,7 +48,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const day = /^\d{4}-\d{2}-\d{2}$/.test(s("tanggal") ?? "") ? s("tanggal")! : "";
   const cashiers = [...new Map(l.rows.map((r) => [r.cashier.id, nameParts(r.cashier.name)[0]])).entries()].sort((a, b) => a[1].localeCompare(b[1], "id"));
   const cashier = cashiers.find(([id]) => id === s("kasir")) ?? null;
-  const rows = l.rows.filter((r) => (!day || todayAt(tz, new Date(r.opened_at)) === day) && (!cashier || r.cashier.id === cashier[0]));
+  const rows = l.rows.filter((r) => (!day || todayAt(zoneOf(r.branch.id), new Date(r.opened_at)) === day) && (!cashier || r.cashier.id === cashier[0]));
   const now = { cabang: d.branch ?? "", status: d.state ?? "", tanggal: day, kasir: cashier?.[0] ?? "" };
   const to = (o: Partial<typeof now> & { hal?: string }) => { const p = new URLSearchParams(Object.entries({ ...now, ...o }).filter(([, x]) => x)); return p.size > 0 ? `/kasir/tutup?${p}` : "/kasir/tutup"; };
   const shown = pageOf(rows, sp.hal, 15);
@@ -108,8 +107,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             const [name, role] = nameParts(r.cashier.name);
             return <span className="grid min-w-24 @min-[40rem]:min-w-32 @min-[28rem]:@max-[40rem]:[&_[data-slot=avatar]]:hidden"><PersonCell name={name} detail={wide ? r.branch.name : role} href={`/kasir/tutup/${r.id}`} /></span>;
           } },
-          { id: "dibuka", label: "Dibuka", cell: (r) => <><Moment tz={tz} iso={r.opened_at} />{r.auto_opened && <span className="block text-xs text-muted-foreground">dibuka otomatis</span>}</> },
-          { id: "ditutup", label: "Ditutup", cell: (r) => (r.closed_at ? <Moment tz={tz} iso={r.closed_at} /> : "Belum ditutup"), off: (r) => !r.closed_at },
+          { id: "dibuka", label: "Dibuka", cell: (r) => <><Moment tz={zoneOf(r.branch.id)} iso={r.opened_at} />{r.auto_opened && <span className="block text-xs text-muted-foreground">dibuka otomatis</span>}</> },
+          { id: "ditutup", label: "Ditutup", cell: (r) => (r.closed_at ? <Moment tz={zoneOf(r.branch.id)} iso={r.closed_at} /> : "Belum ditutup"), off: (r) => !r.closed_at },
           { id: "modal", label: "Modal awal", numeric: true, cell: (r) => noWrap(rp(r.opening_float)) },
           ...(wide ? [{ id: "selisih", label: "Selisih", numeric: true, cell: (r: ShiftRow) => (r.difference == null ? "-" : r.difference === 0 ? "Cocok" : noWrap(`${r.difference < 0 ? "−" : "+"}${rp(Math.abs(r.difference))}`)), off: (r: ShiftRow) => r.difference == null }] : []),
           { id: "status", label: "Status", cell: (r) => (

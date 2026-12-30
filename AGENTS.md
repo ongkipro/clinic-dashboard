@@ -6,7 +6,7 @@ Repository rules for AI coding agents. Canonical development documentation (spec
 
 - Purpose: multi-tenant SaaS for Indonesian beauty clinics (1 tenant = 1 brand = 1 PT, 1–5 branches): staff operations, RME, cashier, packages/balance, stock, commission, WhatsApp CRM, accounting, SATUSEHAT.
 - Codebase: built from zero (DECISION P-09); do not copy code, schema or tests from `~/Projects/kliniknuma` (read-only reference only).
-- UI: full Apple style, light only (`DESIGN.md`, `../clinic-dashboard-docs/spec/10`, `../clinic-dashboard-docs/spec/UX-CONCEPT-APPLE-STYLE.md`, brief `design/brief.md`); review screens against the HIG rules captured there.
+- UI: the look is Volum Admin, light only: white pages and cards on a cool tinted frame, near-black ink, one accent colour. `DESIGN.md`, section Direction, describes it and wins over every other text about the look. The clinic app and the vendor console are built from one part library, `src/components` (`DEC-384`). Rules for contrast and accent: `../clinic-dashboard-docs/spec/10`; brief: `design/brief.md`. Phones keep the tab bar, sheets and safe areas of Apple's guidelines (HIG); `../clinic-dashboard-docs/spec/UX-CONCEPT-APPLE-STYLE.md` tells where they come from; its type scale, control sizes and desktop layout are superseded.
 - Stack: Next.js App Router + TypeScript, PostgreSQL 16 + Drizzle, Better Auth, Tailwind v4 + shadcn/ui, Vitest + Playwright, pnpm, Docker + Coolify, Cloudflare (`../clinic-dashboard-docs/spec/15-DEVOPS-CICD-MIGRATIONS.md` §2).
 - Language: UI in Bahasa Indonesia (not Malay); code, docs and commit messages in English.
 

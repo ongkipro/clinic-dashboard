@@ -81,6 +81,12 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const sorted = [...p.rows].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
   const clinic = sorted.filter((r) => r.scope === "tenant"), vendor = sorted.filter((r) => r.scope === "vendor");
   const missing = p.filter === null ? p.missing : 0;
+  const holding = p.filter === null ? p.holding : 0;
+  const missingLine = holding === 0
+    ? `${missing} kewajiban belum ada buktinya. Tidak mendesak: yang terkunci hanya fitur yang memerlukannya. `
+    : holding === missing
+      ? `${missing} kewajiban belum ada buktinya. Semuanya harus disetujui sebelum klinik melayani pasien asli. `
+      : `${missing} kewajiban belum ada buktinya. ${holding} di antaranya harus disetujui sebelum klinik melayani pasien asli; yang lain hanya mengunci fiturnya sendiri. `;
   return (
     <ListPage as="section" title={TITLE} subtitle={SUBTITLE} filters={state.kind === "rows" ? undefined : filters} state={state}>
       {(clinic.length > 0 || p.filter === null) && (
@@ -97,7 +103,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         </FormSection>
       )}
       {missing > 0 && (
-        <p className="m-0 text-sm text-muted-foreground">{`${missing} kewajiban belum ada buktinya. Tidak mendesak: yang terkunci hanya fitur yang memerlukannya. `}<Link href="/kepatuhan?status=missing" prefetch={false} className="font-medium text-primary underline-offset-2 hover:underline">Lihat daftarnya</Link></p>
+        <p className="m-0 text-sm text-muted-foreground">{missingLine}<Link href="/kepatuhan?status=missing" prefetch={false} className="font-medium text-primary underline-offset-2 hover:underline">Lihat daftarnya</Link></p>
       )}
       {vendor.length > 0 && (clinic.length > 0
         ? <Disclosure summary="Diurus KlinikMu, klinik hanya melihat statusnya" count={vendor.length}><Duties label="Kewajiban KlinikMu" rows={vendor} /></Disclosure>

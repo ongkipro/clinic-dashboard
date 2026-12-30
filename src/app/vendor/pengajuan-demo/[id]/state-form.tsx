@@ -18,7 +18,7 @@ import { usePostHere } from "../../_lib/use-post";
 export function StateForm({ id, state, quiet = false }: { id: string; state: DemoState; quiet?: boolean }) {
   const { busy, run, refresh, setError, alert } = usePostHere();
   const [seen, setSeen] = useState(state); // as in FollowForm: shown or saved here, never changed by a refresh
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
   return (
     <FormSection id="pengajuan-ubah" title="Ubah status" action={<StatusBadge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</StatusBadge>}>
       <Disclosure summary="Ganti Status atau Tulis Catatan">
@@ -26,6 +26,7 @@ export function StateForm({ id, state, quiet = false }: { id: string; state: Dem
           method="post"
           className="grid min-w-0 gap-4 pt-3"
           aria-label="Ubah status"
+          onChange={() => setSaved("")}
           onSubmit={(e) => {
             e.preventDefault();
             if (busy) return;
@@ -33,11 +34,11 @@ export function StateForm({ id, state, quiet = false }: { id: string; state: Dem
             const f = new FormData(form);
             const to = String(f.get("state") ?? "") as DemoState;
             const note = String(f.get("note") ?? "").trim();
-            setSaved(false);
+            setSaved("");
             if (to === seen && !note) return setError("Pilih status lain, atau tulis catatan tindak lanjut.");
             run("demo-application-set", { id, state: to, expected: seen, note }, () => {
               setSeen(to);
-              setSaved(true);
+              setSaved(to === seen ? "Catatan disimpan." : note ? "Status dan catatan disimpan." : "Status disimpan.");
               const field = form.elements.namedItem("note") as HTMLTextAreaElement;
               if (field.value.trim() === note) field.value = ""; // written into the history; what was typed meanwhile stays
               refresh();
@@ -45,7 +46,7 @@ export function StateForm({ id, state, quiet = false }: { id: string; state: Dem
           }}
         >
           {alert}
-          {saved && <Notice tone="success">Status dan catatan disimpan.</Notice>}
+          {saved && <Notice tone="success">{saved}</Notice>}
           <Field id="pengajuan-status" label="Status">
             {(c) => (
               <NativeSelect {...c} name="state" defaultValue={state}>

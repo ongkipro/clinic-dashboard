@@ -1,6 +1,8 @@
 // One line under a found patient's name: No. RM, birth year, masked phone, branch, and the tagihan that was searched for.
 import type { FoundPatient } from "../../modules/patients/search/search";
 
+export const MORE_PATIENTS = "Masih ada hasil lain. Ketik lebih lengkap untuk mempersempit.";
+
 const rp = (n: number) => `Rp${new Intl.NumberFormat("id-ID").format(n)}`;
 export const patientLine = (p: FoundPatient) => [
   p.mrn, String(p.birthYear), p.maskedPhone, p.branch,

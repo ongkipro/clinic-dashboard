@@ -164,8 +164,9 @@ export async function bindResidencyContext(
   );
 }
 
-// Deploy/migration-owner-only attestation: compares effectiveResidencyConfig(env) against the locked
-// vendor_profile.storage_locations row and stamps residency_attestations(id=1). Never granted to clinic_app.
+// Deploy/migration-owner-only attestation (called by src/db/storage-confirm.ts): compares
+// effectiveResidencyConfig(env) against the locked vendor_profile.storage_locations row and stamps
+// residency_attestations(id=1). Never granted to clinic_app.
 export type AttestResult = {
   matched: boolean;
   mismatches: { kind: string; problem: string }[];

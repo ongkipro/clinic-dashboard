@@ -13,6 +13,7 @@ import type { VersionRow } from "../../../../modules/catalog/catalog";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { packageTerms } from "../../../../modules/packages/terms";
 import { PhotoForm } from "../../_foto/photo-form";
+import { SaleForm } from "../../layanan/paket/forms";
 import { CONTENT_EDITORS, loadItem } from "../data";
 import { WithdrawPending } from "../forms";
 import { BranchPriceTab } from "../harga-cabang/summary";
@@ -23,6 +24,7 @@ import { KIND_ICON, RefusedPage, VersionList } from "../page-parts";
 export const metadata: Metadata = { title: "Item Katalog" };
 const STOCK_ADDERS = new Set(["pharmacist", "purchasing", "admin_pusat"]); // stock_context can_edit_items
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const dayFmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
 function Clinical({ v }: { v: VersionRow }) {
   return (
@@ -98,16 +100,42 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       </div>
     ),
   });
-  if (c && p.stocked !== undefined) sections.push({
+  if (c && p.item.kind === "package") sections.push({
+    id: "penjualan",
+    label: "Penjualan",
+    side: true,
+    content: (
+      <div className="grid min-w-0 gap-3">
+        <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {!p.stopped
+            ? empty ? "Paket ini belum bisa dijual karena isinya belum diatur." : "Paket ini sedang dijual."
+            : p.stopped.since && p.stopped.by_name && p.stopped.reason
+              ? `Dihentikan ${dayFmt.format(new Date(p.stopped.since))} oleh ${p.stopped.by_name}: ${p.stopped.reason}`
+              : "Paket ini tidak dijual."}
+        </p>
+        {p.canEdit && (
+          <div className="flex min-w-0 flex-wrap items-start gap-2">
+            <SaleForm ctx={p.ctx} item={p.item.id} name={title} onSale={!p.stopped} />
+          </div>
+        )}
+      </div>
+    ),
+  });
+  if (c && (p.stocked !== undefined || (goods && p.stopped))) sections.push({
     id: "stok",
     label: "Stok",
     side: true,
-    content: p.stocked ? <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/stok/item/${p.stocked}`} className="no-underline"><Boxes />Lihat Stok</Link></Button> : (
+    content: p.stocked ? (
+      <div className="grid min-w-0 gap-3">
+        {p.stopped && <p className="m-0 text-sm text-muted-foreground">Item ini dinonaktifkan di Master Item, jadi tidak ditawarkan.</p>}
+        <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/stok/item/${p.stocked}`} className="no-underline"><Boxes />Lihat Stok</Link></Button>
+      </div>
+    ) : p.stocked === null ? (
       <div className="grid min-w-0 gap-3">
         <p className="m-0 text-sm text-muted-foreground">{`Stoknya belum dicatat, jadi belum bisa dipesan, diterima, atau diserahkan.${STOCK_ADDERS.has(p.role) ? "" : " Apoteker, Pembelian, atau Admin Pusat menambahkannya di Master Item."}`}</p>
         {STOCK_ADDERS.has(p.role) && <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/stok/item/baru?katalog=${p.item.id}`} className="no-underline"><Boxes />Catat Stoknya</Link></Button>}
       </div>
-    ),
+    ) : <p className="m-0 text-sm text-muted-foreground">Item ini dinonaktifkan di Master Item, jadi tidak ditawarkan.</p>,
   });
   if (goods && p.canEdit) sections.push({ id: "foto", label: "Foto", side: true, content: <div className="justify-self-start"><PhotoForm kind="item" id={p.item.id} name={title} file={p.photo} ctx={p.ctx} /></div> });
   if (p.prices) sections.push({ id: "harga-cabang", label: "Harga Cabang", side: true, content: <BranchPriceTab itemId={p.item.id} prices={p.prices} canEdit={p.role === "owner"} /> });
@@ -149,7 +177,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       avatar={KIND_ICON[p.item.kind]}
       picture={goods ? p.photo : undefined}
       subtitle={`${KIND_LABEL[p.item.kind]} · ${p.item.code}`}
-      status={pending || c?.pendingReview ? { tone: "warning", label: reviewLabel(pending) } : c && empty ? { tone: "warning", label: "Isi paket belum diatur" } : c ? { tone: "success", label: "Aktif" } : undefined}
+      status={pending || c?.pendingReview ? { tone: "warning", label: reviewLabel(pending) } : p.stopped ? { tone: "locked", label: p.item.kind === "material" ? "Nonaktif" : "Tidak dijual" } : c && empty ? { tone: "warning", label: "Isi paket belum diatur" } : c ? { tone: "success", label: "Aktif" } : undefined}
       primaryAction={p.canEdit && !pending && !c?.pendingReview ? { label: "Ubah", icon: <Pencil />, href: p.item.kind === "service" ? `/layanan/${p.item.id}/ubah` : `/katalog/${p.item.id}/ubah` } : undefined}
       sections={sections}
     />

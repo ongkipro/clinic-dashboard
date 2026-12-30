@@ -11,8 +11,9 @@ import { templateTitle } from "../../../modules/messaging/template-drafts";
 import { promoWarnings } from "../../../modules/public-site/rules/promo-message";
 
 export const PAGE_ROLES = new Set(["owner", "admin_pusat", "marketing", "auditor"]);
+export type KampanyeTemplate = Workspace["templates"][number] & { body: string | null };
 // promoNotes: what the promo texts of the templates offered here say against the promotion list (q-privacy-15); a warning, never a refusal
-export type Kampanye = Workspace & { ctx: RenderedContext; promoNotes: { id: string; name: string; notes: string[] }[] };
+export type Kampanye = Omit<Workspace, "templates"> & { templates: KampanyeTemplate[]; ctx: RenderedContext; promoNotes: { id: string; name: string; notes: string[] }[] };
 
 export async function loadKampanye() {
   const rc = await requestContext();
@@ -23,10 +24,11 @@ export async function loadKampanye() {
     return await withTenantContext(await appPool(), c, async (db) => {
       const w = await campaignWorkspace(db);
       // the review request goes out only from the daily scan, the same for everyone (rulebook 189; 0246 refuses it in the queue)
-      const templates = w.templates.filter((t) => t.name !== "ajakan_ulasan").map((t) => ({ ...t, name: templateTitle(t.name) }));
+      const rawTemplates = w.templates.filter((t) => t.name !== "ajakan_ulasan");
+      const bodies = rawTemplates.length > 0 ? new Map((await templateList(db) as { templates: { id: string; body: string }[] }).templates.map((t) => [t.id, t.body])) : new Map<string, string>();
+      const templates: KampanyeTemplate[] = rawTemplates.map((t) => ({ ...t, name: templateTitle(t.name), body: bodies.get(t.id) ?? null }));
       const campaigns = w.campaigns.map((x) => ({ ...x, template_name: x.template_name && templateTitle(x.template_name) }));
-      const bodies = templates.length > 0 ? new Map((await templateList(db) as { templates: { id: string; body: string }[] }).templates.map((t) => [t.id, t.body])) : new Map<string, string>();
-      const promoNotes = templates.map((t) => ({ id: t.id, name: t.name, notes: promoWarnings(bodies.get(t.id) ?? "") })).filter((x) => x.notes.length > 0);
+      const promoNotes = templates.map((t) => ({ id: t.id, name: t.name, notes: promoWarnings(t.body ?? "") })).filter((x) => x.notes.length > 0);
       return { kind: "ok" as const, d: { ...w, campaigns, templates, promoNotes, ctx: renderedContext(c) } satisfies Kampanye };
     });
   } catch (e) {

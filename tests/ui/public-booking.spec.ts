@@ -289,7 +289,7 @@ async function run() {
       const done = (await page.locator('section[aria-labelledby="h-confirmed"]').textContent()) ?? "";
       flow.push(["done_names_treatment_branch_and_time", done.includes(seed.treatmentName) && /Cabang Kemang/.test(done) && /\d{2}\.\d{2} WIB/.test(done)]);
       flow.push(["done_has_no_step_bar", !(await page.content()).includes("Langkah membuat janji")]);
-      flow.push(["g01_step4_reaches_done", /Referensi: \S+/.test((await page.locator('section[aria-labelledby="h-confirmed"]').textContent()) ?? "")]);
+      flow.push(["g01_step4_reaches_done", /sebutkan nama dan nomor WhatsApp/.test(done) && !/Referensi:/.test(done)]);
       // No WhatsApp sender is wired (src/lib/sending.ts): the confirmation promises no message.
       flow.push(["done_promises_no_message", !/akan mengirimkan/.test((await page.locator('section[aria-labelledby="h-confirmed"]').textContent()) ?? "")]);
       const step4 = stale.url();

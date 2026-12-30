@@ -160,13 +160,15 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
               {i.transfers.length > 0 && <p className="m-0 text-sm">{i.transfers.map((t) => `Transfer ${rupiah(t.amount)} tanggal ${day(t.received_on)} sedang dicocokkan KlinikMu.`).join(" ")}</p>}
               {i.attempts.length > 0 && (
                 <ul className="m-0 grid list-none gap-2 p-0" aria-label={`Pembayaran ${i.number}`}>
-                  {i.attempts.map((a) => (
+                  {i.attempts.map((a) => {
+                    const past = a.state === "pending" && Date.parse(a.expires_at) < now;
+                    return (
                     <li key={a.id} className={card}>
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                         <span className="font-medium">{`${CHANNEL[a.channel] ?? a.channel} · ${a.reff_id}`}</span>
-                        <span className={muted}>{ATTEMPT[a.state] ?? a.state}</span>
+                        <span className={muted}>{past ? "Batas bayar lewat · menunggu kepastian dari AutoLaris" : (ATTEMPT[a.state] ?? a.state)}</span>
                       </div>
-                      {a.state === "pending" && a.instruction && (
+                      {a.state === "pending" && !past && a.instruction && (
                         <div className="grid min-w-0 content-start gap-1">
                           {a.instruction.virtual_account && (
                             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -186,7 +188,8 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
                         </div>
                       )}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
               {i.payments.length > 0 && (
@@ -200,7 +203,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
               )}
               <Potong d={d} i={i} today={today} open={open !== undefined} />
               {i.state === "issued" && i.payable > 0 && payable && !open && (
-                <BayarForm ctx={d.ctx} invoice={i.id} number={i.number} channels={offered(i.payable)} />
+                <BayarForm ctx={d.ctx} invoice={i.id} number={i.number} channels={offered(i.payable)} payable={i.payable} />
               )}
               {i.state === "issued" && late && <p className={muted}>{`Batas bayar pembayaran sebelumnya sudah lewat, tetapi hasilnya masih menunggu kepastian dari AutoLaris; pembayaran baru belum bisa dibuat. ${
                 d.bank_account ? "Bila belum membayar, pakai transfer bank di halaman ini. Bila sudah membayar, hubungi KlinikMu." : "Hubungi KlinikMu."}`}</p>}

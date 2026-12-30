@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { ListPage, PageTitle, RowList } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { activeZone } from "../../active-zone";
 import { NoBranch } from "../../ruang/no-branch";
 import { amount, BLOCK_LABEL, CONDITION_LABEL, day, when } from "../../ruang/sisa/labels";
 import { emptyShelf } from "../empty";
@@ -21,6 +22,7 @@ async function Body() {
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "pengembalian bahan", page: "/apotek/pengembalian", role: d.role }} />;
   if (d.kind === "no-branch") return <NoBranch title={TITLE} />;
+  const tz = await activeZone();
   const { returns, depots } = d.list;
   return (
     <DecideProvider>
@@ -39,7 +41,7 @@ async function Body() {
                       <StatusBadge tone={r.condition === "unopened" ? "neutral" : "warning"}>{CONDITION_LABEL[r.condition]}</StatusBadge>
                     </div>
                     <p className="m-0 text-sm [overflow-wrap:anywhere]">{r.lines.map((l) => `${r.lines.length > 1 ? `${l.name}: ` : ""}Batch ${l.batch_no}, kedaluwarsa ${day(l.expiry)}`).join("; ")}</p>
-                    <p className={muted}>{[`Dari ${r.room}`, r.proposed_by ? `dicatat ${r.proposed_by}` : null, when(r.proposed_at)].filter(Boolean).join(" · ")}</p>
+                    <p className={muted}>{[`Dari ${r.room}`, r.proposed_by ? `dicatat ${r.proposed_by}` : null, when(r.proposed_at, tz)].filter(Boolean).join(" · ")}</p>
                     {r.blocked && <p className="m-0 text-sm text-warning [overflow-wrap:anywhere]">{BLOCK_LABEL[r.blocked]}</p>}
                   </div>
                   <DecideForm ctx={d.ctx} id={r.id} label={named} depots={r.blocked ? [] : depots} cold={d.cold.has(r.id)} />

@@ -8,9 +8,10 @@ import { PrintDocument } from "../../../../../components/print/print-document";
 import { PrintPreview, SAVE_PDF } from "../../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList } from "../../../../../components/ui/states";
+import { formatPhone } from "../../../../../lib/phone";
 import { MEDICINE_LINE, shortNotice } from "../../../../../modules/catalog/service/before-care";
 import { requestContext } from "../../../../../modules/org/context/store";
-import { ownRead } from "../../../pemeriksaan/own-read";
+import { branchContact, phoneHint, withPhone } from "../../../ruang/clinic-phone";
 import { loadJanji } from "../../janji";
 import { moment } from "../../janji-text";
 import { BEFORE_LATE, beforeWhen } from "../before";
@@ -31,15 +32,17 @@ async function Body({ params }: Props) {
   const rc = await requestContext();
   const by = rc.kind === "ok" ? rc.active.staffName : "";
   const tz = a.branch.timezone;
-  const address = await ownRead("branch-address", async (db) => ((await db.query(`select address from branches where id = $1`, [a.branch.id])).rows[0]?.address as string | null | undefined) ?? null);
+  const contact = await branchContact(a.branch.id);
+  const number = contact?.phone?.trim() ? formatPhone(contact.phone.trim()) : null;
   return (
     <ListPage as="section" {...head} state={{ kind: "rows" }} actionSlot={<PrintButton />}>
-      <PrintPreview title="Sebelum diberikan" items={[shortNotice(p.day, p.today, b.days) !== null && BEFORE_LATE, "Isinya ditulis pada tiap layanan di Master Layanan dan diperiksa Penanggung Jawab Klinik.", SAVE_PDF]}>
-        <PrintDocument clinic={b.clinic} branch={a.branch.name} address={address} title={TITLE} printedBy={by} printedAt={moment(a.now, tz)}>
+      <PrintPreview title="Sebelum diberikan" items={[phoneHint(contact), shortNotice(p.day, p.today, b.days) !== null && BEFORE_LATE, "Isinya ditulis pada tiap layanan di Master Layanan dan diperiksa Penanggung Jawab Klinik.", SAVE_PDF]}>
+        <PrintDocument clinic={b.clinic} branch={a.branch.name} address={withPhone(contact?.address, contact?.phone)} title={TITLE} printedBy={by} printedAt={moment(a.now, tz)}>
           <table><tbody>
             <tr><th scope="row">Pasien</th><td>{`${a.patientName}, ${a.patientMrn}`}</td></tr>
             <tr><th scope="row">Janji</th><td>{`${b.name}, ${moment(a.startsAt, tz)}`}</td></tr>
             <tr><th scope="row">Petunjuk</th><td className="whitespace-pre-wrap [overflow-wrap:anywhere]">{[beforeWhen(p.day, b.days), b.text, MEDICINE_LINE].filter(Boolean).join("\n\n")}</td></tr>
+            {number && <tr><th scope="row">Perlu bertanya atau mengubah janji</th><td>{`Hubungi klinik di ${number}.`}</td></tr>}
           </tbody></table>
         </PrintDocument>
       </PrintPreview>

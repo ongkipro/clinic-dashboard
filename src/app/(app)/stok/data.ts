@@ -15,7 +15,6 @@ import { cardPeriod } from "../../../modules/inventory/card";
 import { cardDocuments, cosmeticInjected } from "../../../modules/inventory/groups";
 import { record } from "../../../modules/audit/audit";
 import { itemProfile } from "./golongan/data";
-import { CARD_EXPORTERS } from "./kartu/period";
 import { countDue, countReport, unmarkedCostly } from "../../../modules/inventory/counts/counts";
 import { openingTotals } from "../../../modules/inventory/opening/opening";
 import { disposalReport } from "../../../modules/inventory/papers/papers";
@@ -27,7 +26,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { itemPhotos } from "../../../modules/org/photos/photos";
 import { ownRequests } from "../../../modules/approvals/own-requests";
 import { recallTrace, type RecallTrace } from "../../../modules/pharmacy/pharmacy";
-import { READERS } from "./labels";
+import { CARD_EXPORTERS, READERS } from "./labels";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };

@@ -125,6 +125,24 @@ afterAll(async () => {
   await h?.close();
 });
 
+it("keeps the peel safety questions after a price change supersedes the planned version", async () => {
+  const fields = { name: "Peeling Uji", category: "peeling_chemical", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 400_000 } as const;
+  const first = await as(OWN, (db) => publish(db, { kind: "service", code: "SW-PEEL" }, fields, "Layanan baru"));
+  if (first.approvalId) await as(FH, (db) => decideApproval(db, first.approvalId!, true));
+  const v = await visit(A, DOC.branch);
+  const { examId } = await as(DOC, (db) => openExam(db, key(), v));
+  const { planId } = await as(DOC, (db) => createPlan(db, key(), examId, "Program Uji", "Melasma"));
+  await as(DOC, (db) => addPlanItem(db, key(), examId, planId, { stage: 1, catalog_version_id: first.versionId, qty: 1 }));
+  const next = await as(OWN, (db) => publish(db, { itemId: first.itemId }, { ...fields, normal_price: 410_000 }, "Ubah harga"));
+  if (next.approvalId) await as(FH, (db) => decideApproval(db, next.approvalId!, true));
+  await actAs(DOC);
+  const page = await sheet.loadSheet(v);
+  if (page.kind !== "ok") throw new Error("not read");
+  expect(page.catalog.map((x) => x.versionId)).not.toContain(first.versionId);
+  const { doctorQuestions } = await import("../../src/app/(app)/pemeriksaan/safety");
+  expect(doctorQuestions({ booked: null, planned: page.plannedCategories, intake: null, answered: {}, sex: "female", birthDate: null, on: page.sheet.visit.checked_in_at })).toContain("sunburn");
+});
+
 describe("Kirim ke Kasir on the exam sheet (visit without a BC)", () => {
   it("the examining doctor confirms after signing; the visit is Siap ditagih; a retry with the same key replays", async () => {
     const s = await signedWithPlan(DOC, A);

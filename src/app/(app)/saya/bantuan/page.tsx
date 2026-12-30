@@ -12,12 +12,13 @@ import { StatusBadge, type StatusTone } from "../../../../components/ui/status-b
 import { requestContext } from "../../../../modules/org/context/store";
 import { SayaFrame } from "../frame";
 import { roleAndBranch, sayaPages } from "../switches";
+import { KlinikMuContact } from "./contact";
 
 export const metadata: Metadata = { title: "Bantuan" };
 
 // [title, text, optional links to the places the row names, optional badge as the app shows it]
-// "switch" = the links to what this person can switch to.
-type Item = [string, string, ({ href: string; label: string }[] | "switch")?, { tone: StatusTone; word: string }?];
+// "switch" = the links to what this person can switch to; "klinikmu" = KlinikMu's public support contact.
+type Item = [string, string, ({ href: string; label: string }[] | "switch" | "klinikmu")?, { tone: StatusTone; word: string }?];
 
 // `wide`: only of use with a keyboard, so not shown on a phone.
 export const HELP: { title: string; items: Item[]; wide?: true }[] = [
@@ -36,7 +37,7 @@ export const HELP: { title: string; items: Item[]; wide?: true }[] = [
   { title: "Perlu bantuan lebih lanjut", items: [
     ["Akses atau peran", "Akses dan peran diatur oleh Owner atau Admin Pusat klinik Anda."],
     ["Data pasien atau rekam medis", "Hubungi Penanggung Jawab Klinik atau Perekam Medis."],
-    ["Kendala aplikasi", "Staf menyampaikannya kepada Owner. Bila perlu, tim KlinikMu meminta sesi dukungan dan Owner menyetujuinya di Akses KlinikMu."],
+    ["Kendala aplikasi", "Staf menyampaikannya kepada Owner, lalu Owner menghubungi KlinikMu. Bila perlu, tim KlinikMu meminta sesi dukungan dan Owner menyetujuinya di Akses KlinikMu.", "klinikmu"],
   ] },
   { title: "Tampilan", items: [
     ["Kurangi transparansi", "Disimpan di perangkat ini saja.", [{ href: "/saya/tampilan", label: "Atur tampilan" }]],
@@ -81,7 +82,7 @@ function cards(groups: typeof HELP) {
                 <div className="grid min-w-0 justify-items-start gap-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   {badge && <StatusBadge tone={badge.tone} className="whitespace-normal">{badge.word}</StatusBadge>}
                   <p className="m-0">{v}</p>
-                  {links === "switch" ? <Suspense><SwitchLinks /></Suspense> : links && <Links links={links} />}
+                  {links === "switch" ? <Suspense><SwitchLinks /></Suspense> : links === "klinikmu" ? <Suspense><KlinikMuContact /></Suspense> : links && <Links links={links} />}
                 </div>
               </FormRow>
             ))}

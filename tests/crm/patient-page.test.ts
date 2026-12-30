@@ -62,8 +62,8 @@ async function patient(name = "Pasien Halaman", phone: string | null = `+6285811
 type Shown = Extract<MadeLink, { shown: true }>;
 const make = async (pid: string, by: P = w.FO) => (await w.as(by, (db) => makePageLink(db, key(), pid))) as Shown;
 const tokenOf = (l: Shown) => l.path.replace("/aftercare/", "");
-async function open(pid: string) {
-  const l = await make(pid), token = tokenOf(l);
+async function open(pid: string, by: P = w.FO) {
+  const l = await make(pid, by), token = tokenOf(l);
   const r = await verifyAftercareOtp(w.app, token, l.code);
   if (!r.ok) throw new Error(r.reason);
   return { token, session: r.sessionToken };
@@ -472,6 +472,12 @@ describe("Bayar DP from the page (0650)", () => {
     expect(await why(practicePaid(w.app, other, c))).toBe("ERR_NOT_FOUND:charge not found");
     expect(await mine(other)).toEqual([]);
     expect(await why(payDeposit(w.app, { ...who, session: other.session }, id))).toBe("ERR_FORBIDDEN:session");
+    const foreign = await open(await w.patient(w.B, w.B.b1, "Pasien Klinik Lain"), w.BMGR);
+    expect(await why(payDeposit(w.app, foreign, id))).toBe("ERR_NOT_FOUND:appointment not found");
+    expect(await why(practicePaid(w.app, foreign, c))).toBe("ERR_NOT_FOUND:charge not found");
+    expect(await mine(foreign)).toEqual([]);
+    expect(await why(payDeposit(w.app, { ...who, session: foreign.session }, id))).toBe("ERR_FORBIDDEN:session");
+    expect((await charge(c)).state).toBe("pending");
     process.env.DEPLOY_ENV = "production";
     try {
       expect(await why(practicePaid(w.app, who, c))).not.toBe("ok");

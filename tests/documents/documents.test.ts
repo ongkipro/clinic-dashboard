@@ -18,6 +18,8 @@ import {
 } from "../../src/modules/documents/documents";
 import { FIELDS, PLACEHOLDER_HINT } from "../../src/app/(app)/templat/labels";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { setStaffName } from "../../src/modules/org/staff/staff";
+import { cancelArrival } from "../../src/modules/visits/visits";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { shownSubject } from "../support/approval-subject";
 import { stepUpForTests } from "../support/step-up";
@@ -460,6 +462,74 @@ describe("letters: authorship, examination, options, readers", () => {
     expect(await reason(as(noTotp, (db) => signLetter(db, key(), nl.letterId, STEP)))).toBe("second_factor_required");
   });
 
+  it("0667: a cancelled arrival gets no letter and is not offered, also when it is named", async () => {
+    const v = await visit(A, await patient(A, "Pasien Salah Datang"));
+    const real = await visit(A, await patient(A, "Pasien Benar Datang"));
+    const offered = async (named: string | null) => { const o = await as(DOC, (db) => letterOptions(db, named)); return [...o.visits, ...o.earlier].map((x) => x.visit_id); };
+    expect(await offered(null)).toContain(v);
+    await as(FO, (db) => cancelArrival(db, key(), v, "wrong_patient"));
+    expect(await reason(as(DOC, (db) => createLetter(db, key(), v, tplVersion)))).toBe("arrival_cancelled");
+    expect((await h.admin.query(`select count(*)::int as n from medical_letters where visit_id = $1`, [v])).rows[0].n).toBe(0);
+    expect(await offered(null)).not.toContain(v);
+    expect(await offered(null)).toContain(real);
+    expect(await offered(v)).toEqual([]);
+    // Who may not see the visit is told nothing about it.
+    expect(await code(as(BDOC, (db) => createLetter(db, key(), v, tplVersion)))).toBe("ERR_NOT_FOUND");
+  });
+
+  it("0663: after the day of the visit only the examining doctor writes a letter; body carries today's date and names the visit date", async () => {
+    const pOld = await patient(A, "Pasien Kunjungan Lalu");
+    const vOld = (await h.admin.query(
+      `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - interval '3 days') returning id`,
+      [A.tenantId, A.b1, pOld, FO.staffId])).rows[0].id as string;
+    const { examId } = await as(DOC, (db) => openExam(db, key(), vOld));
+    await as(DOC, (db) => saveExam(db, key(), examId, { subjective: "Kontrol pascatindakan" }));
+    await h.admin.query(`update visits set closed_at = now() - interval '2 days', closed_by = checked_in_by where id = $1`, [vOld]);
+    const dates = (await h.admin.query(
+      `select to_char((clock_timestamp() at time zone 'Asia/Jakarta')::date, 'DD-MM-YYYY') as today,
+              to_char((checked_in_at at time zone 'Asia/Jakarta')::date, 'DD-MM-YYYY') as vday
+         from visits where id = $1`, [vOld])).rows[0] as { today: string; vday: string };
+    // Template without {{kunjungan.tanggal}}: body holds today's date for {{tanggal}} and appends "Tanggal kunjungan: DD-MM-YYYY".
+    const { letterId: l1 } = await as(DOC, (db) => createLetter(db, key(), vOld, tplVersion));
+    const body1 = (await as(DOC, (db) => getLetter(db, l1))).body;
+    expect(body1).toContain(`Tanggal ${dates.today}`);
+    expect(body1.endsWith(`\n\nTanggal kunjungan: ${dates.vday}`)).toBe(true);
+    // Template that already names {{kunjungan.tanggal}}: fills both dates, does not append the extra line.
+    const withVisitDay = await as(FH, (db) => saveTemplate(db, key(), null, {
+      kind: "letter", letterType: "surat_keterangan", name: "Surat Dengan Tanggal Kunjungan",
+      body: `${LETTER}\nDatang pada {{kunjungan.tanggal}}.`, paper: "a4",
+    }));
+    const { letterId: l2 } = await as(DOC, (db) => createLetter(db, key(), vOld, withVisitDay.versionId));
+    const body2 = (await as(DOC, (db) => getLetter(db, l2))).body;
+    expect(body2).toContain(`Tanggal ${dates.today}`);
+    expect(body2).toContain(`Datang pada ${dates.vday}.`);
+    expect(body2).not.toContain("Tanggal kunjungan:");
+    // A visit of today never gets the appended line, even with a template without {{kunjungan.tanggal}}.
+    const vToday = await visit(A, await patient(A));
+    const { letterId: lToday } = await as(DOC, (db) => createLetter(db, key(), vToday, tplVersion));
+    expect((await as(DOC, (db) => getLetter(db, lToday))).body).not.toContain("Tanggal kunjungan:");
+    // Another doctor at the same branch is refused; a doctor at another branch gets ERR_NOT_FOUND.
+    expect(await reason(as(DOC2, (db) => createLetter(db, key(), vOld, tplVersion)))).toMatch(/only the examining doctor/);
+    expect(await code(as(DOCB2, (db) => createLetter(db, key(), vOld, tplVersion)))).toBe("ERR_NOT_FOUND");
+    expect(await code(as(BDOC, (db) => createLetter(db, key(), vOld, tplVersion)))).toBe("ERR_NOT_FOUND");
+    for (const who of [DOCB2, BDOC]) expect((await as(who, (db) => letterOptions(db, vOld))).earlier).toEqual([]);
+    // letterOptions: old visit appears in earlier (not visits) for DOC, absent for DOC2.
+    const optsDoc = await as(DOC, (db) => letterOptions(db, null));
+    expect(optsDoc.visits.map((x) => x.visit_id)).not.toContain(vOld);
+    expect(optsDoc.earlier.map((x) => x.visit_id)).toContain(vOld);
+    const optsDoc2 = await as(DOC2, (db) => letterOptions(db, null));
+    expect(optsDoc2.earlier.map((x) => x.visit_id)).not.toContain(vOld);
+    // A visit of 40 days ago: absent without p_visit, present in earlier when named.
+    const v40 = (await h.admin.query(
+      `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by, checked_in_at) values ($1, $2, $3, 'walk_in', $4, now() - interval '40 days') returning id`,
+      [A.tenantId, A.b1, await patient(A, "Pasien Empat Puluh Hari"), FO.staffId])).rows[0].id as string;
+    await as(DOC, (db) => openExam(db, key(), v40));
+    await h.admin.query(`update visits set closed_at = now() - interval '39 days', closed_by = checked_in_by where id = $1`, [v40]);
+    expect((await as(DOC, (db) => letterOptions(db, null))).earlier.map((x) => x.visit_id)).not.toContain(v40);
+    expect((await as(DOC, (db) => letterOptions(db, v40))).earlier.map((x) => x.visit_id)).toEqual([v40]);
+    await as(FH, (db) => retireTemplate(db, key(), withVisitDay.templateId));
+  });
+
   it("the active branch binds: a doctor of two branches, SIP of the branch only and verified; template reads need the role at the branch", async () => {
     const both = await person(A, "doctor", A.b1, A.b2);
     // SIP verified at b2 only, and a pending one at b1: neither fills b1's letter.
@@ -570,5 +640,24 @@ describe("guards, helpers, support classes, cross-tenant", () => {
     expect(await code(as(BDOC, (db) => correctLetter(db, key(), letterId, "Isi lintas tenant", "Alasan")))).toBe("ERR_NOT_FOUND");
     expect((await as(BDOC, (db) => listLetters(db, { visitId: v }))).letters).toEqual([]);
     expect((await as(BDOC, (db) => letterOptions(db, v))).visits).toEqual([]);
+    expect((await as(BDOC, (db) => letterOptions(db, v))).earlier).toEqual([]);
+  });
+
+  it("0665: getLetter keeps the author's name of the signing day on a signed letter, and shows the new name on a draft or later signature", async () => {
+    const doc = await person(A, "doctor", A.b1);
+    await sip(A, doc, A.b1, `SIP-NAMA-${++n}`);
+    const oldName = (await h.admin.query(`select display_name from staff where id = $1`, [doc.staffId])).rows[0].display_name as string;
+    const v1 = await visit(A, await patient(A, "Pasien Surat Tetap"));
+    const signed = await as(doc, (db) => createLetter(db, key(), v1, tplVersion));
+    await as(doc, (db) => signLetter(db, key(), signed.letterId, STEP));
+    const v2 = await visit(A, await patient(A, "Pasien Draf Baru"));
+    const draft = await as(doc, (db) => createLetter(db, key(), v2, tplVersion));
+
+    await as(OWN, (db) => setStaffName(db, doc.staffId, { seen: oldName, name: "dr. Nama Baru Surat", reason: "Perbaikan nama penulis surat" }));
+    expect((await as(doc, (db) => getLetter(db, signed.letterId))).author_name).toBe(oldName);
+    expect((await as(doc, (db) => getLetter(db, draft.letterId))).author_name).toBe("dr. Nama Baru Surat");
+
+    await as(doc, (db) => signLetter(db, key(), draft.letterId, STEP));
+    expect((await as(doc, (db) => getLetter(db, draft.letterId))).author_name).toBe("dr. Nama Baru Surat");
   });
 });

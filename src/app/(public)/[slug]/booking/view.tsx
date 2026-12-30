@@ -1,6 +1,6 @@
 // Booking publik (UX-24, PR-67; T-126) — presentational server components.
 // Zero internal UUIDs (opaque public slugs only), zero tracking/pixels (PR-39), identical neutral screen for closed/unpublished/unknown tenants.
-import { ArrowLeft, CalendarCheck, Clock } from "lucide-react";
+import { ArrowLeft, CalendarCheck, CalendarPlus, Clock } from "lucide-react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { EdgePage } from "../../../../components/edge-page";
@@ -141,7 +141,7 @@ export type BookingViewState =
   | { kind: "loading" }
   | { kind: "error"; message: string; retryHref: string | null; contact?: { link: ContactLink; address: string | null } | null }
   | { kind: "blocked"; reason: string; unblock: string }
-  | { kind: "confirmed"; held: boolean; payBy?: string | null; dp?: string | null; visit: BookedVisit; bookingCode: string; summary: string; homeHref: string; pageHref?: string | null; againHref: string }
+  | { kind: "confirmed"; held: boolean; payBy?: string | null; dp?: string | null; visit: BookedVisit; summary: string; homeHref: string; pageHref?: string | null; calendarHref?: string | null; againHref: string }
   | { kind: "ready"; notice?: string };
 
 export type BookingViewProps = {
@@ -760,17 +760,18 @@ function StepBody({ p }: { p: BookingViewProps }) {
 
 function Help({ wa, question }: { wa: WaLink; question: string }) {
   if (!wa) return null;
+  const ext = !wa.href.startsWith("tel:");
   return (
     <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--separator)] pt-5 text-[0.875rem]">
       <span className="text-[var(--label-2)]">{question}</span>
-      <a href={wa.href} target="_blank" rel="noopener noreferrer" className={TEXT_LINK}>
+      <a href={wa.href} {...(ext ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={TEXT_LINK}>
         {wa.label}
       </a>
     </footer>
   );
 }
 
-// After the booking: state, date and time largest, branch and address, deposit with its last time, reference, then the two links.
+// After the booking: state, date and time largest, branch and address, deposit with its last time, then how to reach the clinic.
 function Confirmed({ state, wa }: { state: Extract<BookingViewState, { kind: "confirmed" }>; wa: WaLink }) {
   const { visit } = state;
   const Icon = state.held ? Clock : CalendarCheck;
@@ -817,16 +818,31 @@ function Confirmed({ state, wa }: { state: Extract<BookingViewState, { kind: "co
             {state.held && state.payBy && <Row name="Bayar sebelum">{state.payBy}</Row>}
           </dl>
 
+          {state.calendarHref && (
+            <div className="grid min-w-0 gap-2">
+              <a href={state.calendarHref} download="janji-kunjungan.ics" className={siteButton("outline", "min-h-[44px] justify-self-start")}>
+                <CalendarPlus aria-hidden="true" className="size-4 shrink-0" />
+                Simpan ke Kalender
+              </a>
+              {/* the signed confirmation behind it lives 5 minutes (verify route) */}
+              <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">Simpan sekarang. Tombol kalender ini berlaku 5 menit.</p>
+            </div>
+          )}
+
           <p className="m-0 text-[0.9375rem] text-[var(--label)]">
-            Referensi: <span className="font-mono font-semibold tracking-wider">{state.bookingCode}</span>
+            Saat menghubungi klinik, sebutkan nama dan nomor WhatsApp yang Anda pakai untuk membuat janji.
           </p>
 
-          {state.pageHref && (
+          {state.pageHref ? (
             <div className="grid min-w-0 gap-2 rounded-[var(--radius-field)] bg-[var(--surface-2)] p-4">
-              <p className="m-0 text-[1rem] text-[var(--label)]">{state.held ? "Lihat DP dan batas waktunya, dan jawab pertanyaan kesehatan sebelum datang." : "Lihat, ubah, atau batalkan jadwal ini, dan jawab pertanyaan kesehatan sebelum datang."}</p>
+              <p className="m-0 text-[1rem] text-[var(--label)]">{state.held ? "Lihat DP dan batas waktunya, dan jawab pertanyaan kesehatan sebelum datang." : "Lihat jadwal ini dan sampai kapan bisa diubah atau dibatalkan, dan jawab pertanyaan kesehatan sebelum datang."}</p>
               <a href={state.pageHref} rel="noreferrer" className={siteButton("default", "min-h-[44px] justify-self-start")}>Buka Halaman Saya</a>
               <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">{`Buka sekarang di perangkat ini, lalu simpan alamatnya. Tombol ini berlaku 1 jam; ${state.held ? "batas waktu DP tetap seperti di atas" : "jadwal Anda tetap tercatat setelah itu"}.`}</p>
             </div>
+          ) : (
+            <p className="m-0 text-[0.9375rem] text-[var(--label-2)]">
+              Ingin melihat jadwal ini lagi di Halaman Pasien? Minta tautannya ke klinik.
+            </p>
           )}
 
           <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3 pt-1">
@@ -838,7 +854,7 @@ function Confirmed({ state, wa }: { state: Extract<BookingViewState, { kind: "co
             </a>
           </div>
         </section>
-        <Help wa={wa} question="Perlu mengubah jadwal?" />
+        <Help wa={wa} question={state.held ? "Perlu bantuan untuk membayar DP?" : "Perlu mengubah jadwal?"} />
       </div>
     </div>
   );

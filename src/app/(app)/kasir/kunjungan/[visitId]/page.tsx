@@ -7,7 +7,6 @@ import type { Metadata } from "next";
 import { cn } from "cn";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../../active-zone";
 import { FormColumns, FormSection } from "../../../../../components/templates/form-page";
 import { ItemCell, PersonCell } from "../../../../../components/templates/person";
 import { PageTitle } from "../../../../../components/templates/templates";
@@ -37,8 +36,8 @@ export const metadata: Metadata = { title: "Buat Tagihan · Kasir" };
 async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const { visitId } = await params;
   const d = await loadVisit(visitId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Tagihan Kunjungan" missing="Kunjungan tidak ditemukan di cabang ini." />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const v = d.v;
   const name = v.patient ? v.patient.name ?? "Pasien" : null;
   const st = d.issued ? payState(d.issued) : null;

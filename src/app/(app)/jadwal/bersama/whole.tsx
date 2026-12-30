@@ -63,7 +63,7 @@ export function MoveWhole({ ctx, id, branch, tz, date, today, members, clinic, b
   const lost = rows.some((x) => x.shown === "forfeited");
   return (
     <FormSection id="ubah" title={title} description={description}>
-      <Field label="Tanggal baru">{(c) => <FormDatePicker {...c} min={today} value={day} onChange={(x) => setDay(x.target.value)} />}</Field>
+      <Field label="Tanggal baru">{(c) => <FormDatePicker validateWith={form} {...c} min={today} value={day} onChange={(x) => setDay(x.target.value)} />}</Field>
       <FormRow label="Jam baru">
         {times ? times({ form, day, answers: n, error: s.fields?.start }) : <FitSlots moving form={form} ctx={ctx} branch={branch} tz={tz} date={day} onDate={setDay} answers={n} error={s.fields?.start}
           wishes={members.map((m) => ({ id: m.id, name: m.service, versionId: m.versionId, staff: "", prefer: m.performerId }))} />}

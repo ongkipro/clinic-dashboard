@@ -37,7 +37,7 @@ import { parseAffectedFrom } from "./janji-text";
 
 // `fields`: the message of each input that must be filled first (input name -> message).
 export type JadwalState = { error?: string; ok?: string; values?: Record<string, string>; fields?: Record<string, string>; n?: number };
-export type FindState = { error?: string; matches?: Match[]; q?: string; n?: number };
+export type FindState = { error?: string; matches?: Match[]; more?: boolean; q?: string; n?: number };
 // `permit`: the performer's permit is past its end on that date, or does not hold for another reason (a warning; the slot stays bookable).
 // `free`: everybody who can do it then, the one with the fewest appointments that day first (FF-1).
 export type SlotPerson = { id: string; name: string; permit: "expired" | "not_valid" | null };
@@ -160,7 +160,7 @@ export async function findPatientAction(prev: FindState, f: FormData): Promise<F
   try {
     const m = await withTenantContext(await appPool(), c.ctx, (db) =>
       findMatches(db, kind === "mrn" ? { mrn: q.replace(/^RM(?!-)/i, "RM-") } : kind === "phone" ? { phone: q } : { name: q }));
-    return done(prev, { matches: m.slice(0, 20), q: "" });
+    return done(prev, { matches: m.slice(0, 20), more: m.length > 20, q: "" });
   } catch (e) {
     return done(prev, { error: message(e, NOT_READ), q: "" });
   }

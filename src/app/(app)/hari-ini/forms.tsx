@@ -4,7 +4,7 @@
 // rendered context (HYG-009 B2-1) and a per-mount idempotency key (a retry replays; a remount after an answer
 // gets a new key). Refresh re-renders the board every 30 s (19:39 "Papan Klinik (live)"; same pattern as the
 // queue display).
-import { CircleCheckBig, Ellipsis } from "lucide-react";
+import { CircleCheckBig, Ellipsis, Undo2 } from "lucide-react";
 import { useActionState, useRef, useState, useTransition } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { HeaderAnchor, type HeaderLink } from "../../../components/templates/header-menu";
@@ -18,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { ClosingOpen } from "../../../modules/visits/visits";
 import { checkInAction, checkInFriendsAction, closeVisitAction, closingOpenAction, type VisitState } from "./actions";
+import { useCancelArrival } from "./cancel-arrival";
 import { ClosingNote } from "./closing-note";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Key } from "../../../components/ui/form-key";
@@ -126,9 +127,10 @@ export function CloseVisit({ ctx, id, label, untouched = false }: { ctx: Rendere
 }
 
 // The "..." of an open visit: its pages, and Tutup Kunjungan when that is not the step of the row. A blocked one stays there with its reason.
-export function VisitMenu({ ctx, id, label, links, close, untouched = false }: { ctx: RenderedContext; id: string; label: string; untouched?: boolean; links: readonly HeaderLink[]; close: "step" | { blocker: string | null } }) {
+export function VisitMenu({ ctx, id, label, links, close, untouched = false, undo = false }: { ctx: RenderedContext; id: string; label: string; untouched?: boolean; undo?: boolean; links: readonly HeaderLink[]; close: "step" | { blocker: string | null } }) {
   const button = useRef<HTMLButtonElement>(null);
   const { open, question } = useClosing({ ctx, id, label, untouched, back: button });
+  const cancel = useCancelArrival({ ctx, id, label, back: () => button.current });
   return (
     <>
       <DropdownMenu>
@@ -143,9 +145,11 @@ export function VisitMenu({ ctx, id, label, links, close, untouched = false }: {
               {close.blocker && <p className="m-0 px-2 pb-1.5 text-xs text-muted-foreground">{`Belum bisa ditutup: ${close.blocker.toLowerCase()}.`}</p>}
             </>
           )}
+          {undo && <DropdownMenuItem onSelect={cancel.open}><Undo2 aria-hidden="true" />Batalkan Kedatangan</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
       {question}
+      {undo && cancel.question}
     </>
   );
 }

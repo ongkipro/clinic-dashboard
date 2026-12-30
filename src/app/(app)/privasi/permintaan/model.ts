@@ -192,7 +192,7 @@ export function basesFor(right: Right, outcome: Outcome): readonly OutcomeBasisC
 // The fields of a patient's data by name (patient_update, patient_identity_correct); a value never stands on this page.
 const FIELD: Record<string, string> = {
   full_name: "nama", birth_date: "tanggal lahir", sex: "jenis kelamin", religion: "agama", occupation: "pekerjaan", education: "pendidikan", marital_status: "status kawin",
-  address: "alamat", phone: "nomor HP",
+  address: "alamat", phone: "nomor HP", guardian: "wali",
 };
 export const changedWords = (changed: readonly string[]) => {
   const words = [...new Set(changed.map((k) => FIELD[k] ?? "nomor identitas"))];

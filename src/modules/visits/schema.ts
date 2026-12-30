@@ -13,6 +13,7 @@ export const STEP_STATES = ["not_started", "in_progress", "done", "not_needed", 
 export const VISIT_KINDS = ["booked", "walk_in"] as const;
 export const VISIT_PURPOSES = ["konsultasi", "sesi_paket", "kontrol", "produk"] as const; // Keperluan of a walk-in, optional (0229)
 export const LEFT_REASONS = ["long_wait", "changed_mind", "other"] as const; // Pulang sebelum dilayani (0574)
+export const CANCEL_REASONS = ["wrong_patient", "not_here", "other"] as const; // Batalkan Kedatangan (0667)
 const STATES = sql.raw(STEP_STATES.map((s) => `'${s}'`).join(","));
 
 export const visits = pgTable(
@@ -40,12 +41,16 @@ export const visits = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
     purpose: text("purpose", { enum: VISIT_PURPOSES }),
     leftReason: text("left_reason", { enum: LEFT_REASONS }), // the patient went home before any step was started
+    appointmentWas: text("appointment_was", { enum: ["booked", "confirmed"] }), // state of the appointment before check-in (0667)
+    cancelReason: text("cancel_reason", { enum: CANCEL_REASONS }), // non-null: arrival was cancelled (0667)
+    cancelledAppointmentId: uuid("cancelled_appointment_id"), // appointment returned when arrival was cancelled (0667)
   },
   (t) => [
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ name: "visits_patient_fk", columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),
     foreignKey({ name: "visits_appointment_fk", columns: [t.tenantId, t.branchId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.branchId, appointments.id] }).onDelete("restrict"),
+    foreignKey({ name: "visits_cancelled_appointment_fk", columns: [t.tenantId, t.branchId, t.cancelledAppointmentId], foreignColumns: [appointments.tenantId, appointments.branchId, appointments.id] }).onDelete("restrict"),
     foreignKey({ name: "visits_checked_in_by_fk", columns: [t.tenantId, t.checkedInBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     foreignKey({ name: "visits_closed_by_fk", columns: [t.tenantId, t.closedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
     unique("visits_tenant_id_id_key").on(t.tenantId, t.id),
@@ -55,11 +60,13 @@ export const visits = pgTable(
     index("visits_branch_checked_in_idx").on(t.tenantId, t.branchId, t.checkedInAt),
     index("visits_branch_closed_idx").on(t.tenantId, t.branchId, t.closedAt), // 0187 (HYG-AUDIT-109)
     index("visits_patient_idx").on(t.tenantId, t.patientId, t.checkedInAt), // 0187 (HYG-AUDIT-109), 0194 (HYG-AUDIT-118)
-    check("visits_kind_check", sql`${t.kind} in ('booked','walk_in') and ((${t.kind} = 'booked') = (${t.appointmentId} is not null))`),
+    check("visits_kind_check", sql`${t.kind} in ('booked','walk_in') and ((${t.kind} = 'booked') = (coalesce(${t.appointmentId}, ${t.cancelledAppointmentId}) is not null))`),
     check("visits_closed_check", sql`(${t.closedAt} is null) = (${t.closedBy} is null)`),
     check("visits_blocker_check", sql`${t.blocker} is null or length(btrim(${t.blocker})) between 1 and 120`),
     check("visits_purpose_check", sql`${t.purpose} is null or ${t.purpose} in ('konsultasi','sesi_paket','kontrol','produk')`),
     check("visits_left_reason_check", sql`${t.leftReason} is null or ${t.leftReason} in ('long_wait','changed_mind','other')`),
+    check("visits_appointment_was_check", sql`${t.appointmentWas} is null or ${t.appointmentWas} in ('booked','confirmed')`),
+    check("visits_cancel_check", sql`(${t.cancelReason} is null or ${t.cancelReason} in ('wrong_patient','not_here','other') and ${t.closedAt} is not null) and (${t.cancelledAppointmentId} is null or ${t.cancelReason} is not null and ${t.appointmentId} is null)`),
     check("visits_states_check", sql`${t.intake} in (${STATES}) and ${t.doctor} in (${STATES}) and ${t.selection} in (${STATES}) and ${t.consent} in (${STATES})
       and ${t.payment} in (${STATES}) and ${t.preparation} in (${STATES}) and ${t.treatment} in (${STATES}) and ${t.dispensing} in (${STATES})`),
   ],

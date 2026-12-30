@@ -15,8 +15,8 @@ import { patientBalance } from "../../src/modules/balance/balance";
 import { issueKasirInvoice, kasirInvoice, openKasirInvoice, receivePayment, type KasirLine } from "../../src/modules/cashier/kasir/kasir";
 import { payRefund, piutang, refundOptions, requestRefund, type RefundInput } from "../../src/modules/cashier/receivables/receivables";
 import { refundDeadline } from "../../src/modules/cashier/refunds/deadline";
-import { payoutOptions, refundDetail, requestPayout, takeOffLine, withdrawRefund, type TakeOff } from "../../src/modules/cashier/refunds/refunds";
-import { takeOffValue } from "../../src/modules/cashier/refunds/value";
+import { payoutOptions, refundDetail, requestPayout, takeOffLine, takeOffOwed, withdrawRefund, type TakeOff } from "../../src/modules/cashier/refunds/refunds";
+import { takeOffSplit, takeOffValue } from "../../src/modules/cashier/refunds/value";
 import { publish } from "../../src/modules/catalog/catalog";
 import { flagComplaint, resolveComplaint, takeComplaint } from "../../src/modules/clinical/complaints/complaints";
 import { createDepot, transferBetweenDepots } from "../../src/modules/inventory/depots/depots";
@@ -183,6 +183,59 @@ describe("an undelivered item leaves an issued, part-paid bill (rulebook 30)", (
     expect((await as(FO, (db) => refundOptions(db, b.inv))).lines[0]).toMatchObject({ units_left: 2, take_off: "line_paid" });
   });
 
+  it("two pages each cancel one of three unpaid units: only one unit leaves", async () => {
+    const b = await bill([{ itemId: peel, quantity: 3 }]);
+    const cancel = (k: string) => as(FO, (db) => takeOffLine(db, k, b.line(peel), { quantity: 1, cause: "patient", reason: "Batal satu" },
+      { invoiceId: b.inv, units: 3, paid: 0, cancelled: 0, moved: 0, total: 1_200_000, owed: 1_200_000 }));
+    const k = key();
+    const first = await cancel(k);
+    expect(await cancel(k)).toEqual(first);
+    expect(await why(cancel(key()))).toBe("ERR_VERSION_CONFLICT:line_moved");
+    expect(await owed(b.inv)).toBe(800_000);
+  });
+
+  const form = async (inv: string, line: string) => {
+    const o = await as(FO, (db) => refundOptions(db, inv));
+    const l = o.lines.find((x) => x.id === line)!;
+    const seen = { invoiceId: inv, units: l.units_left, paid: l.paid, cancelled: l.cancelled, moved: l.moved, total: l.line_total, owed: await as(FO, (db) => takeOffOwed(db, o)) };
+    return { seen, told: takeOffSplit(l, 1, seen.owed), send: (k = key()) => as(FO, (db) => takeOffLine(db, k, line, { quantity: 1, cause: "patient", reason: "Batal laser", destination: "balance" }, seen)) };
+  };
+  it("another item changed since the form was drawn: the other sum does not go back to the patient; the form drawn again does what it says", async () => {
+    const b = await bill([{ itemId: laser, quantity: 1 }, { itemId: peel, quantity: 6 }], [{ method: "cash", amount: 2_460_000 }]);
+    const old = await form(b.inv, b.line(laser));
+    expect(old.told).toEqual({ cancelled: 108_000, covered: 432_000, rest: 60_000 });
+    await off(MGR, b.line(peel)); // another screen: one unpaid peel leaves, the laser itself does not move
+    const fresh = await form(b.inv, b.line(laser));
+    expect([fresh.seen.paid, fresh.seen.units, fresh.seen.cancelled]).toEqual([old.seen.paid, old.seen.units, old.seen.cancelled]);
+    expect(await why(old.send())).toBe("ERR_VERSION_CONFLICT:take_off_moved");
+    expect([await row(b.line(laser)), await balance(b.pid)]).toMatchObject([{ cancelled: 0, moved: 0 }, 0]);
+    expect(fresh.told).toEqual({ cancelled: 108_000, covered: 32_000, rest: 460_000 });
+    const k = key();
+    const done = await fresh.send(k);
+    expect(done).toMatchObject({ cancelled: 108_000, moved: 492_000, covered: 32_000 });
+    expect(await fresh.send(k)).toEqual(done); // a resend is answered, not compared again
+    expect(await balance(b.pid)).toBe(460_000);
+  });
+  it("a refund or a new total of the item itself since the form was drawn is a change; the same figures are not", async () => {
+    const b = await bill([{ itemId: laser, quantity: 1 }], [{ method: "cash", amount: 492_000 }]);
+    const f = await form(b.inv, b.line(laser));
+    const send = (x: object) => as(FO, (db) => takeOffLine(db, key(), b.line(laser), { quantity: 1, cause: "patient", reason: "Batal laser", destination: "balance" }, { ...f.seen, ...x }));
+    for (const x of [{ moved: f.seen.moved + 50_000 }, { total: f.seen.total + 50_000 }, { moved: NaN }]) expect(await why(send(x))).toBe("ERR_VERSION_CONFLICT:line_moved");
+    expect(await balance(b.pid)).toBe(0);
+    expect(await send({})).toMatchObject({ cancelled: f.told.cancelled, covered: 0, moved: f.told.rest });
+  });
+  it("an item whose discount waits takes no money yet: the form says so, and a decision in between is a change", async () => {
+    const lines = [{ itemId: laser, quantity: 1 }, { itemId: peel, quantity: 1, discount: 200_000, why: { reason: "setia" } }] as KasirLine[];
+    const [a, b] = [await bill(lines, [{ method: "cash", amount: 300_000 }]), await bill(lines, [{ method: "cash", amount: 300_000 }])];
+    const still = await form(a.inv, a.line(laser));
+    expect(still.told).toEqual({ cancelled: 300_000, covered: 0, rest: 300_000 });
+    expect(await still.send()).toMatchObject({ cancelled: 300_000, moved: 300_000, covered: 0 });
+    const old = await form(b.inv, b.line(laser));
+    await approve(OWN, (await h.admin.query(`select discount_approval_id id from invoice_lines where id = $1`, [b.line(peel)])).rows[0].id);
+    expect(await why(old.send())).toBe("ERR_VERSION_CONFLICT:take_off_moved");
+    expect((await form(b.inv, b.line(laser))).told).toEqual({ cancelled: 300_000, covered: 200_000, rest: 100_000 });
+  });
+
   it("two clicks at once take one unit once; other roles, branches and clinics are refused", async () => {
     const b = await bill([{ itemId: laser, quantity: 1 }, { itemId: peel, quantity: 1 }], [{ method: "cash", amount: 100_000 }]);
     const both = await Promise.all([why(off(FO, b.line(peel))), why(off(FO, b.line(peel)))]);
@@ -313,6 +366,17 @@ describe("a balance is paid out (rulebook 32)", () => {
     expect(done.filter((x) => x === "ok")).toHaveLength(1);
     const b = await as(FO, (db) => patientBalance(db, pid));
     expect([b.balance, b.entries[0].kind, b.entries[0].source_kind]).toEqual([0, "cash_refund", "refund"]);
+  });
+
+  it("two pages request the same partial payout: one approval even when both fit", async () => {
+    const pid = await patient(A, A.b1);
+    await topUp(pid, "cash", 300_000);
+    const ask = (k: string) => as(FO, (db) => requestPayout(db, k, pid, null, { amount: 100_000, cause: "patient", reason: "Pindah kota" }, 300_000));
+    const k = key();
+    const first = await ask(k);
+    expect(await ask(k)).toEqual(first);
+    expect(await why(ask(key()))).toBe("ERR_VERSION_CONFLICT:payout_moved");
+    expect(await as(FO, (db) => payoutOptions(db, pid))).toMatchObject({ waiting: 100_000, room: 200_000 });
   });
 
   it("never more than the balance, also with two requests at once; the owner approves and does not ask", async () => {

@@ -15,6 +15,7 @@
     "vendor:bootstrap": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-bootstrap.ts",
     "events:retry": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/receipt-retry.ts",
     "vendor:allow-address": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/db/vendor-allow-address.ts",
+    "storage:confirm": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/demo/register-ts.mjs src/db/storage-confirm.ts",
     "demo:reset": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo/reset.ts",
     "demo:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/demo/register-ts.mjs scripts/demo/seed.ts",
     "test": "vitest run",

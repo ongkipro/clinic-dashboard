@@ -144,8 +144,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
             {!visit.closed && !intake && !late && <p className={muted}>Belum dimulai. Tekan Mulai Pendampingan di bagian atas halaman.</p>}
             {intake && intake.state === "draft" && mine && !visit.closed && (
               <IntakeForm ctx={d.ctx} visit={visit.id} intake={intake.id} history={history} cautions={d.cautions ?? []} noAllergy={NO_ALLERGY} goals={d.running?.goals} today={d.today} male={patient.sex === "male"}
-                asked={intakeQuestions({ category: visit.serviceCategory, sex: patient.sex, birthDate: patient.birthDate, on: visit.checkedInAt.toISOString(), before: visitsBefore.length > 0 })}
-                draft={{ complaint: intake.complaint, facts: intake.facts, reviewedPrior: intake.reviewedPrior, chips: intake.observation?.chips ?? [], note: intake.observation?.note ?? null }} />
+                asked={intakeQuestions({ category: visit.serviceCategory, sex: patient.sex, birthDate: patient.birthDate, on: visit.checkedInAt.toISOString(), tz: d.tz, before: visitsBefore.length > 0 })}
+                draft={{ complaint: intake.complaint, facts: intake.facts, reviewedPrior: intake.reviewedPrior, chips: intake.observation?.chips ?? [], note: intake.observation?.note ?? null, version: intake.version, saved: intake.saved }} />
             )}
             {intake && intake.state === "draft" && !mine && <p className={muted}>Intake ini sedang diisi {intake.authorName}. Hanya BC itu yang mengubah.</p>}
             {intake && intake.state === "sent" && (

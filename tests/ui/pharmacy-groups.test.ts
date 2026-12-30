@@ -53,7 +53,7 @@ it("plain words: no shop words, no em dash, no internal codes", () => {
     ...Object.values(RX_REASON), ...Object.values(PICKUP_BLOCKER).flatMap((x) => [x.label, x.next]), text(html(h(DaysForm, { ctx, dispensing: "d", days: null, needed: true, prescribed: true }))), text(html(h(SplitForm, { ctx, dispensing: "d", name: "Krim", total: 3, unit: "tube", paid: true }))),
     text(html(h(CopyForm, { ctx, dispensing: "d" }))), text(html(h(CompoundForm, { ctx, dispensing: "d", batches: [], today: "2026-12-24", days: 14, forms: [{ form: "setengah_padat", proposal: 30, maximum: 35 }, { form: "cair", proposal: 7, maximum: 14 }] }))), text(html(h(ProfileForm, { ctx, p: profile }))),
     text(html(h(RulesForm, { ctx, today: "2026-12-24", suggested: "2027-01-23", current: null, canEnd: false }))),
-    text(html(h(Compounded, { unit: "pot", c: { batch_no: "RC261224-ABCDEF", use_by: "2027-01-10", storage: "sejuk", at: "2026-12-24T03:00:00Z", by: "Apt. Uji", quantity: 1, hand_by: "2026-12-31", ingredients: [{ name: "Vaselin", quantity: 10, unit: "g" }] } }))),
+    text(html(h(Compounded, { tz: "Asia/Jakarta", unit: "pot", c: { batch_no: "RC261224-ABCDEF", use_by: "2027-01-10", storage: "sejuk", at: "2026-12-24T03:00:00Z", by: "Apt. Uji", quantity: 1, hand_by: "2026-12-31", ingredients: [{ name: "Vaselin", quantity: 10, unit: "g" }] } }))),
   ].join("\n");
   expect(all.match(/.{0,40}(keranjang|checkout|pesanan|pembeli\b|pengiriman).{0,20}/gi) ?? []).toEqual([]);
   expect(all.match(/.{0,40}(—|ERR_|undefined|NaN).{0,20}/g) ?? []).toEqual([]);

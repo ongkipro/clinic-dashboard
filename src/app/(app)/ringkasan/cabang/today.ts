@@ -13,7 +13,7 @@ import { leadList } from "../../../../modules/crm/leads/leads";
 import { unansweredChats } from "../../../../modules/messaging/inbox/inbox";
 import { branchLeftWork } from "../../../../modules/org/staff/leaving";
 import { listStaff } from "../../../../modules/org/staff/staff";
-import { calendar, resourcesDown } from "../../../../modules/scheduling/appointments/appointments";
+import { type Calendar, calendar, resourcesDown } from "../../../../modules/scheduling/appointments/appointments";
 import { outagesNow } from "../../../../modules/scheduling/outages/outages";
 import { branchLeave, openLeaveRequests, weekShifts } from "../../../../modules/scheduling/rosters/rosters";
 import { filterReservations } from "../../jadwal/daftar/model";
@@ -80,9 +80,10 @@ export async function readHome<T>(db: pg.ClientBase, sql: string, args: unknown[
 }
 // Daftar Reservasi › Terjadwal, the next 7 days of one branch: the same reader, window and filter as the page.
 export async function unconfirmedAt(db: pg.ClientBase, branchId: string, today: string): Promise<Listed> {
-  const cal = await calendar(db, branchId, today, addDays(today, 6));
-  return { n: filterReservations(cal.appointments, "dibuat").length, href: `/jadwal/daftar?${new URLSearchParams({ cabang: branchId, hari: "7", status: "dibuat" })}` };
+  return unconfirmedIn(await calendar(db, branchId, today, addDays(today, 6)), branchId);
 }
+const unconfirmedIn = (cal: Calendar, branchId: string): Listed =>
+  ({ n: filterReservations(cal.appointments, "dibuat").length, href: `/jadwal/daftar?${new URLSearchParams({ cabang: branchId, hari: "7", status: "dibuat" })}` });
 
 // The transfers the manager still has to decide: those this branch sent. One of them opens itself, more open the list. Its reader takes the
 // staff_access lock (stock_reader), so load.ts calls it last (DEC-220).
@@ -104,7 +105,7 @@ export async function outagesAt(db: pg.ClientBase, branchId: string, tz: string)
   return { affected: { n, href: `/jadwal/terdampak?cabang=${branchId}` }, since: Object.fromEntries(out.map((o) => [o.resourceId, `sejak ${time(o.from.toISOString(), tz)}`])) };
 }
 
-export async function readBranchToday(db: pg.ClientBase, branchId: string): Promise<BranchToday> {
+export async function readBranchToday(db: pg.ClientBase, branchId: string, onCalendar?: (cal: Calendar) => void): Promise<BranchToday> {
   const c = await readHome<Counts>(db, `select branch_home_today($1) as r`, [branchId]);
 
   const shifts = await weekShifts(db, branchId, mondayOf(c.today));
@@ -117,6 +118,8 @@ export async function readBranchToday(db: pg.ClientBase, branchId: string): Prom
   rows.sort((a, b) => a.hours[0].starts.localeCompare(b.hours[0].starts) || a.name.localeCompare(b.name, "id")); // weekShifts reads each person's hours in order
 
   const tz = (await db.query<{ timezone: string }>(`select timezone from branches where id = $1`, [branchId])).rows[0].timezone;
+  const cal = await calendar(db, branchId, c.today, addDays(c.today, 6));
+  onCalendar?.(cal);
   return {
     today: c.today, tz,
     staff: { present: rows.filter((r) => !away.has(r.staffId)), absent: rows.filter((r) => away.has(r.staffId)), href: `/jadwal-staf?cabang=${branchId}` },
@@ -128,6 +131,6 @@ export async function readBranchToday(db: pg.ClientBase, branchId: string): Prom
     openBills: { n: c.open_bills, href: "/kasir/terbuka" },
     unbilledAdditions: { n: c.unbilled_additions, href: "/kasir" },
     openReceivables: { n: c.open_receivables, href: "/piutang" },
-    unconfirmed: await unconfirmedAt(db, branchId, c.today),
+    unconfirmed: unconfirmedIn(cal, branchId),
   };
 }

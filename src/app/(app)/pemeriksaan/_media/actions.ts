@@ -18,8 +18,9 @@ import { SESSION_LOCKED, STALE_CONTEXT, staleContext } from "../../../../modules
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { consentActive } from "../../../../modules/patients/consents/consents";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
+import { activeZone } from "../../active-zone";
 import { nAfter } from "../../kasir/retry";
-import { HOST_PATH, NO_CONSENT } from "./labels";
+import { documentDate, HOST_PATH, NO_CONSENT } from "./labels";
 
 // `values`: what the refused form held, its defaults again after React's form reset. `open`: refused before the database, so the photo and
 // its choices may be changed under the kept key (once the key stored a photo, other content is a conflict that says so).
@@ -133,8 +134,8 @@ export async function documentAction(p: MediaState, f: FormData): Promise<MediaS
   const back = (s: MediaState): MediaState => (s.error ? { ...s, values: { name, taken_on: on } } : s);
   if (!UUID.test(visit)) return stay(p, COPY.ERR_NOT_FOUND);
   if (name.length < 3 || name.length > 120) return back(stay(p, "Tulis nama dokumen, 3 sampai 120 huruf."));
-  const at = /^\d{4}-\d{2}-\d{2}$/.test(on) ? new Date(`${on}T05:00:00Z`) : null; // noon in Jakarta: the same day in every zone of Indonesia
-  if (!at || Number.isNaN(at.getTime()) || at.getTime() - Date.now() > 86_400_000) return back(stay(p, "Pilih tanggal dokumen, paling akhir hari ini."));
+  const at = documentDate(on, await activeZone());
+  if (!at) return back(stay(p, "Pilih tanggal dokumen, paling akhir hari ini."));
   if (!doc) return back(stay(p, "Pilih berkas PDF."));
   if (doc.size > MEDIA_MAX_BYTES) return back(stay(p, "Berkas lebih dari 5 MB. Simpan ulang dengan ukuran lebih kecil."));
   const bytes = Buffer.from(await doc.arrayBuffer());

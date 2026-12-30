@@ -67,9 +67,15 @@ export default defineCases({
     await expectLive(env, "B's open recovery link", `exists (select 1 from account_recovery_grants where id = $1 and state = 'open')`, [v.grantId]);
     const me = env.actor.tenantId;
     const open = await asOwner(env, me, (db) => openRecovery(db, v.staffId));
+    let issued: string | null = null;
+    const cancel = await refused(asOwner(env, me, (db) => cancelRecovery(db, v.grantId)));
+    const issue = await asOwner(env, me, (db) => issueRecovery(db, stepUpForTests(), v.staffId, "Bertemu langsung, KTP dicocokkan", newRecoveryToken()))
+      .then((id) => { issued = id; return "done"; }, (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
+    if (issued) await asOwner(env, me, (db) => cancelRecovery(db, issued!));
     const attempts = {
-      cancel: await refused(asOwner(env, me, (db) => cancelRecovery(db, v.grantId))),
-      issue: await refused(asOwner(env, me, (db) => issueRecovery(db, stepUpForTests(), v.staffId, "Bertemu langsung, KTP dicocokkan", newRecoveryToken()))),
+      cancel,
+      issue,
+      issueEmail: await refused(asOwner(env, me, (db) => issueRecovery(db, stepUpForTests(), v.staffId, "Bertemu langsung, KTP dicocokkan", newRecoveryToken(), `baru.${v.staffId.slice(0, 8)}@klinik-sintetis.test`))),
       // 0415 Minta Bantuan KlinikMu for a person of another clinic
       help: await refused(asOwner(env, me, (db) => askHelp(db, v.bossId, "Ponselnya hilang, kode cadangan tidak ada"))),
     };

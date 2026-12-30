@@ -5,7 +5,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { commercialCatalog } from "../../../modules/catalog/catalog";
-import { branchDevices, branchRooms, type Branch, listBranches, offeredServices } from "../../../modules/org/branches/branches";
+import { branchDevices, branchRooms, type Branch, listBranches } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Calendar, calendar, type DepositResult, noShowResults, withUnstaffed } from "../../../modules/scheduling/appointments/appointments";
@@ -72,13 +72,14 @@ export async function loadJadwal(q: { cabang?: string; tampilan?: string; tangga
     const day = isDate(q.tanggal) ? q.tanggal : today;
     const days = view === "minggu" ? [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mondayOf(day), i)) : [day];
     const write = WRITERS.includes(c.actingRole);
-    const offered = new Set(await offeredServices(db, branch.id));
-    const services = write
-      ? (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name, dp: r.bookingDpEnabled && r.bookingDpAmount ? { amount: r.bookingDpAmount, newOnly: r.bookingDpNewOnly } : null }))
+    // Only the board filter and booking form offer services. Only the form displays the SET-10 rule.
+    const booking = write && q.aksi === "baru";
+    const services = booking || (write && view === "papan")
+      ? (await commercialCatalog(db, { servicesAt: branch.id })).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name, dp: r.bookingDpEnabled && r.bookingDpAmount ? { amount: r.bookingDpAmount, newOnly: r.bookingDpNewOnly } : null }))
       : [];
     // The branch's SET-10 value (setting_value_at: every tenant member reads active rows); a read failure shows no DP line, never a wrong one.
     let dp: DpRule | null = null;
-    if (write) {
+    if (booking) {
       await db.query("savepoint jadwal_set10");
       try {
         const v = (await settingValue(db, "SET-10", branch.id)) as Partial<DpRule> | null;

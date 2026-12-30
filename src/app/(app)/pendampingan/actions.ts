@@ -6,12 +6,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { withTenantContext } from "../../../db/rls/context";
-import { CommandError } from "../../../lib/command";
+import { CommandError, type Json } from "../../../lib/command";
 import { str, UUID } from "../../../lib/form";
 import { CLINIC_CLOSED, SENT_BEFORE } from "../../../lib/refusal-text";
 import { unsure } from "../../../lib/unsure";
 import { type FactInput, openIntake, saveIntake, sendIntake, visitIntake } from "../../../modules/clinical/intake/intake";
-import { type GoalsInput, setGoals } from "../../../modules/clinical/plans/plans";
+import { getBranch } from "../../../modules/org/branches/branches";
+import { type GoalsInput } from "../../../modules/clinical/plans/plans";
 import { rupiahOf } from "../../../modules/settings/spec";
 import { confirmSelection, type SelectionItem } from "../../../modules/pharmacy/pharmacy";
 import { assignGuidingBc } from "../../../modules/commission/commission";
@@ -19,11 +20,12 @@ import { known, nAfter } from "../kasir/retry";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
+import { SHOWN_VERSION } from "../pemeriksaan/labels";
 import { type Asked, INTAKE_QUESTION, intakeQuestions, isNotKnown, NO_TEXT, NOT_KNOWN, YES } from "../pemeriksaan/safety";
-import { CHIP_ORDER, FACT_LABEL, FACT_ORDER, priorFact, REFUSAL } from "./labels";
+import { CHIP_ORDER, FACT_LABEL, FACT_ORDER, INTAKE_STALE_VERSION, priorFact, REFUSAL } from "./labels";
 import { qtyField } from "../../../modules/import/sheet";
 
-export type IntakeState = { error?: string; ok?: string; n?: number };
+export type IntakeState = { error?: string; ok?: string; n?: number; shown?: string };
 
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Hanya BC cabang ini yang membuka pendampingan. Intake hanya diubah oleh BC yang mengisinya.",
@@ -33,10 +35,14 @@ const COPY: Record<string, string> = {
   ERR_TENANT_SUSPENDED: CLINIC_CLOSED,
   ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
 };
-const next = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: (p.n ?? 0) + 1 });
+const withShown = (p: IntakeState, s: IntakeState) => {
+  const shown = s.shown ?? p.shown;
+  return shown ? { ...s, shown } : s;
+};
+const next = (p: IntakeState, s: IntakeState): IntakeState => ({ ...withShown(p, s), n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-96 (the HYG-AUDIT-95 rule): a refusal before the database call keeps n, so the form keeps its key (unused,
 // or the one to keep after an unknown outcome); a malformed key still rotates with next (only a remount draws a valid one).
-const stay = (p: IntakeState, s: IntakeState): IntakeState => ({ ...s, n: p.n ?? 0 });
+const stay = (p: IntakeState, s: IntakeState): IntakeState => ({ ...withShown(p, s), n: p.n ?? 0 });
 const message = (e: unknown) => {
   if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
   if (e instanceof CommandError) return COPY[e.code] ?? COPY.ERR_FORBIDDEN;
@@ -68,6 +74,7 @@ export async function openAction(p: IntakeState, f: FormData): Promise<IntakeSta
 // The form's fields: complaint; per fact kind `fact_<kind>` (a new value) or `same_<kind>` (the history fact id
 // confirmed unchanged), and for a safety question `ans_<kind>` (yes, no, unknown; rule 126) whose "yes" carries its text; chips `chip` (repeated); `note`. Sent as given; the database decides.
 function payload(f: FormData) {
+  const listed = new Set(str(f, "kinds").split(",").map((k) => k.trim()).filter(Boolean));
   const facts: FactInput[] = [];
   for (const kind of [...FACT_ORDER, "change" as const]) {
     const same = str(f, `same_${kind}`);
@@ -76,6 +83,7 @@ function payload(f: FormData) {
     const value = answer === "no" && kind in NO_TEXT ? NO_TEXT[kind as Asked] : answer === "unknown" ? NOT_KNOWN : str(f, `fact_${kind}`) || (answer === "yes" ? YES : "");
     if (UUID.test(same) && !value) facts.push({ kind, same_as: same });
     else if (value) facts.push({ kind, value });
+    else if (listed.has(kind)) facts.push({ kind, value: null });
   }
   const chips = f.getAll("chip").filter((c): c is string => typeof c === "string" && CHIP_ORDER.includes(c));
   return { complaint: str(f, "complaint") || null, facts, observation: { chips: chips as never, note: str(f, "note") || null } };
@@ -99,14 +107,15 @@ function goalsOf(f: FormData): GoalsInput | string {
 async function unanswered(db: Parameters<Parameters<typeof withTenantContext>[2]>[0], visitId: string, intakeId: string, facts: FactInput[]): Promise<string[]> {
   const page = await visitIntake(db, visitId);
   if (page.intake?.id !== intakeId) throw new CommandError("ERR_NOT_FOUND"); // the questions of another visit
-  const asked = intakeQuestions({ category: page.visit.serviceCategory, sex: page.patient.sex, birthDate: page.patient.birthDate, on: page.visit.checkedInAt.toISOString(), before: page.visitsBefore.length > 0 });
+  const tz = (await getBranch(db, page.visit.branchId))?.timezone ?? "Asia/Jakarta";
+  const asked = intakeQuestions({ category: page.visit.serviceCategory, sex: page.patient.sex, birthDate: page.patient.birthDate, on: page.visit.checkedInAt.toISOString(), tz, before: page.visitsBefore.length > 0 });
   return asked.filter((kind) => {
     const x = facts.find((y) => y.kind === kind);
     if (!x) return true;
-    if ("value" in x) return x.value === YES && kind !== "pregnancy";
+    if ("value" in x) return x.value === null || (x.value === YES && kind !== "pregnancy");
     const h = page.history.find((y) => y.id === x.same_as);
     return !h || isNotKnown(priorFact(h).text);
-  }).map((kind) => (facts.some((y) => y.kind === kind && "value" in y) ? `${FACT_LABEL[kind]}: ${INTAKE_QUESTION[kind].detail.toLowerCase()}` : INTAKE_QUESTION[kind].ask));
+  }).map((kind) => (facts.some((y) => y.kind === kind && "value" in y && y.value !== null) ? `${FACT_LABEL[kind]}: ${INTAKE_QUESTION[kind].detail.toLowerCase()}` : INTAKE_QUESTION[kind].ask));
 }
 
 export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeState> {
@@ -121,20 +130,27 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
   if (send && (!body.complaint || body.complaint.length < 3)) return stay(p, { error: "Isi keluhan utama pasien sebelum dikirim ke dokter." });
   const goals = goalsOf(f);
   if (typeof goals === "string") return stay(p, { error: goals });
+  const rawShown = str(f, "shown");
+  const shown = SHOWN_VERSION.test(rawShown) ? rawShown : null;
   const r = await inContext(f, async (db, key) => {
-    const saved = await saveIntake(db, key, intake, body, goals);
-    if (saved.ok && !saved.replayed) await setGoals(db, intake, goals); // a repeat of a sent intake finds it locked, with the goals of the first press
+    const saved = await saveIntake(db, key, intake, body, { goals: goals as Json, shown });
     if (!saved.ok || !send) return { saved, missing: [] };
     const missing = await unanswered(db, visit, intake, body.facts);
     if (missing.length === 0) await sendIntake(db, sendKey, intake);
     return { saved, missing };
-  }, (e) => (e instanceof CommandError && (e as { reason?: string }).reason === "event_on" ? "Tanggal acara dari hari ini sampai paling lama lima tahun ke depan." : message(e)));
+  }, (e) => {
+    const reason = e instanceof CommandError ? (e as { reason?: string }).reason : undefined;
+    if (reason === "event_on") return "Tanggal acara dari hari ini sampai paling lama lima tahun ke depan.";
+    if (reason === "stale_version") return INTAKE_STALE_VERSION;
+    return message(e);
+  });
   if (r.error) return (r.keep ? stay : next)(p, { error: r.error });
   if (r.value && !r.value.saved.ok) return next(p, { error: REFUSAL[r.value.saved.code] ?? COPY.ERR_INVALID_INPUT });
   revalidatePath(`/pendampingan/${visit}`);
   revalidatePath("/pendampingan");
-  if (r.value?.missing.length) return next(p, { error: `Draf tersimpan, tetapi belum terkirim. Jawab dulu: ${r.value.missing.join(" ")}` });
-  return next(p, { ok: send ? "Terkirim ke dokter. Dokter melihat intake ini di pemeriksaan." : "Draf tersimpan." });
+  const version = r.value?.saved.ok ? r.value.saved.version : undefined;
+  if (r.value?.missing.length) return next(p, { error: `Draf tersimpan, tetapi belum terkirim. Jawab dulu: ${r.value.missing.join(" ")}`, shown: version });
+  return next(p, { ok: send ? "Terkirim ke dokter. Dokter melihat intake ini di pemeriksaan." : "Draf tersimpan.", shown: version });
 }
 
 // Konfirmasi & Kirim ke Kasir (C-01, 17:121, PR-18): the plan items the patient chose (`item`, repeated) with their
@@ -142,7 +158,7 @@ export async function saveAction(p: IntakeState, f: FormData): Promise<IntakeSta
 // the BC who confirms is the guiding and closing BC. The visit then waits in Kasir ▸ Siap ditagih.
 const SELECTION_REASON: Record<string, string> = {
   special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
-  product_without_stock_item: "Produk ini belum terdaftar di Stok. Minta Apoteker atau Admin Pusat menambahkannya di Master Item.",
+  product_without_stock_item: "Salah satu produk belum terdaftar atau sudah dihentikan di Stok. Hapus centangnya, atau minta Apoteker atau Admin Pusat mengaturnya di Master Item.",
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi.",
   "the visit is closed": "Kunjungan sudah selesai.",

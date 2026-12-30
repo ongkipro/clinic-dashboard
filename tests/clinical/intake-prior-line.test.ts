@@ -22,7 +22,7 @@ const prior = (value: string, current?: string, kind: Fact["kind"] = "allergy"):
   ({ id: `f-${kind}`, kind, value, provenance: "bc_captured_unverified", sentAt: SENT, current: current ?? value, verifiedAt: current === undefined ? null : SENT });
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const ctx = { t: "t", r: "bc", b: "b" } as never;
-const EMPTY = { complaint: null, facts: [], reviewedPrior: [] as string[], chips: [], note: null };
+const EMPTY = { complaint: null, facts: [], reviewedPrior: [] as string[], chips: [], note: null, version: "2026-12-01T03:00:00.000000+00:00", saved: false };
 const form = (history: Fact[], cautions: string[] = [], draft = EMPTY) => renderToStaticMarkup(createElement(IntakeForm, { today: "2026-12-25",
   ctx, visit: "v", intake: "i", draft, history, noAllergy: NO_ALLERGY, asked: ["allergy", "medication", "pregnancy"], male: false,
   cautions: cautions.map((value, i): Caution => ({ factId: `c${i}`, kind: "allergy", value, provenance: "clinician_verified", sentAt: SENT })),
@@ -68,7 +68,7 @@ describe("allergies recorded outside an intake", () => {
     const body = kids[kids.length - 1].props.children;
     return text(renderToStaticMarkup((await body.type(body.props)) as never));
   };
-  const DRAFT = { id: "i", state: "draft", authorId: "s", authorName: "BC", complaint: null, facts: [], reviewedPrior: [], observation: null };
+  const DRAFT = { id: "i", state: "draft", authorId: "s", authorName: "BC", complaint: null, facts: [], reviewedPrior: [], observation: null, version: "2026-12-01T03:00:00.000000+00:00", saved: false };
   it("stand on the BC's page without any earlier visit, with the way to add one", async () => {
     const x = await page(["Penisilin"]);
     expect(x).toMatch(/Alergi tercatat.*Penisilin \(belum diverifikasi\)/);
@@ -140,5 +140,15 @@ describe("Form", () => {
       expect(x).not.toContain('name="same_allergy"'); // rule 126: offered, and never an answer nobody asked for
       expect(form([h], [], { ...EMPTY, reviewedPrior: ["f-allergy"] })).toContain('name="same_allergy" value="f-allergy"');
     }
+  });
+  it("Row 1b: saved draft without reviewedPrior does not re-tick 'same', and posts kinds, shown and autoComplete=off", () => {
+    const sk = prior("Sabun lembut", undefined, "skincare");
+    const unsaved = form([sk], [], EMPTY);
+    expect(unsaved).toContain('name="same_skincare" value="f-skincare"');
+    expect(unsaved).toContain('autoComplete="off"');
+    expect(unsaved).toContain('name="kinds"');
+    expect(unsaved).toContain('name="shown" value="2026-12-01T03:00:00.000000+00:00"');
+    const savedEmpty = form([sk], [], { ...EMPTY, saved: true });
+    expect(savedEmpty).not.toContain('name="same_skincare"');
   });
 });

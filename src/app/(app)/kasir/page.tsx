@@ -4,7 +4,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment, Suspense } from "react";
-import { activeZone } from "../active-zone";
 import { BranchSelect } from "../../../components/shell/branch-select";
 import { Pager, pageOf } from "../../../components/templates/data-table";
 import { WorkRow } from "../../../components/templates/rows";
@@ -16,7 +15,7 @@ import { StatusBadge } from "../../../components/ui/status-badge";
 import { BillSearch } from "./bill-search";
 import { loadQueue } from "./data";
 import { FindPatient, Found } from "./find-patient";
-import { ConsultationForms } from "./forms";
+import { ConsultationForms } from "./consultation-forms";
 import { ListCard, Main, NotOkState, wide } from "./frame";
 import { InvoiceTable } from "./invoice-table";
 import { arrived, PAYERS, rp, SEGMENTS, when } from "./labels";
@@ -38,8 +37,8 @@ export const metadata: Metadata = { title: "Kasir" };
 async function Body({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const d = await loadQueue(typeof sp.cabang === "string" ? sp.cabang : undefined);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Kasir" />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const q = d.q;
   const packages = q.packages ?? [];
   const due = [...q.consultation_due.filter((r) => !r.waits), ...q.consultation_due.filter((r) => r.waits)]; // what can be billed now first

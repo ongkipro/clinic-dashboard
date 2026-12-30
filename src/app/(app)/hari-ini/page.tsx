@@ -165,7 +165,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       : main === "tutup" ? <CloseVisit ctx={p.ctx} id={v.id} label={label(v)} untouched={untouched(v)} />
       : null;
     const more = v.closedAt ? <RowMenu label={`Aksi lain untuk ${label(v)}`} links={pages(v.patientId, v.appointmentId)} /> : (
-      <VisitMenu ctx={p.ctx} id={v.id} label={label(v)} untouched={untouched(v)} close={main === "tutup" ? "step" : { blocker: cb ? BLOCKER_COPY[cb] : null }}
+      <VisitMenu ctx={p.ctx} id={v.id} label={label(v)} untouched={untouched(v)} undo={untouched(v) && before === null && joined.length === 0} close={main === "tutup" ? "step" : { blocker: cb ? BLOCKER_COPY[cb] : null }}
         links={[
           ...(bill && main !== "tagih" ? [{ label: "Tagih", href: bill, icon: <ReceiptText /> }] : []),
           ...(p.sales[v.id] && main !== "jual" ? [{ label: "Jual Paket", href: p.sales[v.id], icon: <Package /> }] : []),

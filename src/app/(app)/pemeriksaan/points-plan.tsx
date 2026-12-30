@@ -10,6 +10,7 @@ import { FormNotice } from "../../../components/ui/form-notice";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Mark } from "../../../modules/clinical/exam/exam";
+import type { OffReason } from "../../../modules/clinical/exam/plan-state";
 import type { Pattern } from "../../../modules/clinical/exam/patterns";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { PaperSheet } from "../pelimpahan/forms";
@@ -17,11 +18,14 @@ import type { PaperState } from "../pelimpahan/run";
 import { patternRemoveAction, planPointsAction } from "./points-actions";
 import { PointsEditor } from "./points-editor";
 
-export function PlanPoints({ ctx, exam, marks, catalog, patterns }: { ctx: RenderedContext; exam: string; marks: Mark[]; catalog: { versionId: string; name: string; kind: string }[]; patterns: Pattern[] | null }) {
+export function PlanPoints({ ctx, exam, marks, catalog, patterns }: { ctx: RenderedContext; exam: string; marks: Mark[]; catalog: { versionId: string; name: string; kind: string; off?: OffReason }[]; patterns: Pattern[] | null }) {
   const mine = marks.filter((m) => m.layer === "tindakan");
-  // A product that left the catalog since stays on its point under this name.
-  const products = catalog.filter((c) => c.kind !== "package").map((c) => ({ id: c.versionId, name: c.name }));
-  for (const m of mine) if (m.catalog_version_id && !products.some((p) => p.id === m.catalog_version_id)) products.push({ id: m.catalog_version_id, name: "Produk yang tidak lagi di katalog" });
+  // A product that is off or left the catalog since stays on its point under its real name (or fallback).
+  const products = catalog.filter((c) => c.kind !== "package" && !c.off).map((c) => ({ id: c.versionId, name: c.name }));
+  for (const m of mine) if (m.catalog_version_id && !products.some((p) => p.id === m.catalog_version_id)) {
+    const kept = catalog.find((c) => c.versionId === m.catalog_version_id);
+    products.push({ id: m.catalog_version_id, name: kept?.name ?? "Produk yang tidak lagi di katalog" });
+  }
   const seen = mine.map((m) => m.id).join(",");
   return (
     <div className="grid min-w-0 gap-2 border-t border-border pt-4">

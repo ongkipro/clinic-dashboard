@@ -33,7 +33,7 @@ export function ConvertForm({ ctx, visit, amount }: { ctx: RenderedContext; visi
   const [s, act, pending] = useActionState<PiutangState, FormData>(convertAction, {});
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Jadikan piutang" className="grid min-w-0 gap-2">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} /><input type="hidden" name="seen" value={amount} />
       <FormNotice answer={s} />
       <Button type="submit" aria-disabled={pending} variant="outline" size="sm" className="justify-self-end">{`Jadikan Piutang ${rp(amount)}`}</Button>
     </form>
@@ -56,7 +56,7 @@ export function CollectForm({ ctx, receivable, open, balance = null, office = fa
   const short = method === "balance" && balance !== null && sum > balance; // a warning: the balance is as old as the page, the server decides
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label="Terima pembayaran piutang" onKeyDown={enterMoves} className="grid min-w-0 gap-4">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} /><input type="hidden" name="method" value={method} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={receivable} /><input type="hidden" name="seen" value={open} /><input type="hidden" name="method" value={method} />
       <div className="grid min-w-0 gap-2">
         <MethodChips label="Metode bayar" value={method} methods={[...(["cash", "qris_manual", "edc", "transfer"] as const).map((m) => ({ method: m, available: true })), { method: "balance", available: !empty }, ...(paylater ? [{ method: "paylater" as const, available: true }] : [])]}
           onPick={(m) => { setPicked(m); if (m === "balance" && balance !== null && sum > balance) amount.onChange({ target: { value: thousands(balance) } } as React.ChangeEvent<HTMLInputElement>); }} />
@@ -104,7 +104,7 @@ export function WriteOffForm({ ctx, receivable, open, owner }: { ctx: RenderedCo
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto data-[size=default]:max-w-md data-[size=default]:sm:max-w-md">
         <form action={act} aria-label={owner ? "Hapus buku piutang" : "Ajukan hapus buku"} className="grid min-w-0 gap-4">
-          <ContextFields ctx={ctx} /><input type="hidden" name="key" value={k.key} /><input type="hidden" name="receivable" value={receivable} />
+          <ContextFields ctx={ctx} /><input type="hidden" name="key" value={k.key} /><input type="hidden" name="seen" value={open} /><input type="hidden" name="receivable" value={receivable} />
           <AlertDialogHeader>
             <AlertDialogTitle>{owner ? `Hapus buku piutang ${rp(open)}?` : `Ajukan hapus buku ${rp(open)}?`}</AlertDialogTitle>
             <AlertDialogDescription>{owner ? "Piutang ditutup dan tidak dapat dibuka lagi." : "Owner memutuskan. Jika disetujui, piutang ditutup dan tidak dapat dibuka lagi."}</AlertDialogDescription>

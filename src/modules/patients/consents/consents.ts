@@ -60,6 +60,18 @@ export async function currentText(db: pg.ClientBase, purpose: ConsentPurpose): P
   return r ? { id: r.id, purpose: r.purpose, version: r.version, body: r.body, effectiveFrom: r.effective_from, createdAt: r.created_at } : null;
 }
 
+// Several purposes in one read (same rule as currentText, uses consent_texts_version_key).
+export async function currentTexts(db: pg.ClientBase, purposes: readonly ConsentPurpose[]): Promise<Map<ConsentPurpose, ConsentText>> {
+  if (!purposes.length) return new Map();
+  const { rows } = await db.query(
+    `select distinct on (purpose) id, purpose, version, body, effective_from, created_at from consent_texts
+      where purpose = any($1::text[]) and effective_from <= clock_timestamp()
+      order by purpose, version desc`,
+    [[...new Set(purposes)]],
+  );
+  return new Map(rows.map((r) => [r.purpose as ConsentPurpose, { id: r.id, purpose: r.purpose, version: r.version, body: r.body, effectiveFrom: r.effective_from, createdAt: r.created_at }]));
+}
+
 export async function grantConsent(
   db: pg.ClientBase,
   key: string,

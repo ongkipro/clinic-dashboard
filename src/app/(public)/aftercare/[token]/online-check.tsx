@@ -1,7 +1,7 @@
 "use client";
 // The form of Cek Kondisi Online (VF-4): signs of danger first, because they are phoned and not waited for; then what she sees, since when, and one to four
 // photos, made smaller and freed of place and device in the browser. A press whose outcome is not known keeps its key.
-import { Camera, Phone, TriangleAlert, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { Button } from "../../../../components/ui/button";
@@ -12,21 +12,11 @@ import { FEEL, RED } from "../../../../modules/clinical/online/words";
 import { extension, preparePhoto } from "../../../(app)/pemeriksaan/_media/encode";
 import type { PageAnswer } from "./labels";
 import { button, label, Say } from "./otp-flow";
+import { PhoneNow } from "./phone-now";
 
 const tick = "flex min-h-[var(--target)] min-w-0 items-start gap-3 rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)] px-3 py-2.5 has-checked:border-[var(--tint)]";
 const box = "mt-0.5 size-5 shrink-0 accent-[var(--tint)]";
 type Photo = { blob: Blob; url: string };
-
-/** What to do at a sign of danger; the number is the clinic's own. */
-export function PhoneNow({ phone, sent }: { phone: string | null; sent?: boolean }) {
-  return (
-    <div role="alert" className="grid gap-3 rounded-[var(--radius-field)] bg-[var(--danger-soft)] p-3 text-[var(--danger)]">
-      <p className="m-0 flex items-start gap-2 font-semibold"><TriangleAlert aria-hidden className="mt-1 size-4 shrink-0" />{sent ? "Terkirim. Telepon klinik sekarang, jangan menunggu balasan." : "Ini tanda bahaya. Telepon klinik sekarang, jangan menunggu balasan."}</p>
-      {phone && <a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="inline-flex min-h-[var(--target)] items-center justify-center gap-2 rounded-[var(--radius-field)] bg-[var(--danger)] px-4 font-semibold text-white no-underline"><Phone aria-hidden className="size-4" />Telepon Klinik</a>}
-      <p className="m-0 text-[0.94rem]">Klinik tidak mengangkat, atau sesak dan penglihatan terganggu? Pergi ke IGD terdekat.</p>
-    </div>
-  );
-}
 
 export function OnlineCheckForm({ token, phone, hours }: { token: string; phone: string | null; hours: number }) {
   const router = useRouter();

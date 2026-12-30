@@ -526,7 +526,7 @@ describe("PLAN 21 and HYG-AUDIT-106: patient search", () => {
     const find = async (p: P, q: string) => balanceSearchAction({}, await form(p, { q }));
     for (const q of ["maharani", pt.mrn]) expect((await find(FO, q)).hits, q).toEqual([expect.objectContaining({ id: pt.id, mrn: pt.mrn, balance: 0 })]);
     expect(await find(FO, "m")).toEqual({ error: "Tulis minimal 2 huruf nama atau No. RM.", q: "m" });
-    expect(await find(FO, "tidak ada orang ini")).toEqual({ hits: [], q: "tidak ada orang ini" });
+    expect(await find(FO, "tidak ada orang ini")).toEqual({ hits: [], more: false, q: "tidak ada orang ini" });
     expect((await find(BFO, "maharani")).hits).toEqual([]);
     expect((await find(DOC, "maharani")).error).toBe("Anda tidak memiliki akses untuk mencari pasien di Kasir.");
     const f = await form(FO, { q: "maharani" });

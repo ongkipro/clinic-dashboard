@@ -56,8 +56,14 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   if (!r.ok && r.code === "ERR_NOT_FOUND") notFound();
   if (!r.ok) throw new Error("vendor_console_tenant_detail refused");
   const t = r.data;
+  const pool = await vendorPool();
   // G-04: the tenant's lifecycle requests (maker-checker, PR-56/57). A failed read hides the section; the database still decides.
-  const lc = await listLifecycle(await vendorPool(), gate.caller, t.id);
+  // VW-3: WhatsApp of the clinic, for the roles that may look at it; a failed read hides the section.
+  const [lc, nm, wa] = await Promise.all([
+    listLifecycle(pool, gate.caller, t.id),
+    t.name ? clinicNames(pool, gate.caller, t.id) : null,
+    t.state !== "closed" && t.my_roles.some((r) => r === "platform_owner" || r === "onboarding" || r === "support") ? consoleWaba(pool, gate.caller, t.id) : null,
+  ]);
   const lifecycle = lc.ok
     ? lc.data.rows.map((x) => ({
         id: x.id, kind: x.kind, reason: x.reason, state: x.state, requestedBy: x.requested_by, requestedAt: x.requested_at, at: whenWib(x.requested_at),
@@ -65,9 +71,6 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         appliedAt: x.applied_at ? whenWib(x.applied_at) : null, blocked: x.blocked, handover: handoverLine(x.handover),
       }))
     : [];
-  const nm = t.name ? await clinicNames(await vendorPool(), gate.caller, t.id) : null; // a failed read hides the section
-  // VW-3: WhatsApp of the clinic, for the roles that may look at it; a failed read hides the section
-  const wa = t.state !== "closed" && t.my_roles.some((r) => r === "platform_owner" || r === "onboarding" || r === "support") ? await consoleWaba(await vendorPool(), gate.caller, t.id) : null;
   const waba = wa?.ok ? wa.data : null;
   const waLive = !!waba?.waba && waba.waba.state !== "revoked";
   const state = STATE[t.state as State];

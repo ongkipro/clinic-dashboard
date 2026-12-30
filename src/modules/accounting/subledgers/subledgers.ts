@@ -3,6 +3,7 @@
 // and who records VAT facts (finance, PKP tenants only); every amount is integer rupiah.
 import type pg from "pg";
 import { CommandError, runCommand, type Json } from "../../../lib/command";
+import { needsCsvPrefix } from "../../export/csv";
 import { assertProductionGoLive } from "../../vendor/profile/profile";
 import { refusals } from "../../refusals";
 
@@ -74,10 +75,9 @@ export async function exportRows(db: pg.ClientBase, o: { kind: ExportKind; from:
 // CSV cells (Sol r1 P1-7): a cell a spreadsheet could evaluate — one starting with = + - @, or with a tab, CR, LF or other control character
 // or whitespace before such a marker — gets a leading apostrophe; an integer amount (optionally negative) stays a plain number. Cells with a
 // quote, comma or line break are quoted.
-const DANGEROUS = /^[\s\u0000-\u001f\u007f]*[=+\-@]|^[\u0000-\u001f\u007f]/;
 export const csvCell = (v: string | null) => {
   const s = v ?? "";
-  const safe = DANGEROUS.test(s) && !/^-?\d+$/.test(s) ? `'${s}` : s;
+  const safe = needsCsvPrefix(s) && !/^-?\d+$/.test(s) ? `'${s}` : s;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 export const toCsv = (rows: (string | null)[][]) => {

@@ -6,7 +6,7 @@ This directory contains minimal, machine-readable table excerpts extracted from 
 |---|---|---|
 | `02-prd-contracts.md` | `spec/02-PRD.md` (`PR-87` vendor tree scenario + Appendix A `K1–K29`) | `tests/vendor/tree.spec.ts`, `tests/reporting/reports.test.ts` |
 | `07-role-matrix.md` | `spec/07-IAM-RBAC-ABAC.md` (§Role Matrix table) | `tests/org/access.test.ts`, `tests/rls/readers.test.ts`, `tests/ui/nav-sweep.spec.ts` |
-| `19-navigation-catalogue.md` | `spec/19-NAVIGATION-PAGE-CATALOGUE.md` (§2–§5 page & `SET-1`–`SET-49` tables) | `tests/ui/nav-sweep.spec.ts`, `tests/public/tree.spec.ts`, `tests/vendor/tree.spec.ts`, `tests/settings/settings.test.ts` |
+| `19-navigation-catalogue.md` | `spec/19-NAVIGATION-PAGE-CATALOGUE.md` (§2–§5 page & `SET-1`–`SET-53` tables) | `tests/ui/nav-sweep.spec.ts`, `tests/public/tree.spec.ts`, `tests/vendor/tree.spec.ts`, `tests/settings/settings.test.ts` |
 
 ## Re-syncing after a specification change
 

@@ -3,7 +3,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../../../active-zone";
 import { FormColumns, FormGuide, FormSection } from "../../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../../components/ui/button";
@@ -20,8 +19,8 @@ export const metadata: Metadata = { title: "Batalkan Pembayaran" };
 async function Body({ params }: { params: Promise<{ receiptId: string }> }) {
   const { receiptId } = await params;
   const d = await loadReceipt(receiptId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Batalkan Pembayaran" missing="Struk tidak ditemukan di cabang ini." />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const r = d.r, c = r.cancel, blocked = r.cancel_blocked;
   const cash = r.payments.filter((p) => p.method === "cash").reduce((t, p) => t + p.amount, 0);
   const before = [

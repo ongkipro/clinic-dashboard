@@ -184,6 +184,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["appointment_reschedule_shown", async () => ["select appointment_reschedule_shown($1, now() + interval '1 day', null, 'none')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["visit_check_in", async () => ["select visit_check_in($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["visit_close", async () => ["select visit_close($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["visit_arrival_cancel", async () => ["select visit_arrival_cancel($1, 'other')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["visit_walk_in", async () => ["select visit_walk_in(gen_random_uuid(), null)", []], ["fo_cashier"]],
     ["visit_walk_in/3", async () => ["select visit_walk_in(gen_random_uuid(), null, true)", []], ["fo_cashier"]],
     ["visit_walk_in/4", async () => ["select visit_walk_in(gen_random_uuid(), null, true, 'kontrol')", []], ["fo_cashier"]],
@@ -192,6 +193,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["queue_display_pair", async (t) => ["select queue_display_pair($1, 'TV uji', repeat('a', 64))", [t.branch]], ["manager"]],
     ["queue_display_revoke", async () => ["select queue_display_revoke($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["patient_identity_correct", async () => ["select patient_identity_correct($1, 'v1.1.AAAA.BBBB.CCCC', repeat('a', 43), 'alasan uji', 'correct')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
+    ["patient_guardian_write", async () => ["select patient_guardian_write($1, null, '{\"name\":\"Ibu Uji\",\"relation\":\"ibu\"}'::jsonb, null)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["patient_merge", async () => ["select patient_merge(gen_random_uuid(), gen_random_uuid(), 'alasan uji gabung')", []], ["records_officer"]],
     ["patient_unmerge", async () => ["select patient_unmerge($1, 'alasan uji batal')", ["00000000-0000-7000-8000-000000000000"]], ["records_officer"]],
     ["patient_unmerge_money", async () => ["select patient_unmerge_money($1, 'alasan uji batal', '[]'::jsonb, repeat('a', 32))", ["00000000-0000-7000-8000-000000000000"]], ["records_officer"]],
@@ -244,9 +246,11 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["credential_record", async () => ["select credential_record(gen_random_uuid(), '{}'::jsonb)", []], ["owner"]],
     ["intake_open", async () => ["select intake_open($1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["intake_save", async () => ["select intake_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
+    ["intake_save (0662)", async () => ["select intake_save($1, '{}'::jsonb, '{}'::jsonb, now())", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["intake_send", async () => ["select intake_send($1)", ["00000000-0000-7000-8000-000000000000"]], ["bc"]],
     ["exam_open", async () => ["select exam_open($1)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["exam_save", async () => ["select exam_save($1, '{}'::jsonb)", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
+    ["exam_save (0662)", async () => ["select exam_save($1, '{}'::jsonb, now())", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["allergy_add", async () => ["select allergy_add($1, 'Penisilin')", ["00000000-0000-7000-8000-000000000000"]], ["nurse"]],
     ["allergy_decide", async () => ["select allergy_decide($1, gen_random_uuid(), 'confirmed', null, null, now())", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
     ["exam_hand_over", async () => ["select exam_hand_over($1, $1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["doctor"]],
@@ -557,6 +561,7 @@ describe("2.1 an actor ended after its transaction started is refused by every c
     ["instalment_schedule_cancel", async () => ["select instalment_schedule_cancel($1)", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     // T-082: the sharing switch, its reader and the beneficiary writers take the actor lock first.
     ["package_sharing_set", async () => ["select package_sharing_set($1, true, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
+    ["package_sale_set", async () => ["select package_sale_set($1, false, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
     ["package_beneficiary_add", async () => ["select package_beneficiary_add('k-0000000091', $1, $1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     ["package_beneficiary_remove", async () => ["select package_beneficiary_remove($1, 'alasan uji')", ["00000000-0000-7000-8000-000000000000"]], ["fo_cashier"]],
     // T-081: the promo writers and readers take the actor lock first.
@@ -713,6 +718,7 @@ describe("2.17 the dashboard and report readers judge the actor on the wall cloc
     ["photo_open", async () => ["select * from photo_open(repeat('0', 64) || '.png')", []], ["nurse"]],
     ["sign_in_look_view", async () => ["select sign_in_look_view()", []], ["owner"]], // 0647 (approval_actor directly)
     ["sign_in_key_for", async () => ["select sign_in_key_for(null)", []], ["nurse"]],
+    ["catalog_off_here", async () => ["select catalog_off_here()", []], ["doctor"]], // 0662 (12): approval_actor directly
     ["report_k27", async () => ["select report_k27(current_date, current_date, null)", []], ["manager"]],
     ["report_treatments", async () => ["select report_treatments(current_date, current_date, null)", []], ["manager"]], // 0236, with the four below
     ["report_treatment_stops", async () => ["select report_treatment_stops(current_date, current_date, null)", []], ["manager"]],
@@ -801,6 +807,7 @@ describe("2.18 the lists and sheets that only read judge the actor on the wall c
     ["package_patient_get", async () => ["select package_patient_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["package_patient_search", async () => ["select package_patient_search('ab')", []], ["manager"]],
     ["package_sharing_get", async () => ["select package_sharing_get($1)", ["00000000-0000-7000-8000-000000000000"]], ["owner"]],
+    ["catalog_stopped", async () => ["select catalog_stopped()", []], ["fo_cashier"]],
     ["payable_overview", async () => ["select payable_overview(null)", []], ["manager"]],
     ["payment_mock_status", async () => ["select payment_mock_status($1)", ["00000000-0000-7000-8000-000000000000"]], ["manager"]],
     ["petty_cash_get", async () => ["select * from petty_cash_get(null, current_date, current_date)", []], ["manager"]],
@@ -1187,6 +1194,17 @@ describe("2.14 read-only approval_actor callers judge on the wall clock", () => 
     const tx = await bound(me);
     await endMembership(ender, me);
     const e = await errOf(tx.q("select approval_subject('00000000-0000-7000-8000-000000000000')"));
+    expect(e).toMatchObject({ code: "42501" });
+    expect(e.message).toContain("bound context is not an active membership with that role and branch");
+    await tx.done();
+  });
+  it("exam_earlier (0662) after the end commits: refused", async () => {
+    const t = await tenant();
+    const ender = await person(t, ["owner"]);
+    const me = await person(t, ["doctor"], t.branch);
+    const tx = await bound(me);
+    await endMembership(ender, me);
+    const e = await errOf(tx.q("select exam_earlier('00000000-0000-7000-8000-000000000000', null)"));
     expect(e).toMatchObject({ code: "42501" });
     expect(e.message).toContain("bound context is not an active membership with that role and branch");
     await tx.done();

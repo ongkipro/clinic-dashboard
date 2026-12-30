@@ -4,7 +4,7 @@
 import type { ImportBatchInput, ImportEntityKind } from "./parser";
 import { csvOf, isIsoDate, parseRupiah, parseSheet, parseWholeId } from "./sheet";
 
-export type OpeningIssue = { entity: ImportEntityKind; rowNo: number; code: string; detail?: { name?: string; from?: string; to?: string } | null }; // detail: a staff name and leave dates, for a clash of Janji only
+export type OpeningIssue = { entity: ImportEntityKind; rowNo: number; code: string; column?: number; detail?: { name?: string; from?: string; to?: string } | null }; // detail: a staff name and leave dates, for a clash of Janji only
 export type OpeningRows = Pick<ImportBatchInput, "patients" | "packages" | "balances" | "receivables" | "bookingDps"> & Required<Pick<ImportBatchInput, "treatments" | "appointments">>;
 export type OpeningSheet = {
   entity: ImportEntityKind; field: string; label: string; file: string; columns: readonly string[]; required: readonly string[]; example: readonly string[]; note: string;
@@ -60,7 +60,11 @@ const part = (s: string) => (s === "" ? "" : money(s)); // empty on the further 
 const count = (s: string) => parseWholeId(s, 1_000_000) ?? Number.NaN;
 const SEX: Record<string, string> = { perempuan: "female", wanita: "female", p: "female", female: "female", "laki-laki": "male", pria: "male", l: "male", male: "male" };
 // 08…, 8… (a spreadsheet drops the leading zero), 62… and +62… become the stored form; another country keeps its "+".
-const phone = (s: string) => {
+const phone = (cell: string) => {
+  // A spreadsheet exponent or extension is not part of a phone number. Never join its digits to the patient's. The apostrophe that keeps a
+  // number as text in a spreadsheet, and a long dash between the groups, are no digits and no other number.
+  const s = cell.replace(/^'/, "").trim();
+  if (!/^\+?[\d\s().\u2010-\u2015-]*$/.test(s)) return "x";
   const d = s.replace(/\D/g, "");
   return !s ? null : s.startsWith("+") ? `+${d}` : d.startsWith("0") ? `+62${d.slice(1)}` : d.startsWith("62") ? `+${d}` : d.startsWith("8") ? `+62${d}` : "x";
 };
@@ -74,7 +78,7 @@ export function readOpeningSheets(text: (field: string) => string):
   for (const s of OPENING_SHEETS) {
     const raw = text(s.field);
     if (!raw.trim()) continue;
-    const r = parseSheet(raw, s.required);
+    const r = parseSheet(raw, s.required, s.columns);
     if (!r.ok) {
       issues.push(...r.issues.map((i) => ({ entity: s.entity, ...i })));
       continue;

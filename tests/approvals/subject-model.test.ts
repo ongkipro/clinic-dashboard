@@ -1,5 +1,7 @@
 // PLAN rank 12 Done-when: every approval type opens its record and no internal code is visible (FLOW-01, UX-26). The words come from
 // persetujuan/subject-model.ts; approval_subject itself is exercised with real records in the module tests (tests/support/approval-subject).
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { subjectTitle, type SubjectView, subjectView } from "../../src/app/(app)/persetujuan/subject-model";
 import type { Role } from "../../src/auth/policy";
@@ -136,5 +138,35 @@ describe("rank 12: every approval type shows its record in the clinic's own word
   it("a setting this version does not know shows neither its key nor its raw value: the page says it cannot be shown", () => {
     const v = subjectView({ kind: "setting_version", key: "SET-999", branch_id: null, value: { x_y: 1 }, before: null }, { role: "owner", state: "pending", amount: null, branchId: null });
     expect(v).toBeNull();
+  });
+  it("every subject link for every approver resolves to a real page.tsx under src/app/(app); finance gets no link for supplier_write_off_request", () => {
+    const appDir = join(import.meta.dirname, "../../src/app/(app)");
+    const exists = (href: string) => {
+      const parts = href.split("?")[0].split("/").filter(Boolean);
+      const walk = (dir: string, i: number): boolean => {
+        if (i === parts.length && existsSync(join(dir, "page.tsx"))) return true;
+        for (const e of readdirSync(dir, { withFileTypes: true })) {
+          if (!e.isDirectory()) continue;
+          if (e.name.startsWith("(") && e.name.endsWith(")")) {
+            if (walk(join(dir, e.name), i)) return true;
+          } else if (i < parts.length && (e.name === parts[i] || (e.name.startsWith("[") && e.name.endsWith("]")))) {
+            if (walk(join(dir, e.name), i + 1)) return true;
+          }
+        }
+        return false;
+      };
+      return walk(appDir, 0);
+    };
+    const broken: string[] = [];
+    for (const { s, roles, amount, type } of S) {
+      for (const role of roles) {
+        const v = subjectView(s, { role, state: "pending", amount: amount ?? null, branchId: ID }) as SubjectView;
+        if (v.link && !exists(v.link.href)) broken.push(`${type} (${role}): ${v.link.href}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    const wo = S.find((x) => x.s.kind === "supplier_write_off_request")!;
+    expect(subjectView(wo.s, { role: "owner", state: "pending", amount: wo.amount ?? null, branchId: ID })?.link).toEqual({ href: `/pembelian/retur/${ID}/cetak`, label: "Buka Surat Retur" });
+    expect(subjectView(wo.s, { role: "finance", state: "pending", amount: wo.amount ?? null, branchId: ID })?.link).toBeNull();
   });
 });

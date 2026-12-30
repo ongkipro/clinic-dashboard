@@ -50,7 +50,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
       <FormSection
         id="ajukan-sesi"
         title="Ajukan sesi"
-        description="Sesi yang membaca data pribadi menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat. Rekam medis, foto, persetujuan, dan chat pasien tidak dapat dibuka."
+        description="Sesi yang membaca data pribadi menunggu persetujuan Owner klinik. Semua data yang dibaca tercatat. Rekam medis, foto, persetujuan, chat, janji, dan tagihan pasien tidak bisa dibuka."
         foot={
           <div className="grid min-w-0 gap-3">
             {needsOwner && <Notice tone="warning">{chosen.size} jenis data dipilih. Owner klinik perlu menyetujui dulu.</Notice>}
@@ -77,7 +77,7 @@ export function OpenSessionForm({ tenants, kinds, tenantId }: {
         </FormRow>
         {/* no FormRow: a sentence is typed here, so the field has the whole width of the card */}
         <Field id="s-purpose" label="Tujuan" help="Minimal 10 huruf. Owner klinik membaca tujuan ini. Jangan menulis data pasien.">
-          {(c) => <FormInput {...c} name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Menelusuri laporan jadwal yang tidak tampil" required />}
+          {(c) => <FormInput {...c} name="purpose" minLength={10} maxLength={500} placeholder="Contoh: Memeriksa jam buka cabang yang salah tampil" required />}
         </Field>
         <div className="grid min-w-0 gap-3" role="group" aria-labelledby="s-scope">
           <div className="grid min-w-0 gap-1">

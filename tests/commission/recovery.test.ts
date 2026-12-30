@@ -573,6 +573,30 @@ describe("0274: repairs of recovery and staff debt", () => {
     expect(await open(w)).toEqual([[475_000, "open", false]]); // no bill left: it asks again
     await agree(w);
   });
+  it("two tabs partially deciding a staff debt: the stale tab refuses with debt_changed; replay succeeds and non-owners still get forbidden", async () => {
+    const w = await world();
+    const id = await owing(w);
+    const on = await today();
+    const def = (await sql(`select pg_get_functiondef('staff_open_instalments(uuid,uuid)'::regprocedure) d`))[0].d as string;
+    await sql(`create or replace function public.staff_open_instalments(p_tenant uuid, p_staff uuid) returns table (invoice_id uuid, number text, branch_id uuid, unpaid bigint, may_earn bigint)
+      language sql stable set search_path = pg_catalog, pg_temp as $$ select p_staff, 'INV-1'::text, b.id, 1000000::bigint, 50000::bigint from public.branches b where b.tenant_id = p_tenant and b.code = 'PT1' $$`);
+    try {
+      const k1 = key();
+      const first = { collected: 200_000, waived: 0, method: "transfer" as const, receivedOn: on, reference: "TRF-T1" };
+      await as(w.own, (db) => decideStaffDebt(db, k1, id, first, 600_000));
+      // replay of the first tab's key still returns its stored answer even though the remaining debt moved to 400_000
+      expect(await why(as(w.own, (db) => decideStaffDebt(db, k1, id, first, 600_000)))).toBe("ok");
+      // second tab still showing 600_000 tries to record another 200_000 with a fresh key -> refused
+      expect(await why(as(w.own, (db) => decideStaffDebt(db, key(), id, { ...first, reference: "TRF-T2" }, 600_000)))).toBe("ERR_VERSION_CONFLICT:debt_changed");
+      // non-owner with stale seen still gets ERR_FORBIDDEN, never ERR_VERSION_CONFLICT
+      expect(await why(as(w.fin, (db) => decideStaffDebt(db, key(), id, { ...first, reference: "TRF-T3" }, 600_000)))).toMatch(/^ERR_FORBIDDEN/);
+      const c = await as(w.own, (db) => getStaffDebt(db, id));
+      expect([c.entries.length, Number(c.debt[0].amount)]).toEqual([1, 400_000]);
+    } finally {
+      await sql(def);
+    }
+    await agree(w);
+  });
   it("a locked month: a payout and money received dated in it are posted into the next open month, once, and both accounts still close", async () => {
     const w = await world();
     const id = await owing(w);

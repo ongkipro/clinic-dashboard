@@ -37,7 +37,7 @@ const Browser = ({ pic, phone, mood, eager = false }: { pic: StaticImageData; ph
       </div>
       <picture>
         <source media="(max-width: 699px)" srcSet={phone.src} width={phone.width} height={phone.height} />
-        <img src={pic.src} width={pic.width} height={pic.height} alt={`Beranda situs sebuah klinik dalam suasana ${mood}, dengan nama klinik, dua cabang, dan perawatan`} loading={eager ? undefined : "lazy"} className="block h-auto w-full" />
+        <img src={pic.src} width={pic.width} height={pic.height} alt={`Beranda situs sebuah klinik dalam suasana ${mood}, dengan nama klinik, dua cabang, dan perawatan`} loading={eager ? undefined : "lazy"} fetchPriority={eager ? "high" : undefined} className="block h-auto w-full" />
       </picture>
     </div>
     <figcaption className="m-0 mt-3 text-[0.9375rem] leading-relaxed text-[var(--label-2)]">Contoh tampilan dengan data contoh.<span className="hidden min-[700px]:inline"> Tombol Buat Janji bekerja setelah booking online dibuka.</span></figcaption>
@@ -72,7 +72,7 @@ export default async function KlinikMuClinicSite() {
   const identity = await siteIdentity();
   return (
     <SiteShell active="/situs-klinik" identity={identity} wide>
-      <Ld data={crumbs(["Situs Klinik", "/situs-klinik"])} />
+      <Ld data={crumbs(["Fitur", "/fitur"], ["Situs Klinik", "/situs-klinik"])} />
       {/* PageHead with a third part: what can be set stands under the title on a wide page, and after the picture on a phone. */}
       <section aria-labelledby="h-halaman" className="border-b border-[var(--border)] bg-[image:var(--glow)] py-9 min-[700px]:py-14">
         <div className={`${MEASURE} @container`}>

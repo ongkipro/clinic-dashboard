@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => null, requestContext: async () => ({ kind: "blocked" }) }));
 vi.mock("../../src/app/(app)/active-zone", () => ({ activeZone: async () => "Asia/Jakarta" }));
 vi.mock("../../src/app/(app)/jadwal-staf/cetak/data", () => ({ loadJadwalDokter: async () => io.week }));
-vi.mock("../../src/app/(app)/kasir/tutup/data", () => ({ loadShift: async () => io.shift }));
+vi.mock("../../src/app/(app)/kasir/tutup/data", () => ({ loadShift: async () => io.shift, loadShifts: async () => io.shift, loadRecap: async () => io.shift }));
 
 const { FinishForm, TimerControls } = await import("../../src/app/(app)/ruang/forms");
 const { NoteFields } = await import("../../src/app/(app)/ruang/note-fields");
@@ -107,6 +107,23 @@ describe("one shift", () => {
       counts: [{ id: "c1", seq: 1, counted_cash: 100_000, expected_cash: 100_000, variance: 0, counted_at: o.counted ?? "2026-12-28T10:05:00Z", counted_by: "Rina", counted_as: "fo_cashier", threshold: 0, escalated: false, reason: null, approval: null }],
       shift: { id: U(3), state, cashier: { id: U(8), name: "Rina" }, branch: { id: U(2), name: "Kemang" }, opened_at: "2026-12-28T02:00:00Z", closed_at: o.closed === undefined ? "2026-12-28T10:00:00Z" : o.closed, opening_float: 100_000, auto_opened: false } } });
   const draw = async (s: object) => { io.shift = s; return body(ShiftPage({ params: Promise.resolve({ shiftId: U(3) }), searchParams: Promise.resolve({}) })); };
+  it("finance opens the recap of the closing day at the shift branch, not in Jakarta", async () => {
+    const out = await draw({ ...shift("closed", { closed: "2026-12-28T15:30:00Z" }), tz: "Asia/Jayapura" });
+    expect(out).toContain("hari=2026-12-29");
+    expect(text(out)).toContain("Ditutup 29 Des 2026, 00.30 WIT");
+  });
+  it("the selected branch finds a shift opened just past midnight in Bali, and all-branches uses each shift's own zone", async () => {
+    const { default: List } = await import("../../src/app/(app)/kasir/tutup/page");
+    const row = { ...shift("closed").d.shift, opened_at: "2026-12-27T16:30:00Z" };
+    io.shift = { kind: "ok", ctx, branch: U(2), tz: "Asia/Makassar", undivided: [], l: { role: "finance", branches: [row.branch], rows: [row] } };
+    const out = await body(List({ searchParams: Promise.resolve({ cabang: U(2), tanggal: "2026-12-28" }) }));
+    expect(out).toContain(`/kasir/tutup/${row.id}`);
+    expect(text(out)).toContain("00.30 WITA");
+    io.shift = { kind: "ok", ctx, branch: null, tz: "Asia/Jakarta", zones: { [U(2)]: "Asia/Makassar" }, undivided: [], l: { role: "finance", branches: [row.branch], rows: [row] } };
+    const all = await body(List({ searchParams: Promise.resolve({ tanggal: "2026-12-28" }) }));
+    expect(all).toContain(`/kasir/tutup/${row.id}`);
+    expect(text(all)).toContain("00.30 WITA");
+  });
   it("is Ditutup once it is closed, also after a second count, and Mulai ditutup while somebody still decides (NH-21)", async () => {
     expect(text(await draw(shift("closed")))).toContain("Ditutup 28 Des 2026");
     expect(text(await draw(shift("closed")))).not.toContain("Mulai ditutup");
@@ -119,6 +136,29 @@ describe("one shift", () => {
     expect(at.every((x) => x > -1)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
+});
+
+it("Rekap Harian labels both local dates when Jayapura is already a day ahead", async () => {
+  const { default: Recap } = await import("../../src/app/(app)/kasir/rekap/page");
+  const recap = { today: true, as_of: "2026-12-28T15:30:00Z", role: "finance", blind: false, money: [], refunds: 0, received: 0, top_ups: 0, deposits_in: 0, balance_used: 0, deposits_used: 0,
+    sales: 0, delivered: 0, patients: { new: 0, returning: 0 }, no_show: 0, late_cancel: 0, treatments: [], treatments_done: 0, products: [], medicines_handed: 0, staff: [], open_bills: { n: 0, total: 0 }, visits_inside: 0, shifts: [] };
+  io.shift = { kind: "ok", ctx, branches: null, recaps: [
+    { ...recap, branch: { id: U(1), name: "Abepura" }, day: "2026-12-29", timezone: "Asia/Jayapura" },
+    { ...recap, branch: { id: U(2), name: "Kemang" }, day: "2026-12-28", timezone: "Asia/Jakarta" },
+  ] };
+  const out = await body(Recap({ searchParams: Promise.resolve({}) }));
+  expect(text(out)).toContain("Abepura · Selasa, 29 Desember 2026");
+  expect(text(out)).toContain("Kemang · Senin, 28 Desember 2026");
+});
+
+it("a refund after midnight WIT keeps its own seventh day and does not show as overdue in Jakarta", async () => {
+  const { RefundTable } = await import("../../src/app/(app)/piutang/refund-table");
+  const row = { id: U(4), kind: "line" as const, type: "undelivered", cause: null, patient: null, invoice: null, branch: "Jayapura", amount: 100_000,
+    destination: "cash" as const, state: "approved" as const, failure_code: null, requested_at: "2026-12-21T15:30:00Z", timezone: "Asia/Jayapura", covered: 0 };
+  const out = text(html(h(RefundTable, { rows: [row], tz: "Asia/Jakarta", now: "2026-12-29T01:00:00Z", branches: true })));
+  expect(out).toContain("22 Des 2026");
+  expect(out).toContain("29 Des 2026");
+  expect(out).not.toContain("Terlambat");
 });
 
 describe("Cetak Jadwal Dokter", () => {

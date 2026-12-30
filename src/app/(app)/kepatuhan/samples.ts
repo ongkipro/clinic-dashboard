@@ -1,4 +1,4 @@
-// Sample papers for the six documents a clinic needs before it opens (clinical_go_live, 0030; d-start). An owner without a legal or clinical
+// Sample papers for the eight documents a clinic needs before it opens (clinical_go_live and real_patient_go_live, 0030; d-start). An owner without a legal or clinical
 // background has nothing to start from. PROVISIONAL, a suggestion: no doctor, pharmacist or lawyer has read them, the sheet says so, and
 // nothing is stored. Sized for a beauty clinic, not a hospital. A row of dots is what the clinic writes itself.
 export type Sample = { title: string; intro: string; parts: { title: string; lines: string[] }[]; table?: { head: string[]; rows: string[][] }; signs: string[] };
@@ -56,6 +56,44 @@ export const SAMPLES: Record<string, Sample> = {
       { title: "Disiapkan di klinik", lines: ["Formulir pemeriksaan dan tindakan kosong", "Buku kuitansi bernomor", `Nomor yang dihubungi: ${DOTS}`] },
     ],
     signs: ["Penanggung Jawab Klinik", "Pemilik klinik"],
+  },
+  appointment_dpo: {
+    title: "Surat Penunjukan Pejabat Pelindungan Data",
+    intro: `Pemilik klinik menunjuk ${DOTS}, jabatan ${DOTS}, nomor telepon ${DOTS}, sebagai pejabat pelindungan data pribadi klinik.`,
+    parts: [
+      {
+        title: "Tugas",
+        lines: [
+          "Mengajari staf cara menjaga data pasien.",
+          "Memeriksa secara berkala siapa yang boleh membuka data pasien.",
+          "Menindaklanjuti permintaan pasien atas datanya, di menu Privasi & Persetujuan.",
+          "Mencatat kebocoran data dan mengurus pemberitahuannya bersama Owner dan KlinikMu.",
+          "Menjadi penghubung dengan pasien dan lembaga yang berwenang.",
+        ],
+      },
+      { title: "Masa berlaku", lines: [`Berlaku sejak ${DOTS} sampai ada surat penggantinya.`] },
+    ],
+    signs: ["Pemilik klinik", "Pejabat pelindungan data"],
+  },
+  dpia: {
+    title: "Penilaian Dampak Pelindungan Data",
+    intro: "Diisi sebelum klinik memakai data pasien asli, dan diperiksa lagi bila ada layanan, alat, atau aplikasi baru yang memakai data pasien.",
+    table: {
+      head: ["Risiko", "Kemungkinan", "Akibat bagi pasien", "Yang dilakukan klinik"],
+      rows: [
+        ["Orang yang tidak berwenang membuka rekam medis", "", "", "Setiap staf memakai akunnya sendiri, dengan peran sesuai tugasnya."],
+        ["Foto pasien tersebar", "", "", "Foto diambil lewat aplikasi, setelah pasien setuju."],
+        ["Ponsel atau komputer klinik hilang", "", "", "Layar dikunci; Owner mengakhiri sesi di perangkat itu."],
+        ["Pesan terkirim ke nomor yang salah", "", "", "Nomor diperiksa saat pendaftaran; pesan tidak memuat isi rekam medis."],
+        [DOTS, "", "", DOTS],
+      ],
+    },
+    parts: [
+      { title: "Data yang dipakai", lines: ["Identitas dan kontak pasien.", "Rekam medis, foto, dan persetujuan tindakan.", "Tagihan dan pembayaran."] },
+      { title: "Tujuan dan penerima", lines: ["Melayani pasien, membuat tagihan, dan memenuhi kewajiban hukum klinik.", "KlinikMu mengolah data atas perintah klinik, sesuai perjanjian.", `Pihak lain yang menerima data: ${DOTS}`] },
+      { title: "Kesimpulan", lines: [`Risiko yang tersisa dapat diterima: ya / tidak. Alasannya: ${DOTS}`] },
+    ],
+    signs: ["Pejabat pelindungan data", "Pemilik klinik"],
   },
 };
 export const hasSample = (key: string) => Object.hasOwn(SAMPLES, key);

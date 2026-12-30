@@ -1,9 +1,8 @@
 "use client";
 // The clock of a running treatment (CF-10): time left to the minutes a person set, in words and colour, one sound and one spoken line when it is over while the page is
 // open. Reaching the end changes nothing in the record.
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
-import { useAnnounce } from "../../../components/ui/announcer";
 import { Button } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import { FormInput } from "../../../components/ui/form-input";
@@ -16,48 +15,8 @@ import type { RenderedContext } from "../../../modules/org/context/context";
 import { useSaid } from "../keluhan/typed";
 import { PaperSheet } from "../pelimpahan/forms";
 import type { PaperState } from "../pelimpahan/run";
-import { CLINICAL_CONTROL, clock, lateBy } from "./labels";
+import { CLINICAL_CONTROL } from "./labels";
 import { helperAction, targetAction, waitAction } from "./room-time-actions";
-
-/** Two short tones. A browser that has not been touched yet plays nothing; colour and words stay. */
-function ring() {
-  try {
-    const a = new AudioContext();
-    for (const at of [0, 0.35]) {
-      const [o, g] = [a.createOscillator(), a.createGain()];
-      o.frequency.value = 880;
-      g.gain.setValueAtTime(0.2, a.currentTime + at);
-      g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + at + 0.3);
-      o.connect(g).connect(a.destination);
-      o.start(a.currentTime + at);
-      o.stop(a.currentTime + at + 0.3);
-    }
-    setTimeout(() => void a.close(), 1_500);
-  } catch { /* no sound on this device */ }
-}
-
-export function TimeLeft({ stageStartedAt, pausedAt, minutes, serverNow, name, small = false }: { stageStartedAt: string; pausedAt: string | null; minutes: number; serverNow: string; name: string; small?: boolean }) {
-  const say = useAnnounce();
-  const [offset] = useState(() => new Date(serverNow).getTime() - Date.now());
-  const [now, setNow] = useState(() => Date.now() + offset);
-  useEffect(() => {
-    if (pausedAt) return;
-    const t = setInterval(() => setNow(Date.now() + offset), 1_000);
-    return () => clearInterval(t);
-  }, [pausedAt, offset]);
-  const left = Math.ceil((new Date(stageStartedAt).getTime() + minutes * 60_000 - (pausedAt ? new Date(pausedAt).getTime() : now)) / 1_000);
-  const over = left <= 0;
-  const was = useRef(over);
-  useEffect(() => {
-    if (over && !was.current) { ring(); say(`Waktu ${minutes} menit sudah cukup, ${name}.`); }
-    was.current = over;
-  }, [over, minutes, name, say]);
-  return (
-    <span role="timer" className={`${small ? "text-sm font-semibold" : left <= -3_600 ? "text-base font-semibold" : "text-2xl font-bold leading-8"} tabular-nums [overflow-wrap:anywhere] ${over ? "text-destructive" : left <= 300 ? "text-warning" : ""}`}>
-      {over ? lateBy(-left, minutes) : `Sisa ${clock(left)}`}{pausedAt ? " (dijeda)" : ""}
-    </span>
-  );
-}
 
 const MINUTES = [20, 30, 45, 60];
 /** `usual`: the minutes this clinic used last for the same service; without it the field starts empty. */

@@ -114,8 +114,24 @@ export function contactView(role: string, phone: string | null, address: string 
   };
 }
 
-export type Tab<T> = { kind: "none" } | { kind: "unavailable" } | { kind: "ok"; data: T };
-export type VisitRow = { id: string; checkedInAt: string; branch: string; kind: "booked" | "walk_in"; closed: boolean };
+export type PageInfo = { total: number; current: number; count: number };
+export type TabPages = { visits?: number; records?: number; prescriptions?: number };
+export const PAGE_SIZE = 20;
+export const parsePage = (v: string | string[] | undefined): number =>
+  typeof v === "string" && /^\d{1,4}$/.test(v) ? Math.max(1, Number(v)) : 1;
+export function pageRangeText(page: PageInfo, shown: number): string | undefined {
+  if (page.count <= 1 || shown === 0) return undefined;
+  const from = (page.current - 1) * PAGE_SIZE + 1;
+  return `Baris ${from} sampai ${from + shown - 1} dari ${page.total}.`;
+}
+function clampPage(total: number, requested: number | undefined): PageInfo {
+  const count = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const n = typeof requested === "number" && Number.isInteger(requested) && requested >= 1 ? requested : 1;
+  return { total, current: Math.min(count, n), count };
+}
+
+export type Tab<T> = { kind: "none" } | { kind: "unavailable" } | { kind: "ok"; data: T; page?: PageInfo; total?: number };
+export type VisitRow = { id: string; checkedInAt: string; branch: string; kind: "booked" | "walk_in"; closed: boolean; /** Batalkan Kedatangan (0667): the patient was not here */ cancelled: boolean };
 export type RecordRow = {
   id: string; visitId: string; branch: string; activeBranch: boolean; state: "draft" | "signed" | "unfinished"; at: string;
   // addenda (0169): the signed addenda under the record, oldest first (text shown after the summary).
@@ -145,32 +161,52 @@ export async function guarded<T>(db: pg.ClientBase, name: string, fn: () => Prom
 }
 
 // `show`: the sections to read; one left out answers "none" and must not be rendered.
-export async function loadTabs(db: pg.ClientBase, role: string, patientId: string, activeBranch: string | null, show?: readonly string[]): Promise<Tabs> {
+export async function loadTabs(db: pg.ClientBase, role: string, patientId: string, activeBranch: string | null, show?: readonly string[], pages?: TabPages): Promise<Tabs> {
   const has = (roles: string[], section: string) => roles.includes(role) && (!show || show.includes(section));
   const cluster = (await db.query<{ ids: string[] }>(
     `select array[$1::uuid] || coalesce(array(select m.merged_id from patient_merges m where m.survivor_id = $1 and m.undone_at is null
                                              order by m.merged_at, m.id), '{}') as ids`, [patientId])).rows[0].ids;
-  const mine = (id: string | null | undefined) => !!id && cluster.includes(id);
-  const visits: Tab<VisitRow[]> = has(VISIT_READERS, "kunjungan")
-    ? { kind: "ok", data: (await db.query(
-        `select v.id, v.checked_in_at, v.kind, v.closed_at is not null as closed, b.name as branch
-           from visits v join branches b on b.tenant_id = v.tenant_id and b.id = v.branch_id
-          where v.patient_id = any($1::uuid[]) order by v.checked_in_at desc, v.id limit 20`, [cluster])).rows
-        .map((r) => ({ id: r.id, checkedInAt: iso(r.checked_in_at), branch: r.branch, kind: r.kind, closed: r.closed })) }
-    : { kind: "none" };
+
+  let visits: Tab<VisitRow[]> = { kind: "none" };
+  if (has(VISIT_READERS, "kunjungan")) {
+    const total = Number((await db.query(
+      `select count(*)::int as n from visits v join branches b on b.tenant_id = v.tenant_id and b.id = v.branch_id
+        where v.patient_id = any($1::uuid[])`, [cluster])).rows[0].n);
+    const page = clampPage(total, pages?.visits);
+    const rows = (await db.query(
+      `select v.id, v.checked_in_at, v.kind, v.closed_at is not null as closed, v.cancel_reason is not null as cancelled, b.name as branch
+         from visits v join branches b on b.tenant_id = v.tenant_id and b.id = v.branch_id
+        where v.patient_id = any($1::uuid[]) order by v.checked_in_at desc, v.id limit $2 offset $3`,
+      [cluster, PAGE_SIZE, (page.current - 1) * PAGE_SIZE])).rows;
+    visits = { kind: "ok", page, data: rows.map((r) => ({ id: r.id, checkedInAt: iso(r.checked_in_at), branch: r.branch, kind: r.kind, closed: r.closed, cancelled: r.cancelled })) };
+  }
+
+  // Count records and prescriptions first so audited content opens only when BOTH stand on page 1.
+  const recPage = has(RECORD_READERS, "rekam-medis")
+    ? clampPage(Number((await db.query(
+        `select count(*)::int as n from examinations e join branches b on b.tenant_id = e.tenant_id and b.id = e.branch_id
+          where e.patient_id = any($1::uuid[])`, [cluster])).rows[0].n), pages?.records)
+    : null;
+  const rxPage = has(RX_READERS, "resep")
+    ? clampPage(Number((await db.query(
+        `select count(*)::int as n from prescriptions p join branches b on b.tenant_id = p.tenant_id and b.id = p.branch_id
+          where p.patient_id = any($1::uuid[]) and p.state = 'signed'`, [cluster])).rows[0].n), pages?.prescriptions)
+    : null;
+  const openClinical = (recPage?.current ?? 1) === 1 && (rxPage?.current ?? 1) === 1;
 
   let records: Tab<RecordRow[]> = { kind: "none" };
-  if (has(RECORD_READERS, "rekam-medis")) {
+  if (recPage) {
     const rows = (await db.query(
       `select e.id, e.visit_id, e.branch_id, e.state, coalesce(e.signed_at, e.created_at) as at, b.name as branch
          from examinations e join branches b on b.tenant_id = e.tenant_id and b.id = e.branch_id
-        where e.patient_id = any($1::uuid[]) order by coalesce(e.signed_at, e.created_at) desc, e.id limit 20`, [cluster])).rows;
+        where e.patient_id = any($1::uuid[]) order by coalesce(e.signed_at, e.created_at) desc, e.id limit $2 offset $3`,
+      [cluster, PAGE_SIZE, (recPage.current - 1) * PAGE_SIZE])).rows;
     const out: RecordRow[] = [];
     let opened = 0;
     for (const r of rows) {
       const here = r.branch_id === activeBranch;
       let summary: RecordRow["summary"] = null;
-      if (here && r.state === "signed" && opened < OPENED) {
+      if (openClinical && here && r.state === "signed" && opened < OPENED) {
         opened++;
         const rec = await guarded(db, "profile_record", () => getRecord(db, r.id));
         if (rec.kind === "ok") summary = { assessment: rec.data.current.assessment, icd10: rec.data.current.icd10_codes ?? [], plan: rec.data.current.plan_note,
@@ -178,30 +214,31 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
       }
       out.push({ id: r.id, visitId: r.visit_id, branch: r.branch, activeBranch: here, state: r.state, at: iso(r.at), summary });
     }
-    records = { kind: "ok", data: out };
+    records = { kind: "ok", page: recPage, data: out };
   }
 
   const treatments: Tab<TreatmentRecord[]> = has(RECORD_READERS, "tindakan") ? await guarded(db, "profile_treatments", () => patientTreatments(db, patientId)) : { kind: "none" };
 
   let prescriptions: Tab<RxRow[]> = { kind: "none" };
-  if (has(RX_READERS, "resep")) {
+  if (rxPage) {
     const rows = (await db.query(
       `select p.id, p.branch_id, p.state, coalesce(p.signed_at, p.created_at) as at, b.name as branch
          from prescriptions p join branches b on b.tenant_id = p.tenant_id and b.id = p.branch_id
-        where p.patient_id = any($1::uuid[]) and p.state = 'signed' order by coalesce(p.signed_at, p.created_at) desc, p.id limit 20`, [cluster])).rows;
+        where p.patient_id = any($1::uuid[]) and p.state = 'signed' order by coalesce(p.signed_at, p.created_at) desc, p.id limit $2 offset $3`,
+      [cluster, PAGE_SIZE, (rxPage.current - 1) * PAGE_SIZE])).rows;
     const out: RxRow[] = [];
     let opened = 0;
     for (const r of rows) {
       const here = r.branch_id === activeBranch;
       let items: RxRow["items"] = null;
-      if (here && opened < OPENED) {
+      if (openClinical && here && opened < OPENED) {
         opened++;
         const rx = await guarded(db, "profile_rx", () => getPrescription(db, r.id));
         if (rx.kind === "ok") items = rx.data.items.map((i) => ({ name: i.item.name, quantity: Number(i.quantity), signa: i.signa }));
       }
       out.push({ id: r.id, branch: r.branch, activeBranch: here, state: r.state, at: iso(r.at), items });
     }
-    prescriptions = { kind: "ok", data: out };
+    prescriptions = { kind: "ok", page: rxPage, data: out };
   }
 
   const packages: Tab<PatientPackages> = has(MONEY_READERS, "paket-saldo")
@@ -219,13 +256,15 @@ export async function loadTabs(db: pg.ClientBase, role: string, patientId: strin
     });
   }
 
-  const conversations: Tab<ConversationRow[]> = has(INBOX, "komunikasi")
-    ? { kind: "ok", data: (await db.query(
-        `select c.id, c.state, b.name as branch, c.last_inbound_at, coalesce(c.window_expires_at > clock_timestamp(), false) as open
-           from conversations c left join branches b on b.tenant_id = c.tenant_id and b.id = c.branch_id
-          where c.patient_id = any($1::uuid[]) order by c.last_inbound_at desc nulls last, c.id limit 10`, [cluster])).rows
-        .map((r) => ({ id: r.id, state: r.state, branch: r.branch ?? null, lastInboundAt: r.last_inbound_at ? iso(r.last_inbound_at) : null, windowOpen: r.open })) }
-    : { kind: "none" };
+  let conversations: Tab<ConversationRow[]> = { kind: "none" };
+  if (has(INBOX, "komunikasi")) {
+    const total = Number((await db.query(`select count(*)::int as n from conversations c where c.patient_id = any($1::uuid[])`, [cluster])).rows[0].n);
+    const rows = (await db.query(
+      `select c.id, c.state, b.name as branch, c.last_inbound_at, coalesce(c.window_expires_at > clock_timestamp(), false) as open
+         from conversations c left join branches b on b.tenant_id = c.tenant_id and b.id = c.branch_id
+        where c.patient_id = any($1::uuid[]) order by c.last_inbound_at desc nulls last, c.id limit 10`, [cluster])).rows;
+    conversations = { kind: "ok", total, data: rows.map((r) => ({ id: r.id, state: r.state, branch: r.branch ?? null, lastInboundAt: r.last_inbound_at ? iso(r.last_inbound_at) : null, windowOpen: r.open })) };
+  }
 
   return { visits, records, treatments, prescriptions, packages, paidNotDone: paidOpen, invoices, conversations };
 }

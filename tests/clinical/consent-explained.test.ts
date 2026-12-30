@@ -338,6 +338,8 @@ describe("a parent or guardian under the new text (q-privacy-12)", () => {
     const birth = (await h.admin.query(`select ((now() at time zone 'Asia/Jakarta')::date - interval '15 years')::date::text as d`)).rows[0].d as string;
     const pid = await patient(A, "Pasien Remaja", birth);
     await h.admin.query(`insert into guardians (tenant_id, patient_id, guardian_name, relation, document_seen) values ($1, $2, 'Ibu Uji', 'ibu', 'kartu_keluarga')`, [A.tenantId, pid]);
+    // 0666: an ended guardian (its paper would sort first) is neither offered nor named in the text that is signed.
+    await h.admin.query(`insert into guardians (tenant_id, patient_id, guardian_name, relation, document_seen, ended_at) values ($1, $2, 'Ibu Uji', 'ibu', 'akta_lahir', now())`, [A.tenantId, pid]);
     const s = await planned([{ version: facial, qty: 1 }], pid);
     const signed = async (name: string) => {
       const { consentId } = await consent(NUR, s.v, s.planId, { signer: "guardian", guardianName: name, guardianRelation: "ibu" });
@@ -352,6 +354,7 @@ describe("a parent or guardian under the new text (q-privacy-12)", () => {
       const shown = guardianText(" ibu uji", "ibu", "Pasien Remaja", now.guardians);
       expect(shown).toContain("Saya sudah menunjukkan kartu keluarga.");
       expect(t.guardians).toEqual(now.guardians);
+      expect(now.guardians).toEqual([{ name: "Ibu Uji", document: "kartu_keluarga" }]);
       const d = await signed("ibu uji");
       expect(d.text).toBe(`${now.text}\n\n${shown}`);
       expect(d.content_hash).toBe(createHash("sha256").update(d.text).digest("hex"));
@@ -364,6 +367,28 @@ describe("a parent or guardian under the new text (q-privacy-12)", () => {
       const grown = await planned([{ version: facial, qty: 1 }]);
       const { consentId } = await consent(NUR, grown.v, grown.planId, { signer: "guardian", guardianName: "Pendamping Uji", guardianRelation: "lainnya" });
       expect((await as(DOC, (db) => consentDocument(db, consentId))).text).not.toContain("yang belum berusia 18 tahun");
+    } finally {
+      await off();
+    }
+  });
+
+  it("a guardian written on a record that was merged into this one is offered and named too, as on the patient page", async () => {
+    const birth = (await h.admin.query(`select ((now() at time zone 'Asia/Jakarta')::date - interval '15 years')::date::text as d`)).rows[0].d as string;
+    const [pid, dup, other] = [await patient(A, "Remaja Gabungan", birth), await patient(A, "Remaja Ganda", birth), await patient(A, "Remaja Lain", birth)];
+    for (const [p, name] of [[dup, "Ibu Gabungan"], [other, "Ibu Orang Lain"]])
+      await h.admin.query(`insert into guardians (tenant_id, patient_id, guardian_name, relation, document_seen) values ($1, $2, $3, 'ibu', 'ktp')`, [A.tenantId, p, name]);
+    await h.admin.query(`alter table patient_merges disable trigger patient_merges_guard`);
+    await h.admin.query(`insert into patient_merges (tenant_id, survivor_id, merged_id, reason, merged_by, merged_as) values ($1, $2, $3, 'Data ganda sintetis', $4, 'records_officer')`, [A.tenantId, pid, dup, FO.staffId]);
+    await h.admin.query(`alter table patient_merges enable always trigger patient_merges_guard`);
+    const s = await planned([{ version: facial, qty: 1 }], pid);
+    await on();
+    try {
+      const now = await text(NUR, s.v, s.planId);
+      expect(now.guardians).toEqual([{ name: "Ibu Gabungan", document: "ktp" }]);
+      const shown = guardianText("Ibu Gabungan", "ibu", "Remaja Gabungan", now.guardians);
+      expect(shown).toContain("Saya sudah menunjukkan KTP.");
+      const { consentId } = await consent(NUR, s.v, s.planId, { signer: "guardian", guardianName: "Ibu Gabungan", guardianRelation: "ibu", guardianText: shown });
+      expect((await as(DOC, (db) => consentDocument(db, consentId))).text).toBe(`${now.text}\n\n${shown}`);
     } finally {
       await off();
     }

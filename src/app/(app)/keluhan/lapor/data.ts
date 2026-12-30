@@ -8,6 +8,7 @@ import type { ActingContext } from "../../../../modules/org/identity";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { settingValue } from "../../../../modules/settings/settings";
 import { type ComplaintVisit, complaintVisits } from "../../../../modules/clinical/complaints/complaints";
+import { branchZones } from "../../active-zone";
 import { FLAGGERS, type TriageTargets } from "../labels";
 import { lowSurvey, surveyComplaints } from "./survey";
 
@@ -17,7 +18,7 @@ export type LaporFrom = "pesan" | "survei" | "pasien";
 export type LaporPatient = { id: string; name: string; mrn: string };
 export type LaporData =
   | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "not-found" }
-  | { kind: "ok"; ctx: RenderedContext; role: string; from: LaporFrom; source: string; when: string | null; patient: LaporPatient | null; branch: Row | null; branches: Row[]; visits: ComplaintVisit[];
+  | { kind: "ok"; ctx: RenderedContext; role: string; from: LaporFrom; source: string; when: string | null; tz: string; patient: LaporPatient | null; branch: Row | null; branches: Row[]; visits: ComplaintVisit[];
       targets: TriageTargets | null; back: { href: string; label: string }; stop: { reason: string; unblock: string; href: string; label: string } | null };
 
 const patientOf = async (db: Db, id: string | null) => {
@@ -36,6 +37,7 @@ export async function loadLapor(q: Q): Promise<LaporData> {
 }
 export async function readLapor(db: Db, c: ActingContext, q: Q): Promise<LaporData> {
   const from: LaporFrom = q.pesan ? "pesan" : q.survei ? "survei" : "pasien";
+  const zoneOf = await branchZones(db);
   const base = { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, from, stop: null, when: null, branches: [] as Row[], visits: [] as ComplaintVisit[], back: { href: "/keluhan", label: "Keluhan" } };
   // a message is reported at the branch of its conversation only (complaint_flag_from_message), while the inbox shows every branch the person may read: say so
   // before the form is filled in. A visit of another branch may be reported here: both branches then see it (0257).
@@ -51,7 +53,7 @@ export async function readLapor(db: Db, c: ActingContext, q: Q): Promise<LaporDa
     const branch = await branchOf(db, m.branch_id);
     const patient = await patientOf(db, m.patient_id);
     const back = { href: `/pesan/${m.conversation}`, label: "Buka Percakapan" };
-    return { ...base, source: m.id, when: new Date(m.at).toISOString(), patient, branch, targets: await targets(branch),
+    return { ...base, source: m.id, when: new Date(m.at).toISOString(), tz: zoneOf(branch?.id ?? c.activeBranchId ?? null), patient, branch, targets: await targets(branch),
       back: { href: back.href, label: "Percakapan" },
       stop: !branch ? { reason: "Percakapan ini belum diarahkan ke cabang", unblock: "Arahkan ke cabang di panel Penanganan, lalu laporkan keluhannya", ...back }
         : elsewhere("Percakapan", branch) ?? (!patient ? { reason: "Percakapan ini belum dicocokkan dengan pasien", unblock: "Cocokkan pasien di panel Kontak, lalu laporkan keluhannya", ...back } : null) };
@@ -63,12 +65,12 @@ export async function readLapor(db: Db, c: ActingContext, q: Q): Promise<LaporDa
     const patient = s ? await patientOf(db, s.patient_id) : null;
     if (!s || !branch || !patient) return { kind: "not-found" };
     const reported = (await surveyComplaints(db, [s.id])).get(s.id);
-    return { ...base, source: s.id, when: new Date(s.recorded_at).toISOString(), patient, branch, targets: await targets(branch), back: { href: "/lead?segmen=tindak-lanjut", label: "Tindak Lanjut" },
+    return { ...base, source: s.id, when: new Date(s.recorded_at).toISOString(), tz: zoneOf(branch.id), patient, branch, targets: await targets(branch), back: { href: "/lead?segmen=tindak-lanjut", label: "Tindak Lanjut" },
       stop: reported ? { reason: "Keluhan dari survei ini sudah dilaporkan", unblock: "Buka keluhannya untuk melihat penanganannya", href: `/keluhan/${reported}`, label: "Buka Keluhan" } : null };
   }
   // a patient without a visit today: the active branch, or the branch the central CS picks in the form
   const branch = await branchOf(db, c.activeBranchId ?? null);
   const branches = branch ? [] : ((await db.query(`select id, name from branches order by name, id`)).rows as Row[]);
   const patient = await patientOf(db, q.pasien && UUID.test(q.pasien) ? q.pasien : null);
-  return { ...base, source: "", patient, branch, branches, visits: patient ? await complaintVisits(db, patient.id) : [], targets: await targets(branch ?? (branches.length === 1 ? branches[0] : null)) }; // several branches: no hint until one is chosen
+  return { ...base, source: "", tz: zoneOf(branch?.id ?? c.activeBranchId ?? null), patient, branch, branches, visits: patient ? await complaintVisits(db, patient.id) : [], targets: await targets(branch ?? (branches.length === 1 ? branches[0] : null)) }; // several branches: no hint until one is chosen
 }

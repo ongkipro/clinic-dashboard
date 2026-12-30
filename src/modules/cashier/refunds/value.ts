@@ -7,3 +7,9 @@ export function takeOffValue(l: { line_total: number; quantity: number; cancelle
   const cancelled = Math.min(value, l.line_total - l.cancelled - l.paid);
   return { cancelled, paid: value - cancelled };
 }
+/** What happens to those units on a bill that may still take `owed`: the paid part covers the other items first, and the rest goes back to the patient. */
+export function takeOffSplit(l: Parameters<typeof takeOffValue>[0], quantity: number, owed: number): { cancelled: number; covered: number; rest: number } {
+  const v = takeOffValue(l, quantity);
+  const covered = Math.min(v.paid, Math.max(0, owed - v.cancelled));
+  return { cancelled: v.cancelled, covered, rest: v.paid - covered };
+}

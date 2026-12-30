@@ -3,6 +3,7 @@
 import type { StatusTone } from "../../../components/ui/status-badge";
 import { ROLE_LABEL } from "../../../components/shell/nav";
 import { GATE_LABEL, type RegisterRow, STATUS_LABEL } from "../../../modules/compliance/compliance";
+import { hasSample } from "./samples";
 
 const AND = new Intl.ListFormat("id", { type: "conjunction" });
 const DAY = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
@@ -43,7 +44,7 @@ export function nextStep(r: Pick<RegisterRow, "scope" | "status" | "area" | "may
       if (proposal && r.mayAct) return `Baca usulan aplikasi di bawah, isi nama dan jabatan, lalu tanda tangani. Setelah itu ${who} mengaktifkannya; yang menandatangani tidak mengaktifkan sendiri selama ada orang lain yang berwenang. Surat dari ${r.area === "legal" || r.area === "privacy" ? "advokat" : "konsultan"} boleh diunggah, tetapi tidak wajib`;
       if (proposal) return `${who} yang membaca usulan aplikasi, menandatangani, dan mengaktifkannya`;
       // D3 (0036): the uploader approves only when nobody else in the clinic could.
-      return r.mayAct ? `${r.obligationKey === "processor_agreement_signed" ? (agreement ? "Unduh naskahnya di bawah, tanda tangani, lalu unggah" : "Minta naskahnya ke KlinikMu, tanda tangani, lalu unggah") : r.area === "clinical" || r.area === "operations" ? "Unggah dokumen yang sudah ditandatangani" : "Unggah bukti dari ahlinya"}. Setelah itu ${who} menyetujuinya; pengunggah tidak menyetujui berkasnya sendiri selama ada orang lain yang berwenang` : `${who} yang mengunggah dan menyetujuinya`;
+      return r.mayAct ? `${r.obligationKey === "processor_agreement_signed" ? (agreement ? "Unduh naskahnya di bawah, tanda tangani, lalu unggah" : "Minta naskahnya ke KlinikMu, tanda tangani, lalu unggah") : r.area === "privacy" && r.obligationKey && hasSample(r.obligationKey) ? "Cetak contohnya, lengkapi, tanda tangani, lalu unggah" : r.area === "clinical" || r.area === "operations" ? "Unggah dokumen yang sudah ditandatangani" : "Unggah bukti dari ahlinya"}. Setelah itu ${who} menyetujuinya; pengunggah tidak menyetujui berkasnya sendiri selama ada orang lain yang berwenang` : `${who} yang mengunggah dan menyetujuinya`;
     case "submitted":
       return r.mayDecide ? (proposal ? "Baca usulan atau berkas yang diajukan, lalu aktifkan atau tolak" : "Periksa berkasnya, lalu setujui atau tolak")
         : r.mayAct ? `Anda ${proposal ? "yang mengajukannya" : "pengunggah berkas terbaru"}, jadi orang lain dengan peran ${who} yang menyetujuinya`

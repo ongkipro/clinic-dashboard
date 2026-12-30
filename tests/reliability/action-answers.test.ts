@@ -27,6 +27,7 @@ describe("the connection to the database breaks", () => {
     ["Panggil", () => import("../../src/app/(app)/antrean/actions"), "callAction", { ticket: U(5), room: U(6) }],
     ["Pasien Datang", () => import("../../src/app/(app)/hari-ini/actions"), "checkInAction", { id: U(5) }],
     ["Berbagi Paket", () => import("../../src/app/(app)/layanan/paket/actions"), "sharingAction", { item: U(5), reason: "Alasan uji", enabled: "1" }],
+    ["Hentikan Penjualan", () => import("../../src/app/(app)/layanan/paket/actions"), "saleAction", { item: U(5), reason: "Alasan uji", on: "0" }],
     ["Hapus Segmen", () => import("../../src/app/(app)/pasien/_components/actions"), "deleteSegmentAction", { id: U(5) }],
     ["Tarik Persetujuan", () => import("../../src/app/(app)/pasien/[id]/actions"), "withdrawAction", { patient: U(5), consent: U(6), channel: "in_person", reason: "Alasan uji" }],
     ["Mulai Pendampingan", () => import("../../src/app/(app)/pendampingan/actions"), "openAction", { visit: U(5) }],

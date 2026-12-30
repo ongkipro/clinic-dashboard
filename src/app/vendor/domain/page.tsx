@@ -90,7 +90,7 @@ export default async function DomainPage({ searchParams }: { searchParams: Promi
           items={TABS.map((t) => ({ label: t.label, count: all.filter(t.has).length, active: t.key === tab.key, href: `${HREF}?${one ? `klinik=${encodeURIComponent(one)}&` : ""}bagian=${t.key}` }))} />
         {rows.length === 0 ? <ListEmpty title={EMPTY[tab.key]} filtered={all.length > 0}>Klinik menambahkan domainnya sendiri di Situs Klinik, bagian Alamat Situs.</ListEmpty> : (
           <TablePart title={tab.label}>
-            <TableOrRows label={label} columns={columns} rows={rows} rowKey={(d) => d.id} mark={(d) => ({ "data-domain": d.name, "data-state": d.state })} row={(d) => (
+            <TableOrRows wide label={label} columns={columns} rows={rows} rowKey={(d) => d.id} mark={(d) => ({ "data-domain": d.name, "data-state": d.state })} row={(d) => (
               <WorkRow key={d.id} name={<Address text={d.name} />} badge={<>{badge(d)}{main(d)}</>} detail={<>{clinic(d)} · sejak {since(d)}</>} next={act(d)}>
                 <div className="grid min-w-0 gap-1">{why(d)}{next(d)}</div>
               </WorkRow>

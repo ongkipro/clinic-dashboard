@@ -42,7 +42,7 @@ const dateText = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? new Intl.DateTim
 type Issue = NonNullable<ImportDryRunState["issues"]>[number];
 const ISSUES: [DataColumn<Issue>, ...DataColumn<Issue>[]] = [
   { id: "data", label: "Data", cell: (i) => ENTITY_LABEL[i.entity] ?? i.entity },
-  { id: "baris", label: "Baris", numeric: true, cell: (i) => (i.rowNo > 0 ? i.rowNo : "Semua") },
+  { id: "baris", label: "Baris", numeric: true, cell: (i) => (i.column ? `Kolom ${i.column}` : i.rowNo > 0 ? i.rowNo : "Semua") },
   { id: "masalah", label: "Masalah", cell: issueText },
 ];
 

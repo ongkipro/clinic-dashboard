@@ -7,6 +7,7 @@ import { withTenantContext } from "../../../db/rls/context";
 import { catalogItem, commercialCatalog, type CommercialRow, itemVersions, openReview, unpublishedItems, type UnpublishedRow, type VersionRow } from "../../../modules/catalog/catalog";
 import { priceBranches, priceRows, summarise } from "../../../modules/catalog/prices/prices";
 import { emptyPackageVersions, type PackageRow, packageVersionRows } from "../../../modules/packages/contents";
+import { type StoppedItem, stoppedItems } from "../../../modules/packages/on-sale";
 import { packageDefaults, type PackageDefaults } from "../../../modules/packages/terms";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import type { BranchPrices } from "./harga-cabang/summary";
@@ -22,12 +23,12 @@ export const CLINICAL_READERS = ["owner", "admin_pusat", "manager", "facility_he
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Base = { canEdit: boolean; seesClinical: boolean; role: string; staffId: string; ctx: RenderedContext };
-export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[]; empty: Set<string>; defaults: PackageDefaults; pkp: boolean; photos: PhotoFiles } & Base);
+export type ListData = { kind: "redirect"; to: string } | { kind: "forbidden" } | ({ kind: "ok"; rows: CommercialRow[]; unpublished: UnpublishedRow[]; empty: Set<string>; stopped: Set<string>; defaults: PackageDefaults; pkp: boolean; photos: PhotoFiles } & Base);
 export type DetailData =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden" }
   | { kind: "not-found" }
-  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; stocked?: string | null; photo: string | null; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults; pkp: boolean } & Base);
+  | ({ kind: "ok"; item: { id: string; kind: string; code: string }; commercial: CommercialRow | null; versions: VersionRow[]; stocked?: string | null; stopped: StoppedItem | null; photo: string | null; openReview: string | null; prices: BranchPrices | null; contents: { versionId: string; rows: PackageRow[] } | null; defaults: PackageDefaults; pkp: boolean } & Base);
 
 async function context() {
   const rc = await requestContext();
@@ -48,15 +49,16 @@ export async function loadCatalog(): Promise<ListData> {
   const x = await context();
   if (x.kind !== "ok") return x;
   const UNPUBLISHED_READERS = ["owner", "admin_pusat", "manager", "facility_head"];
-  const { rows, unpublished, empty, defaults, pkp, photos } = await withTenantContext(await appPool(), x.c, async (db) => {
+  const { rows, unpublished, empty, stopped, defaults, pkp, photos } = await withTenantContext(await appPool(), x.c, async (db) => {
     const rows = await commercialCatalog(db);
     // Items without an active version (first version waiting, rejected or withdrawn): editors and
     // facility heads only (review round 1, P2); not sellable.
     const unpublished = UNPUBLISHED_READERS.includes(x.c.actingRole) ? await unpublishedItems(db) : [];
     const goods = [...rows, ...unpublished].filter((r) => r.kind === "product" || r.kind === "material").map((r) => r.itemId);
-    return { rows, unpublished, photos: await itemPhotos(db, goods), pkp: await clinicIsPkp(db), defaults: await packageDefaults(db), empty: await emptyPackageVersions(db, [...rows, ...unpublished].filter((r) => r.kind === "package").map((r) => r.versionId)) };
+    const stopped = new Set((await stoppedItems(db)).keys());
+    return { rows, unpublished, stopped, photos: await itemPhotos(db, goods), pkp: await clinicIsPkp(db), defaults: await packageDefaults(db), empty: await emptyPackageVersions(db, [...rows, ...unpublished].filter((r) => r.kind === "package").map((r) => r.versionId)) };
   });
-  return { kind: "ok", rows, unpublished, empty, defaults, pkp, photos, ...x.base };
+  return { kind: "ok", rows, unpublished, empty, stopped, defaults, pkp, photos, ...x.base };
 }
 
 export async function loadItem(id: string): Promise<DetailData> {
@@ -81,7 +83,8 @@ export async function loadItem(id: string): Promise<DetailData> {
     // where its stock is kept, for who opens Stok; null when it has no stock item yet
     const stocked = (item.kind === "product" || item.kind === "material") && STOCK_READERS.has(x.base.role)
       ? (await db.query<{ id: string }>(`select id from stock_items where catalog_item_id = $1 limit 1`, [id])).rows[0]?.id ?? null : undefined;
+    const stopped = (await stoppedItems(db)).get(id) ?? null;
     const photo = (await itemPhotos(db, [id]))[id] ?? null;
-    return { kind: "ok" as const, item, commercial, versions, stocked, photo, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), pkp: await clinicIsPkp(db), ...x.base };
+    return { kind: "ok" as const, item, commercial, versions, stocked, stopped, photo, openReview: pending ? await openReview(db, pending) : null, prices, contents, defaults: await packageDefaults(db), pkp: await clinicIsPkp(db), ...x.base };
   });
 }

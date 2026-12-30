@@ -7,7 +7,7 @@ import { createLead } from "../../../src/modules/crm/leads/leads";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { clearExpired, contactRequest, contactRequests, decideContact, dueContacts, noticeContact, requestContactClearing, setClearingRule } from "../../../src/modules/privacy/contacts/contacts";
 import { registerCaller } from "../../../src/modules/patients/patients";
-import { approveCopyTask, copyTasks, openTaskCopy, sendCopyTask } from "../../../src/modules/privacy/copy-tasks";
+import { approveCopyTask, copyTasks, dataOfficers, openTaskCopy, sendCopyTask } from "../../../src/modules/privacy/copy-tasks";
 import { breachLetterPrinted, overview, recordBreach, saveProcessor } from "../../../src/modules/privacy/privacy";
 import { logDsr, verifyDsrIdentity } from "../../../src/modules/privacy/requests";
 import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
@@ -21,7 +21,7 @@ async function person(env: IsolationEnv, tenantId: string, role: "owner" | "doct
   if (known) return known;
   await env.owner.query(`update tenants_registry set lifecycle_state = 'live' where id = $1 and lifecycle_state <> 'live'`, [tenantId]);
   const acc = (await env.owner.query(`insert into auth_user (name, email) values ('X', $1) returning id`, [`${role}.cp228.${tenantId}@klinik-sintetis.test`])).rows[0].id as string;
-  const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: `${role} data` });
+  const { staffId } = await createMembership(env.owner, { tenantId, accountId: acc, displayName: `${role} data ${tenantId}` });
   const branch = role === "doctor" ? (await env.owner.query(`select id from branches where tenant_id = $1 order by created_at, id limit 1`, [tenantId])).rows[0].id as string : undefined;
   const c = await env.owner.connect();
   try {
@@ -146,7 +146,14 @@ export default defineCases(
     kind: "route", id: "/salinan-rekam-medis", expect: "filtered", marker: marker("mrn"),
     async run(env) {
       await victim(env);
-      return { status: 200, body: json(await as(env, env.actor.tenantId, "doctor", (db) => copyTasks(db))) };
+      const victimOfficer = `owner data ${env.victim.tenantId}`;
+      env.victimSecret(victimOfficer);
+      // 0590: data_officer_names lists only the caller's own clinic's data officers.
+      const res = await as(env, env.actor.tenantId, "doctor", async (db) => ({ tasks: await copyTasks(db), officers: await dataOfficers(db) }));
+      if (env.actor.tenantId === env.victim.tenantId && !res.officers.includes(victimOfficer)) {
+        throw new Error("data_officer_names missing victim owner in positive control");
+      }
+      return { status: 200, body: json(res) };
     },
   },
   {

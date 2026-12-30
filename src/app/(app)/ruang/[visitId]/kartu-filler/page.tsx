@@ -9,8 +9,10 @@ import { PrintDocument } from "../../../../../components/print/print-document";
 import { PrintPreview, SAVE_PDF } from "../../../../../components/print/print-preview";
 import { ListPage, PageTitle } from "../../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { formatPhone } from "../../../../../lib/phone";
 import { requestContext } from "../../../../../modules/org/context/store";
 import { FILLER_SIGNS } from "../../../keluhan/labels";
+import { branchContact, phoneHint, withPhone } from "../../clinic-phone";
 import { READERS } from "../../labels";
 import { NoBranch } from "../../no-branch";
 import { loadIntervals } from "../../intervals";
@@ -37,10 +39,12 @@ async function Body({ params }: Props) {
   const head = { title: "Kartu Filler", subtitle: "Untuk disimpan pasien.", back };
   if (!filler) return <ListPage as="section" {...head} state={{ kind: "error", message: "Kartu filler belum dapat dimuat.", retryHref: `/ruang/${visitId}/kartu-filler` }} />;
   if (items.length === 0) return <ListPage as="section" {...head} state={{ kind: "empty", message: "Kunjungan ini tidak punya tindakan filler yang selesai.", action: "Kembali ke Ceklis Tindakan", actionHref: back.href }} />;
+  const contact = rc.kind === "ok" && rc.active.context.activeBranchId ? await branchContact(rc.active.context.activeBranchId) : null;
+  const number = contact?.phone?.trim() ? formatPhone(contact.phone.trim()) : null;
   return (
     <ListPage as="section" {...head} state={{ kind: "rows" }} actionSlot={<PrintButton />}>
-      <PrintPreview title="Sebelum diberikan" items={["Tulis jenis filler, area, dan jumlahnya di kartu.", "Jelaskan tanda bahaya di bagian bawah kepada pasien.", SAVE_PDF]}>
-        <PrintDocument clinic={d.clinic} legal={d.legal} branch={d.branch} address={d.address} title="Kartu Filler" printedBy={d.reader} printedAt={moment(new Date().toISOString(), d.timezone)}>
+      <PrintPreview title="Sebelum diberikan" items={[phoneHint(contact), "Tulis jenis filler, area, dan jumlahnya di kartu.", "Jelaskan tanda bahaya di bagian bawah kepada pasien.", SAVE_PDF]}>
+        <PrintDocument clinic={d.clinic} legal={d.legal} branch={d.branch} address={withPhone(d.address, contact?.phone)} title="Kartu Filler" printedBy={d.reader} printedAt={moment(new Date().toISOString(), d.timezone)}>
           {items.map((i) => (
             <table key={i.execution_id}><tbody>
               <tr><th scope="row">Pasien</th><td>{`${d.patient}, ${d.mrn}`}</td></tr>
@@ -57,7 +61,7 @@ async function Body({ params }: Props) {
             <tr><th scope="col">Segera ke IGD rumah sakit terdekat atau telepon 119 bila ada salah satu tanda ini</th></tr>
             {FILLER_SIGNS.map((x) => <tr key={x}><td>{x}</td></tr>)}
           </tbody></table>
-          <p>Jangan menunggu sampai besok. Setelah itu kabari klinik. Tunjukkan kartu ini bila Anda dirawat di tempat lain.</p>
+          <p>{`Jangan menunggu sampai besok. ${number ? `Setelah itu kabari klinik di ${number}.` : "Setelah itu kabari klinik."} Tunjukkan kartu ini bila Anda dirawat di tempat lain.`}</p>
         </PrintDocument>
       </PrintPreview>
     </ListPage>

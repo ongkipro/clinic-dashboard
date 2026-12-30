@@ -229,12 +229,16 @@ describe("edges", () => {
   });
   it("two people cancel one appointment at once: one cause is kept; a used key with another cause is refused", async () => {
     const id = await appointment(A.b1, `${localDay(7)}T10:00:00+07:00`);
-    const k = key();
-    const r = await Promise.all([why(as(MGR, (db) => cancelByClinicShown(db, k, id, "Alat rusak", "none"))), why(as(OWN, (db) => cancelByClinicShown(db, key(), id, "Dokter menunda", "none", "doctor")))]);
-    expect(r.filter((x) => x === "ok")).toHaveLength(1);
+    const racers = [
+      { who: MGR, key: key(), reason: "Alat rusak", cause: "clinic" as const, other: "doctor" as const },
+      { who: OWN, key: key(), reason: "Dokter menunda", cause: "doctor" as const, other: "clinic" as const },
+    ];
+    const r = await Promise.all(racers.map((x) => why(as(x.who, (db) => cancelByClinicShown(db, x.key, id, x.reason, "none", x.cause)))));
+    expect([...r].sort()).toEqual(["ERR_VERSION_CONFLICT", "ok"]);
+    const winner = racers[r.indexOf("ok")];
     const n1 = (await as(OWN, (db) => clinicCancellations(db, { from: localDay(7), to: localDay(7) })));
-    expect(n1.map((x) => x.n)).toEqual([1]);
-    if (r[0] === "ok") expect(await why(as(MGR, (db) => cancelByClinicShown(db, k, id, "Alat rusak", "none", "doctor")))).toMatch(/^ERR_/);
+    expect(n1.map((x) => [x.cause, x.n])).toEqual([[winner.cause, 1]]);
+    expect(await why(as(winner.who, (db) => cancelByClinicShown(db, winner.key, id, winner.reason, "none", winner.other)))).toBe("ERR_IDEMPOTENCY_CONFLICT");
   });
   it("a very large payout stays whole rupiah and first; a period of more than 366 days and one that ends before it starts are refused", async () => {
     await seedRaw(["balance_accounts", "balance_entries"], async () => {

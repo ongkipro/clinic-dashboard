@@ -11,6 +11,10 @@ export type SheetApplyState = { n?: number; error?: string; ok?: string; issues?
 
 export const SHEET_ISSUE_LABEL: Record<string, string> = {
   file_too_large: "Berkas terlalu besar (maksimal 2 MB).",
+  duplicate_column: "Ada judul kolom yang sama. Pakai satu kolom untuk setiap judul.",
+  unclosed_quote: "Tanda petik belum ditutup. Periksa baris ini lalu simpan ulang berkas.",
+  extra_column: "Isian melebihi jumlah kolom. Periksa tanda pemisah atau simpan ulang sebagai CSV.",
+  unknown_column: "Judul kolom ini tidak dikenal. Betulkan judulnya menurut Panduan kolom, atau ganti menjadi abaikan bila kolomnya tidak diperlukan.",
   missing_column: "Judul kolom tidak lengkap. Unduh templat dan pakai judul kolomnya.",
   file_empty: "Berkas tidak berisi baris data.",
   too_many_rows: "Lebih dari 2.000 baris. Bagi menjadi beberapa berkas.",

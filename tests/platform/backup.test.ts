@@ -1,6 +1,6 @@
 // T-005 restore drill (DR-1): runs ops/pgbackrest/restore-drill.sh, which needs Docker.
 // Opt-in with RUN_BACKUP_DRILL=1 because it takes about 90 s; CI sets it.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,9 +106,55 @@ describe("the archive command and a dropped WAL file", () => {
   });
 });
 
+describe.skipIf(process.getuid?.() === 0)("backup.sh archive timeout", () => {
+  const script = join(import.meta.dirname, "../../ops/pgbackrest/backup.sh");
+  function runBackup(infoCode: number) {
+    const dir = mkdtempSync(join(tmpdir(), "backup-sh-"));
+    writeFileSync(join(dir, "info-code"), String(infoCode));
+    writeFileSync(
+      join(dir, "pgbackrest"),
+      `#!/bin/sh\necho "$@" >> "${dir}/calls"\nlast=""\nfor a in "$@"; do last="$a"; done\nif [ "$last" = "info" ]; then\n  printf '[{"status":{"code":%s}}]\\n' "$(cat "${dir}/info-code")"\nfi\n`,
+      { mode: 0o755 },
+    );
+    try {
+      const r = spawnSync("bash", [script, "full", "1"], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PGBACKREST_STANZA: "klinikmu" },
+      });
+      const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [];
+      return { rc: r.status, stderr: r.stderr, calls };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("passes --archive-timeout=300 only to the backup call", () => {
+    const r = runBackup(0);
+    expect(r.rc, r.stderr).toBe(0);
+    const backups = r.calls.filter((c) => c.endsWith(" backup"));
+    expect(backups).toHaveLength(1);
+    expect(backups[0]).toContain("--archive-timeout=300");
+    expect(r.calls.filter((c) => c.includes("--archive-timeout"))).toEqual(backups);
+  });
+
+  it("creates the stanza without --archive-timeout before running backup when info reports missing stanza", () => {
+    const r = runBackup(1);
+    expect(r.rc, r.stderr).toBe(0);
+    const stanzaIdx = r.calls.findIndex((c) => c.endsWith(" stanza-create"));
+    const backupIdx = r.calls.findIndex((c) => c.endsWith(" backup"));
+    expect(stanzaIdx).toBeGreaterThanOrEqual(0);
+    expect(backupIdx).toBeGreaterThan(stanzaIdx);
+    expect(r.calls[stanzaIdx]).not.toContain("--archive-timeout");
+    expect(r.calls[backupIdx]).toContain("--archive-timeout=300");
+    expect(r.calls.filter((c) => c.includes("--archive-timeout"))).toEqual([r.calls[backupIdx]]);
+  });
+});
+
 describe.skipIf(process.env.RUN_BACKUP_DRILL !== "1")("pgBackRest restore drill", () => {
   it("restores a seeded database to a scratch instance with matching row counts", () => {
-    const out = execFileSync(drill, { encoding: "utf8", timeout: 600_000 });
-    expect(out).toContain("RESTORE DRILL PASSED");
+    const r = spawnSync(drill, { encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
+    const said = `${r.error ?? ""}\nexit ${r.status ?? r.signal}\n${r.stdout}\n${r.stderr}`; // without it a red run in CI says only "Command failed"
+    expect(r.status, said).toBe(0);
+    expect(r.stdout, said).toContain("RESTORE DRILL PASSED");
   }, 600_000);
 });

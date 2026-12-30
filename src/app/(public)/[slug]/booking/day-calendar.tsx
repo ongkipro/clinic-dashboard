@@ -13,7 +13,7 @@ export type DayCalendarProps = {
 
 export function DayCalendar({ anchor, open, onOpenChange, day, min, max, onPick, back }: DayCalendarProps) {
   const phone = useIsPhone();
-  const today = todayJakartaIso();
+  const today = parseIsoDate(min) ? min : todayJakartaIso();
   const start = parseIsoDate(day) ? day : nearest(today, min, max);
   const [view, setView] = useState(() => parseIsoDate(start)!);
   // It stands outside the page's frame, so the clinic's colour is brought along.

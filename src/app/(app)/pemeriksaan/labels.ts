@@ -5,6 +5,14 @@ import { parseQtyId } from "../../../modules/import/sheet";
 // HYG-AUDIT-90: the stored version a sign form posts (a timestamptz as the database's JSON prints it), and the refusal when a newer one is stored.
 export const SHOWN_VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}:\d{2}$/;
 export const STALE_VERSION = "Isi berubah sejak halaman ini dibuka. Muat ulang untuk melihat versi terbaru.";
+export const DRAFT_STOPPED: Record<string, string> = {
+  stale_version: "Belum disimpan. Pemeriksaan ini sudah berubah sejak halaman ini dibuka, misalnya disimpan dari jendela lain. Tulisan Anda masih ada di sini. Salin yang perlu, lalu tekan Muat Isi Terbaru.",
+  "only the doctor who opened the examination edits it": "Belum disimpan. Pemeriksaan ini sekarang dipegang dokter lain. Tulisan Anda masih ada di sini. Salin yang perlu, lalu tekan Muat Isi Terbaru.",
+  examination_signed: "Belum disimpan. Pemeriksaan ini sudah ditandatangani. Salin tulisan yang perlu, lalu tekan Muat Isi Terbaru. Perubahan dibuat lewat koreksi atau adendum.",
+  examination_unfinished: "Belum disimpan. Pemeriksaan ini sudah ditutup tanpa tanda tangan. Salin tulisan yang perlu, lalu tekan Muat Isi Terbaru.",
+};
+export const needsNewest = (error: string | undefined): boolean =>
+  !!error && (error === STALE_VERSION || Object.values(DRAFT_STOPPED).includes(error));
 export const TEMPLATE_LABEL: Record<string, string> = {
   kulit_umum: "Kulit umum", jerawat: "Jerawat", pigmentasi: "Pigmentasi", penuaan: "Penuaan",
 };
@@ -133,12 +141,12 @@ export const formatVital = (key: string, value: number): string => (key === "suh
 
 // Age in whole years on the visit's day in the clinic's time zone (no clock read: the sheet shows the age at
 // this visit). `birth` is a date ("1995-07-09"); null when absent or unreadable.
-export function ageAt(birth: string | null, onIso: string): number | null {
+export function ageAt(birth: string | null, onIso: string, tz = "Asia/Jakarta"): number | null {
   const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(birth ?? "");
   const on = new Date(onIso);
   if (!b || Number.isNaN(on.getTime())) return null;
-  // Calendar parts in WIB through id-ID parts (NFR-8: en-CA stays the single machine date key, in jadwal/labels.ts).
-  const part = (t: string) => Number(new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", year: "numeric", month: "numeric", day: "numeric" })
+  // Calendar parts at the visit branch through id-ID parts (NFR-8: en-CA stays the single machine date key, in jadwal/labels.ts).
+  const part = (t: string) => Number(new Intl.DateTimeFormat("id-ID", { timeZone: tz, year: "numeric", month: "numeric", day: "numeric" })
     .formatToParts(on).find((x) => x.type === t)?.value);
   const [y, m, d] = [part("year"), part("month"), part("day")];
   const age = y - Number(b[1]) - (m * 100 + d < Number(b[2]) * 100 + Number(b[3]) ? 1 : 0);

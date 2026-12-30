@@ -4,7 +4,7 @@
 // facts (payment allocations, applied deposits, receivable collections, counted treatments, package redemptions, moves to balance,
 // package closes, cheaper substitutions, write-offs); this module never computes commission itself.
 import type pg from "pg";
-import { CommandError, type Json } from "../../lib/command";
+import { CommandError, lockClinic, type Json } from "../../lib/command";
 import { csvCell } from "../accounting/subledgers/subledgers";
 import { EMPLOYMENT, type Employment } from "./kinds";
 import type { TaxRule } from "./tax";
@@ -165,11 +165,19 @@ export const taxDue = (db: pg.ClientBase) => call(async () => (await db.query(`s
 export const DEBT_METHODS = ["transfer", "petty_cash", "salary"] as const;
 export type DebtMethod = (typeof DEBT_METHODS)[number];
 export type DebtDecision = { collected: number; waived: number; method?: DebtMethod | null; receivedOn?: string | null; reference?: string | null; reason?: string | null };
-export async function decideStaffDebt(db: pg.ClientBase, key: string, id: string, d: DebtDecision) {
+export async function decideStaffDebt(db: pg.ClientBase, key: string, id: string, d: DebtDecision, seen?: number) {
   const p: Record<string, Json> = { collected: d.collected, waived: d.waived };
   if (d.collected > 0) Object.assign(p, { method: d.method ?? null, received_on: d.receivedOn ?? null, reference: d.reference ?? null });
   if (d.reason) p.reason = d.reason;
-  return (await command<string>(db, "staff_debt_decide", key, { receivable_id: id, decision: p }, `select staff_debt_decide($1, $2, $3::jsonb) as r`, [key, id, JSON.stringify(p)])).result;
+  return (await command<string>(db, "staff_debt_decide", key, { receivable_id: id, decision: p }, `select staff_debt_decide($1, $2, $3::jsonb) as r`, async (c) => {
+    if (seen !== undefined) {
+      await lockClinic(c);
+      const cur = await getStaffDebt(c, id);
+      const now = cur.debt.reduce((s, x) => s + Number(x.amount), 0);
+      if (cur.can_decide && cur.state === "open" && now !== seen) throw new CommissionError("ERR_VERSION_CONFLICT", "debt_changed");
+    }
+    return [key, id, JSON.stringify(p)];
+  })).result;
 }
 export type StaffDebtEntry = { kind: "collected" | "waived"; amount: number; branch: string; method: DebtMethod | null; received_on: string | null; reference: string | null; reason: string | null; decided_at: string; by: string };
 export type StaffDebt = { role: string; id: string; state: "open" | "settled" | "waived"; closed_as: "decided" | "recovered" | null; amount: number; created_at: string; decided_at: string | null;

@@ -215,19 +215,19 @@ describe("CLIN-008: retried completion — one transition, one deduction", () =>
     const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM, lines: [{ itemId: gel, quantity: "30" }] }));
     await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
     expect([await held(G1, b), await held(ROOM, b), await batchQty(b)]).toEqual([70, 30, 100]);
-    const k = key();
-    const runs = await Promise.allSettled([
-      as(NUR, (db) => consumeMaterials(db, k, requestId, [{ itemId: gel, quantity: "25" }])),
-      as(DOC, (db) => consumeMaterials(db, key(), requestId, [{ itemId: gel, quantity: "25" }])),
-    ]);
-    const ok = runs.filter((r) => r.status === "fulfilled");
-    expect(ok.length).toBe(1);
-    const lost = runs.find((r) => r.status === "rejected") as PromiseRejectedResult;
-    expect((lost.reason as CommandError).code).toBe("ERR_VERSION_CONFLICT");
+    const attempts = [NUR, DOC].map((p) => {
+      const k = key();
+      return () => as(p, (db) => consumeMaterials(db, k, requestId, [{ itemId: gel, quantity: "25" }]));
+    });
+    const runs = await Promise.allSettled(attempts.map((run) => run()));
+    expect(runs.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const winner = runs.findIndex((r) => r.status === "fulfilled");
+    expect(runs[1 - winner]).toMatchObject({ reason: { code: "ERR_VERSION_CONFLICT" } });
     expect([await held(ROOM, b), await batchQty(b)]).toEqual([5, 75]);
     // The retried completion (same key) replays: same consumption, nothing moves.
-    const replay = await as(NUR, (db) => consumeMaterials(db, k, requestId, [{ itemId: gel, quantity: "25" }]));
-    if ((ok[0] as PromiseFulfilledResult<{ consumptionId: string }>).value.consumptionId === replay.consumptionId) expect(replay.replayed).toBe(true);
+    const replay = await attempts[winner]();
+    expect(replay.replayed).toBe(true);
+    expect(runs[winner]).toMatchObject({ value: { consumptionId: replay.consumptionId, replayed: false } });
     expect([await held(ROOM, b), await batchQty(b)]).toEqual([5, 75]);
     expect((await h.admin.query(`select count(*)::int n from stock_movements where kind = 'consume' and source_kind = 'material_consumption' and batch_id = $1`, [b])).rows[0].n).toBe(1);
     expect((await h.admin.query(`select count(*)::int n from material_consumptions where request_id = $1`, [requestId])).rows[0].n).toBe(1);
@@ -328,13 +328,13 @@ describe("requests and issue (open points 2, 3; P1-1, P1-2)", () => {
     await invariant();
   });
 
-  it("a partial issue below the requested quantity; the source depot's own vial in an issue that takes less than the vial", async () => {
+  it("a partial issue moves only the six issued units, not the eight requested", async () => {
     const b = await receive(gel, "GEL-P", "50", day(10));
     const v = await visit(A);
     const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: v, roomDepotId: ROOM2, lines: [{ itemId: gel, quantity: "8" }] }));
     const { issueId } = await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1, lines: [{ itemId: gel, quantity: "6" }] }));
     expect((await h.admin.query(`select sum(quantity)::float q from material_issue_lines where issue_id = $1`, [issueId])).rows[0].q).toBe(6);
-    expect(await held(ROOM2, b)).toBeGreaterThanOrEqual(0);
+    expect([await held(G1, b), await held(ROOM2, b), await batchQty(b)]).toEqual([44, 6, 50]);
     await invariant();
   });
 

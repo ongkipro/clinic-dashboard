@@ -10,7 +10,7 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { setServices, upsertRoom } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
-import { arrivalFacts, checkIn, checkInFriends, closeVisit, closingOpen, today } from "../../../src/modules/visits/visits";
+import { arrivalFacts, cancelArrival, checkIn, checkInFriends, closeVisit, closingOpen, today } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
@@ -61,7 +61,7 @@ async function serviceOf(env: IsolationEnv): Promise<string> {
 }
 
 let runs = 0;
-const latest = new Map<string, { name: string; appt: string; visit: string; pair: string }>();
+const latest = new Map<string, { name: string; appt: string; visit: string; undoVisit: string; pair: string }>();
 // A fresh secret patient in B with an appointment of now (for check-in) and a second appointment already
 // checked in and settled (for close). Inserted directly: the case does not depend on booking.
 async function victim(env: IsolationEnv) {
@@ -103,8 +103,13 @@ async function victim(env: IsolationEnv) {
     `insert into visits (tenant_id, branch_id, patient_id, appointment_id, kind, checked_in_by, payment) values ($1, $2, $3, $4, 'booked', $5, 'done') returning id`,
     [t, b, p2, arrived, doc.staffId],
   )).rows[0].id as string;
-  for (const s of [name, p1, p2, appt, arrived, visit, pair]) env.victimSecret(s);
-  const r = { name, appt, visit, pair };
+  const p5 = await pt(`${name} E`);
+  const undoVisit = (await env.owner.query(
+    `insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
+    [t, b, p5, doc.staffId],
+  )).rows[0].id as string;
+  for (const s of [name, p1, p2, p5, appt, arrived, visit, undoVisit, pair]) env.victimSecret(s);
+  const r = { name, appt, visit, undoVisit, pair };
   latest.set(t, r);
   return r;
 }
@@ -134,8 +139,9 @@ export default defineCases(
       const c = as(env, me, (db) => checkIn(db, crypto.randomUUID(), v.appt));
       const check = await outcome(c);
       const close = await outcome(as(env, me, (db) => closeVisit(db, crypto.randomUUID(), v.visit)));
+      const undo = await outcome(as(env, me, (db) => cancelArrival(db, crypto.randomUUID(), v.undoVisit, "wrong_patient")));
       const friends = await outcome(as(env, me, (db) => checkInFriends(db, crypto.randomUUID(), v.pair))); // 0560: Datang Semua
-      return { attempts: { left, check, close, friends }, body: { left, check, close, friends, appt: check === "done" ? v.appt : null } };
+      return { attempts: { left, check, close, undo, friends }, body: { left, check, close, undo, friends, appt: check === "done" ? v.appt : null } };
     },
   },
 );

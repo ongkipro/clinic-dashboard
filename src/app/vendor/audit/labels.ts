@@ -38,6 +38,7 @@ export const ACTION_LABEL: Record<string, string> = {
   onboarding_read: "Data klinik dibaca saat penyiapan",
   onboarding_write: "Data klinik diubah saat penyiapan",
   vendor_bootstrap: "Konsol disiapkan",
+  residency_confirm: "Lokasi penyimpanan dikonfirmasi",
   vendor_staff_create: "Anggota tim ditambahkan",
   vendor_staff_update: "Anggota tim diubah",
   vendor_staff_role: "Peran anggota tim diubah",

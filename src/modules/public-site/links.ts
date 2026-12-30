@@ -57,11 +57,12 @@ export type WaLink = { href: string; label: string } | null;
 // Finding #3: neutral wording + coarse page ref ONLY (never leaks treatment/medical specifics or PII).
 export function whatsappLink(
   raw: string | null | undefined,
-  ctx: { brand: string; page: Page | null },
+  ctx: { brand: string; page: Page | null; deposit?: boolean },
 ): WaLink {
   const n = waNumber(raw);
   if (!n) return null;
   const cleanBrand = ctx.brand.trim() || "Klinik";
-  const text = `Halo ${cleanBrand}, saya ingin menanyakan jadwal kunjungan (ref: ${normalizeSourceHint(ctx.page)})`;
-  return { href: `https://wa.me/${n}?text=${encodeURIComponent(text)}`, label: "Tanya lewat WhatsApp" };
+  const topic = ctx.deposit ? "cara membayar DP" : "jadwal kunjungan";
+  const text = `Halo ${cleanBrand}, saya ingin menanyakan ${topic} (ref: ${normalizeSourceHint(ctx.page)})`;
+  return { href: `https://wa.me/${n}?text=${encodeURIComponent(text)}`, label: ctx.deposit ? "Tanya Cara Bayar DP lewat WhatsApp" : "Tanya lewat WhatsApp" };
 }

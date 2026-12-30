@@ -19,6 +19,7 @@ import { FIELD_HINT } from "../../../components/ui/form-styles";
 import { Notice } from "../../../components/ui/notice";
 import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
 import { listSessions } from "../../../modules/vendor/support/support";
+import { viewable } from "../../../modules/vendor/support/view";
 import { call, type Caller, consoleGate, vendorPool } from "../_lib/server";
 import { ConsoleShell, ListEmpty, mayOpen, PageHead, PermissionState, RefusedScreen, tenantParam, WhenCell } from "../_lib/shell";
 import { NO_NAME } from "../../../modules/vendor/home/labels";
@@ -57,7 +58,7 @@ async function read(caller: Caller, tenantId: string | null, supervisor: boolean
     const r = await listSessions(await vendorPool(), caller, tenantId);
     if (!r.ok) return refused(r.reason);
     const rows = projectRows(r.data.rows, supervisor);
-    const kinds = Array.isArray(r.data.kinds) ? r.data.kinds : [];
+    const kinds = Array.isArray(r.data.kinds) ? r.data.kinds.filter((k) => viewable(k.table)) : [];
     return rows ? { kind: "ok", rows, names, clinics: openClinics(t.data.rows), kinds } : { kind: "error" };
   } catch (e) {
     // The code only: a database error message can quote row values.

@@ -130,15 +130,15 @@ try {
   await own.p.goto(`${BASE}${L}`);
   await card(own.p).waitFor();
   const summary = card(own.p).locator("summary");
-  flow.push(["one closed line with the count; its items are hidden until opened", /Persiapan klinik: 10 hal belum lengkap/.test(await summary.innerText()) && !/Profil pajak/.test(await card(own.p).innerText())]);
+  flow.push(["one closed line with the count; its items are hidden until opened", /Persiapan klinik: 12 hal belum lengkap/.test(await summary.innerText()) && !/Profil pajak/.test(await card(own.p).innerText())]);
   await summary.press("Enter"); // native details: opens by keyboard
   const t = await card(own.p).innerText();
   const items = await card(own.p).locator("li[data-setup-item]").count();
-  flow.push(["owner: Persiapan klinik lists the clinic gaps (pajak, metode bayar, katalog, barang stok, teks persetujuan, jadwal staf) and the branch gaps (jam, ruang, layanan, izin; the manager is the branch's staff)",
+  flow.push(["owner: Persiapan klinik lists the clinic gaps (pajak, metode bayar, katalog, barang stok, teks persetujuan, teks foto, jadwal staf) and the branch gaps (jam, ruang, layanan, izin, peran; the manager is the branch's staff)",
     /Persiapan klinik/.test(t) && /Profil pajak/.test(t) && /Metode bayar belum dikonfirmasi/.test(t) && /Katalog layanan masih kosong/.test(t)
       && /Barang stok belum didaftarkan/.test(t) && /Jam buka belum diisi/.test(t) && /Ruang belum diisi/.test(t)
-      && /Data izin belum lengkap/.test(t) && !/Belum ada staf/.test(t) && items === 10
-      && /Teks persetujuan pasien belum diterbitkan/.test(t) && /Jadwal kerja staf belum diisi/.test(t) && /Layanan belum dipilih/.test(t)]);
+      && /Data izin belum lengkap/.test(t) && !/Belum ada staf/.test(t) && /Belum ada .*Dokter/.test(t) && items === 12
+      && /Teks persetujuan pasien belum diterbitkan/.test(t) && /Teks persetujuan foto klinis belum diterbitkan/.test(t) && /Jadwal kerja staf belum diisi/.test(t) && /Layanan belum dipilih/.test(t)]);
   flow.push(["read-only: the card has no button or form", (await card(own.p).locator("button, form, input").count()) === 0]);
   await layouts(own.p, L, "persiapan", async () => { await card(own.p).waitFor(); await card(own.p).locator("summary").click(); });
   await card(own.p).locator("summary").click();

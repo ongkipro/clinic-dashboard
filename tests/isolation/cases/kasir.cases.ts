@@ -2,7 +2,7 @@
 // struk and its PDF) and the actions. Each run seeds in B a counter tagihan (issued, part paid, with a receipt) and an
 // open visit; then runs as the caller's own FO/cashier and owner: B's rows are absent from the lists or not found;
 // every write on B's rows is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { linkRequestBill, requestBills } from "../../../src/modules/crm/patient-page/links";
+import { linkRequestBill, requestBills, requestSale } from "../../../src/modules/crm/patient-page/links";
 import { billPrint } from "../../../src/app/(app)/kasir/bill-print";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
@@ -278,11 +278,18 @@ const route = (id: string, expect: "filtered" | "not-found", m: (env: IsolationE
 
 export default defineCases(
   route("/kasir", "filtered", marker, (env) => asMine(env, "fo_cashier", (db) => kasirQueue(db as never, null).then(ok))),
-  route("/kasir/terbuka", "filtered", idMarker("number"), (env) => asMine(env, "owner", (db) => kasirQueue(db as never, null).then(ok))),
+  // Both branches are named: with none the Owner's list opens at the first branch by name, which another case file may have made. B's own branch must be refused to A.
+  route("/kasir/terbuka", "filtered", idMarker("number"), async (env) => ok({
+    own: await asMine(env, "owner", (db) => kasirQueue(db as never, env.actor.branchId)),
+    asked: await asMine(env, "owner", (db) => kasirQueue(db as never, env.victim.branchId)).catch((e) => (e instanceof CommandError ? e.code : Promise.reject(e))),
+  })),
   // with it the products' free stock and the patients who wait for goods (GF-1)
   route("/kasir/jual-cepat", "filtered", idMarker("item"), async (env, v) => {
     await wait(env, v);
-    return asMine(env, "fo_cashier", async (db) => ok({ items: await kasirCounterItems(db as never, null, null), stock: await freeStock(db as never, null, [v.item]), waits: await stockWaits(db as never) }));
+    const { request } = await productRequest(env, v);
+    const sale = await asMine(env, "fo_cashier", (db) => requestSale(db, request));
+    if (env.actor.tenantId === env.victim.tenantId ? sale?.patient.id !== v.patient : sale !== null) throw new Error("wrong counter request visibility");
+    return asMine(env, "fo_cashier", async (db) => ok({ sale, items: await kasirCounterItems(db as never, null, null), stock: await freeStock(db as never, null, [v.item]), waits: await stockWaits(db as never) }));
   }),
   {
     // Tambah Produk (MW-12): the search behind the bill of a visit reads the products and the free stock of the caller's branch only

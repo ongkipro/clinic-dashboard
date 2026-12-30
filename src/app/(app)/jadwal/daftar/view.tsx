@@ -10,7 +10,7 @@ import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CalendarRow } from "../../../../modules/scheduling/appointments/appointments";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { RowConfirm } from "../janji-forms";
+import { RowConfirm } from "../row-actions";
 import { CHANNEL, dayLabel, localDate, overdue, STATE, time, ZONE, togetherText } from "../labels";
 
 // The steps to the period before or after and the period itself, as in Volum's calendar: the arrows come first, so they stay in place while

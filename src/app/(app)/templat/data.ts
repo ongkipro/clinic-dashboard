@@ -108,7 +108,7 @@ export async function loadLetter(id: string): Promise<LetterData> {
 }
 
 export type NewLetterData = Base | { kind: "ok"; ctx: RenderedContext; timezone: string; options: LetterOptions; letters: LetterRow[] };
-// Buat Surat (doctor only): today's visits at the branch, or the named one, and the letters already written for it.
+// Buat Surat (doctor only): today's visits at the branch and earlier visits examined by this doctor (30 days, or the named one), and the letters already written for it.
 export async function loadNewLetter(visit: string | null): Promise<NewLetterData> {
   const x = await context(new Set(["doctor"]), true);
   if (x.kind !== "ok") return x;

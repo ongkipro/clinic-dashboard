@@ -5,7 +5,7 @@ import { useId, useState, useTransition } from "react";
 import { X } from "lucide-react";
 import { Button } from "../ui/button";
 import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../ui/form-styles";
-import { patientLine } from "./label";
+import { MORE_PATIENTS, patientLine } from "./label";
 import { patientSearchAction, type PatientSearchState } from "./search-action";
 
 export function InviterField({ value, name, mayKnow = false, label = "Diajak oleh (opsional)" }: { value?: string; name?: string; mayKnow?: boolean; label?: string }) {
@@ -60,7 +60,7 @@ export function InviterField({ value, name, mayKnow = false, label = "Diajak ole
               ))}
             </ul>
           )}
-          {s.more && <p className={FIELD_HINT}>Masih ada hasil lain. Ketik lebih lengkap untuk mempersempit.</p>}
+          {s.more && <p className={FIELD_HINT}>{MORE_PATIENTS}</p>}
         </>
       )}
     </div>

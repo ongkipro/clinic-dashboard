@@ -29,14 +29,15 @@ This file defines the current release boundary. It is repository truth for relea
 
 - **Base** — no production release exists, so there is no "last deployed commit". The release-tooling docs do not define a
   first-release base; this draft uses the repository root commit `fa33bb38` (2026-11-02, spec pack promotion, no application code),
-  so the release delta is the whole product. Staging deploys (the last one recorded in `STATUS.md` is wave 31, `dc450353`) are not production bases.
-- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 643 migrations (expected value noted
+  so the release delta is the whole product. Staging deploys (the last one recorded in `STATUS.md` is `c73fef1e`, PR 48) are not production bases.
+- **Declared-Risk R4** — tenant isolation, money, clinical records, auth/vendor access and 667 migrations (expected value noted
   since the first draft).
 - **Rollback-Ref** equals `Base`: for a first release, "roll back" means returning production to *no running application*;
   there is no previous production image to redeploy (see the application-only rollback below).
 - **Rollback-Command `UNSET`** — the script exists (`scripts/release-rollback.mjs`, `HYG-AUDIT-75`) and was drilled on staging,
-  but the production Coolify application and host do not exist yet (TSK-083). It is set when the script is run against the
-  production host (owner gate 9): `node scripts/release-rollback.mjs stop --execute` for Release 1, `rollback --to <Rollback-Ref>
+  and the server and its Coolify exist and carry staging, while the two production resources do not exist yet and nothing of
+  production has run (TSK-083). It is set when the script is run against the
+  production application resource (owner gate 9): `node scripts/release-rollback.mjs stop --execute` for Release 1, `rollback --to <Rollback-Ref>
   --execute` from Release 2. No assertion (`true`) or drill script is put here as a stand-in.
 - **Backup-Proof `UNSET`** — `migration-risk` classifies `Base..HEAD` as **M4**. The M4 match comes from the `BEFORE TRUNCATE`
   guard triggers that *forbid* truncation of history tables (for example `0011_audit_chain.sql`), not from a data-loss statement,
@@ -77,6 +78,8 @@ Default — application-only (every release), scripted in `scripts/release-rollb
    (defined in `deploy/production/`, `HYG-AUDIT-76`: database and application resources; drilled locally 2026-12-07, the stopped
    application left the database healthy). The stop
    passes `docker_cleanup=false`, so a disk-threshold cleanup cannot prune the images a later rollback needs.
+   When the application is healthy after a rollback, run `storage:confirm` (`deploy/production/README.md`, "After every release: confirm
+   the storage location").
 2. Take a fresh pgBackRest backup of the current state before any further action: Coolify › database resource › Scheduled Tasks ›
    `backup-full` › Execute Now, or `docker exec <database container> backup.sh full` (repo2, the production stanza, recorded for
    `/api/health/backup`; `deploy/production/README.md`).
@@ -105,10 +108,21 @@ Last resort — database point-in-time restore (owner decision required, in writ
   (pgBackRest) keeps the statistics; `ANALYZE;` does no harm there.
 - Exercised only by `ops/pgbackrest/restore-drill.sh` on throwaway containers; it must never point at a real repository.
 
+## Steps of every release
+
+1. Release outside opening hours.
+2. Take a fresh backup (Coolify › database resource › Scheduled Tasks › `backup-full` › Execute Now).
+3. Check that `APP_RELEASE_DIGEST` names this commit (40 lower-case hex characters; `deploy/production/README.md`, "Variables").
+4. Deploy the application resource and wait until healthy.
+5. Run `storage:confirm` (`deploy/production/README.md`, "After every release: confirm the storage location"); exit code 0 is release evidence.
+   Another exit code is not a reason to roll back: it says what to correct; correct it and run it again before the clinics open.
+6. Run the external checks (`deploy/production/README.md`, "Edge" step 6).
+7. If the deployment does not become healthy or an external check fails: follow the Rollback procedure above.
+
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (660 files, `0000`–`0661`, some numbers unused, on 2026-12-28), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0661_late_paid.sql` is
+All of `drizzle/` from `0000_uuid_v7.sql` (667 files, `0000`–`0668`, some numbers unused, on 2026-12-30; `0662` to `0668` belong together), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0668_vendor_home_three_matters.sql` is
 the last today).
 
 How they are applied, and what was measured on 2026-12-27 (local throwaway databases, synthetic data, nothing deployed):
@@ -196,7 +210,17 @@ Migrations of the December 2026 rebuild (`0187` to `0646`, PR 45; expand-only by
 11. **Paper downtime SOP (DR-3, `HYG-AUDIT-38`)**: the clinical lead and the responsible pharmacist sign
     `clinic-dashboard-docs/ops/DR-3-downtime-sop.md` (every *(usulan)* value fixed, the pharmacist's paper Rx / dispensing forms added,
     the printed allergy list decided) and run one witnessed drill.
-12. **Release-ID and `Status: READY`** set only after gates 1–11 close and the owner approves the deployment.
+12. **Release-ID and `Status: READY`** set only after every other gate closes and the owner approves the deployment.
+13. **Company profile and team**: the nine fields of Profil Perusahaan are real, not placeholders — legal name, NIB, PSE number,
+    NPWP, Meta Business ID, website, privacy address, support e-mail, and support phone (`VENDOR_PROFILE_FIELDS`,
+    `src/modules/vendor/schema.ts`; until they and the five storage locations are set, commands that call
+    `assertProductionGoLive` are refused, including cashier, stock, booking, photos, and WhatsApp); at least two people with
+    authenticators in Konsol Pengelola › Tim as in `deploy/production/README.md` ("First KlinikMu account (once)", and three
+    Pemilik Platform for team recovery, `DEC-233`). PSE and Meta depend on outside parties, so start early. Per clinic, its
+    public site stays closed until it opens `public_site_counsel` ("Isi dan teks situs klinik", `public_site_publish`) and its
+    campaigns stay closed until it opens `campaign_rules` ("Isi dan aturan pesan kampanye", `campaign_sending`) — each by signing
+    the app's researched proposal or uploading a legal opinion valid 12 months (`drizzle/0030_compliance_rules.sql`,
+    `drizzle/0326_clinic_proposals.sql`, `drizzle/0333_site_campaign_proposals.sql`, `DEC-236` (5)).
 
 Operator configuration and steps added in wave 20:
 
@@ -207,16 +231,17 @@ Operator configuration and steps added in wave 20:
   `ops_record_backup`). An external uptime monitor must poll `/api/health/worker` and `/api/health/backup`, because alerts fire only on
   probe evaluations (`OBSERVABILITY.md` runbook).
 - Emergency vendor console address while IP enforcement is on: `vendor:allow-address` from the server terminal as the owner role
-  (`deploy/staging/README.md`, "Emergency: add a console address"). The same section holds the production-gate check: Traefik ≥ v3.1.3
-  with no `forwardedHeaders.insecure` / `trustedIPs`, recorded in the release evidence.
+  (`deploy/production/README.md`, "Commands on the server (owner role)"; rules and the Traefik ≥ v3.1.3 / no
+  `forwardedHeaders.insecure` / `trustedIPs` production-gate check in `deploy/staging/README.md`, "Emergency: add a console address").
 
 Operator notes added in wave 21:
 
 - Clinic staff account recovery (IAM-15): the Owner issues a one-time link on Staf ▸ Data Staf ▸ the staff member ▸ Pemulihan Akses
   (TOTP step-up, in-person identity check and note). The link lasts 30 minutes, works once and is shown once; it is handed over in
-  person. There is no email transport, so nothing is sent by mail. Owner and vendor-staff recovery are not built; they go to the
-  vendor by the interim escalation in `clinic-dashboard-docs/ops/SUPPORT-PLAYBOOK.md`. The second approver for clinical signers
-  (DEC-201) is an open owner decision.
+  person. There is no email transport, so nothing is sent by mail. An Owner, an account used in several clinics and a member of
+  the KlinikMu team are recovered in Konsol Pengelola › Pemulihan Akses (`/vendor/pemulihan`): one person checks the identity and
+  asks, and another Pemilik Platform approves (recovering a Pemilik Platform needs three Pemilik Platform with authenticators,
+  `DEC-233`). The second approver for clinical signers (DEC-201) is an open owner decision.
 - Nightly browser CI (`ui-nightly.yml`) and Dependabot (`dependabot.yml`) start on push; neither needs a secret. Making `ci` / `verify`
   a required check on `main` is an owner setting.
 

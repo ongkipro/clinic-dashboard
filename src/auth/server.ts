@@ -957,18 +957,19 @@ export function createAuth(config: AuthConfig) {
   }
 
   // IAM-15 account recovery (src/auth/recovery.ts recoverWithLink is the only caller): in one auth-pool transaction, the account's
-  // credential gets the new password (IAM-1 policy), its authenticator and backup codes are removed (two_factor_enabled off, so the
-  // session gate sends a TOTP role to enrolment at the next sign-in), its RATE-2 failures clear and every session ends.
+  // credential gets the new password (IAM-1 policy, checked against the target email), its authenticator and backup codes are removed
+  // (two_factor_enabled off, so the session gate sends a TOTP role to enrolment at the next sign-in), its RATE-2 failures clear for both
+  // the old and target addresses, its email changes when requested (0665), and every session ends.
   // Order (W21 review): consume first. `consume` marks the recovery grant used in the clinic database (account_recovery_use, on its own
   // app connection with lock and statement timeouts) while this transaction is still open; the reset commits only if the grant was
-  // consumed. The reverse order would fail open (password reset, link still usable). Residual: a failed COMMIT after the grant
-  // committed leaves the grant used ("Akses dipulihkan" in Log Audit) and the account unchanged; it fails closed, is logged with ids
-  // only, and the Owner issues a new link.
+  // consumed. The reverse order would fail open (password reset, link still usable). Residual: a failed COMMIT (or a last-instant 23505
+  // on auth_user.email) after the grant committed leaves the grant used ("Akses dipulihkan" in Log Audit) and the account unchanged; it
+  // fails closed, is logged with ids only, and the Owner issues a new link.
   // Sessions (review Major-1): the credential row lock is taken first and held to COMMIT, and the session create hook refuses a new
   // session of this account while it is held (credentialBusy); the sessions are deleted after consume, right before COMMIT, and once
   // more after COMMIT (a session whose insert raced the hook check; the holder cannot sign in with the new password before this returns).
   // A concurrent use of the same link waits on the credential row lock (lock_timeout 5 s), then finds the grant used and rolls back.
-  async function recoverAccount(accountId: string, password: string, consume: () => Promise<boolean>): Promise<"ok" | "gone" | { policy: string }> {
+  async function recoverAccount(accountId: string, password: string, consume: () => Promise<boolean>, nextEmail?: string): Promise<"ok" | "gone" | { policy: string }> {
     const ctx = await auth.$context;
     const c = await config.pool.connect();
     let consumed = false;
@@ -982,7 +983,8 @@ export function createAuth(config: AuthConfig) {
       await c.query(`select 1 from auth_account where user_id = $1 and provider_id = 'credential' for update`, [accountId]);
       const { rows } = await c.query<{ email: string }>(`select email from auth_user where id = $1`, [accountId]);
       const email = rows[0]?.email;
-      const problem = email === undefined ? null : passwordProblem(password, email);
+      const target = nextEmail ?? email;
+      const problem = target === undefined ? null : passwordProblem(password, target);
       let out: "ok" | "gone" | { policy: string } = email === undefined ? "gone" : problem ? { policy: problem } : "ok";
       if (out === "ok") {
         const hash = await ctx.password.hash(password);
@@ -992,7 +994,7 @@ export function createAuth(config: AuthConfig) {
       if (out === "ok") {
         await c.query(`delete from auth_two_factor where user_id = $1`, [accountId]);
         await c.query(`update auth_user set two_factor_enabled = false, updated_at = now() where id = $1`, [accountId]);
-        await c.query(`delete from auth_login_failure where email = $1`, [email]);
+        await c.query(`delete from auth_login_failure where email = any($1::text[])`, [target && target !== email ? [email, target] : [email]]);
         consumed = await consume();
         if (!consumed) out = "gone";
       }
@@ -1000,13 +1002,19 @@ export function createAuth(config: AuthConfig) {
         await c.query("rollback");
         return out;
       }
+      // Must run AFTER consume() returned true and before COMMIT: auth_user.email is in a unique index, so updating it takes a
+      // lock that blocks the KEY SHARE which the audit row inside consume() needs from the other pool — before consume() both
+      // would wait for each other until lock_timeout.
+      if (target && target !== email) {
+        await c.query(`update auth_user set email = $2, email_verified = false, updated_at = now() where id = $1`, [accountId, target]);
+      }
       await c.query(`delete from auth_session where user_id = $1`, [accountId]);
       await c.query("commit");
     } catch (e) {
       await c.query("rollback").catch(() => {});
       if (consumed) logFailure("auth: recovery commit failed", e, { accountId });
-      // lock_timeout / statement_timeout: the same link in use by another request, or the clinic side too slow; nothing committed here.
-      if (["55P03", "57014"].includes((e as { code?: string }).code ?? "")) return "gone";
+      // lock_timeout / statement_timeout / unique_violation (email taken in that second): nothing committed here.
+      if (["55P03", "57014", "23505"].includes((e as { code?: string }).code ?? "")) return "gone";
       throw e;
     } finally {
       c.release();

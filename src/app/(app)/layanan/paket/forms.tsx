@@ -1,14 +1,15 @@
 "use client";
-// Templat Paket form (HYG-NAV-2): the owner's family-sharing switch with a required reason; the context and a per-mount key are posted.
-import { Users } from "lucide-react";
+// Templat Paket forms: the owner's family-sharing switch, and Hentikan Penjualan / Jual Lagi (0664, also on the page of the package), each with a required reason; the context and a per-mount key are posted.
+import { CircleSlash, RotateCcw, Users } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
 import type { RenderedContext } from "../../../../modules/org/context/context";
-import { sharingAction, type SharingState } from "./actions";
+import { saleAction, type SaleState, sharingAction, type SharingState } from "./actions";
 import { Field } from "../../../../components/ui/field";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { FormSheet, SheetButtons } from "../../../../components/ui/form-sheet";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { Key } from "../../../../components/ui/form-key";
 
@@ -41,5 +42,41 @@ export function SharingForm({ ctx, item, enabled, name }: { ctx: RenderedContext
       )}
       <FormNotice answer={s} className="basis-full" />
     </>
+  );
+}
+
+export function SaleForm({ ctx, item, name, onSale }: { ctx: RenderedContext; item: string; name: string; onSale: boolean }) {
+  const [s, act] = useActionState<SaleState, FormData>(saleAction, {});
+  const label = onSale ? `Hentikan Penjualan ${name}` : `Jual Lagi ${name}`;
+  const button = onSale ? "Hentikan Penjualan" : "Jual Lagi";
+  const note = onSale
+    ? "Paket ini tidak ditawarkan lagi di kasir, ke dokter, dan di promo, di semua cabang. Paket yang sudah dibeli pasien tetap berlaku, termasuk cicilan, berbagi keluarga, dan perpanjangannya."
+    : "Paket ini bisa dijual lagi di semua cabang, dengan harga dan isi yang berlaku sekarang.";
+  return (
+    <FormSheet label={label} button={button} buttonLabel={label} icon={onSale ? <CircleSlash aria-hidden="true" /> : <RotateCcw aria-hidden="true" />} answer={s} note={note}>
+      {(key, fresh) => (
+        <form action={act} aria-label={label} key={`p${s.n ?? 0}`} className="grid min-w-0 gap-4">
+          <ContextFields ctx={ctx} />{key}
+          <input type="hidden" name="item" value={item} />
+          <input type="hidden" name="on" value={onSale ? "0" : "1"} />
+          <Field label="Alasan">
+            {(c) => (
+              <FormInput
+                {...c}
+                lock="none"
+                name="reason"
+                required
+                minLength={3}
+                maxLength={200}
+                defaultValue={fresh ? s.values?.reason : undefined}
+                placeholder={onSale ? "Contoh: diganti paket baru" : "Contoh: promo dibuka lagi"}
+              />
+            )}
+          </Field>
+          {fresh && s.error && <FormNotice answer={s} />}
+          <SheetButtons save={onSale ? "Hentikan" : "Jual Lagi"} />
+        </form>
+      )}
+    </FormSheet>
   );
 }

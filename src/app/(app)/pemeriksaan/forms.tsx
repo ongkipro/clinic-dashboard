@@ -14,7 +14,7 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
-import { given, openFirst, restOf, stateText, tickedAtFirst } from "../../../modules/clinical/exam/plan-state";
+import { given, OFF_HINT, OFF_LABEL, type OffReason, openFirst, restOf, stateText, tickedAtFirst } from "../../../modules/clinical/exam/plan-state";
 import { ChoiceRow, PaidBefore } from "../pendampingan/choice-rows";
 import {
   addendumAction, closePlanAction, correctAction, type ExamState, itemAction, markAction, openAction, planAction, planDetailsAction, removeItemAction, removeMarkAction, type RxState, saveAction,
@@ -22,8 +22,9 @@ import {
 } from "./actions";
 import type { CatalogOption } from "./data";
 import {
-  formatDose, formatVital, ICD10, ICD10_LIST_PATTERN, ICD10_MAX, isNegated, isToxin, LAYER_LABEL, MAP_LABEL, rupiah, SECTION_LABEL, templateFields, TEMPLATE_LABEL, templatesOf, UNIT_LABEL, VITALS,
+  formatDose, formatVital, ICD10, ICD10_LIST_PATTERN, ICD10_MAX, isNegated, isToxin, LAYER_LABEL, MAP_LABEL, needsNewest, rupiah, SECTION_LABEL, templateFields, TEMPLATE_LABEL, templatesOf, UNIT_LABEL, VITALS,
 } from "./labels";
+import { LoadNewest } from "./load-newest";
 import { doseText, Outline } from "./point-map";
 import { soapFormId } from "./part-ids";
 import { conditionFrom, planTitle } from "./plan-name";
@@ -165,12 +166,12 @@ type Exam = { updated_at: string; version?: number | null; subjective: string | 
 // showing the text it was loaded with, so the version moves only with the editor's own successful save. The editor renders it into the
 // sign form (`form=`), beside the text it stands for.
 const signFormId = (editor: string) => `${editor}-ttd`;
-export function useShownVersion(answer: { ok?: string; n?: number }, stored: string): string {
+export function useShownVersion(answer: { ok?: string; n?: number; shown?: string }, stored: string): string {
   const [shown, setShown] = useState(stored);
   const [seen, setSeen] = useState(answer.n ?? 0);
   if ((answer.n ?? 0) !== seen) {
     setSeen(answer.n ?? 0);
-    if (answer.ok) setShown(stored);
+    if (answer.ok) setShown(answer.shown ?? stored);
   }
   return shown;
 }
@@ -203,9 +204,10 @@ export function SoapForm({ ids, exam, correct = false, skin, safety }: { ids: Id
       </label>
   );
   return (
-    <form ref={ref} id={formId} action={act} aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="@container grid min-w-0 gap-4">
+    <form ref={ref} id={formId} action={act} autoComplete="off" aria-label={correct ? "Koreksi rekam medis" : "Pemeriksaan SOAP"} className="@container grid min-w-0 gap-4">
       <Hidden {...ids} /><Key key={`k${s.n ?? 0}`} />
-      {correct ? <input type="hidden" name="seen" value={shown} /> : <ShownVersion editor={formId} version={shown} />}
+      <input type="hidden" name="seen" value={shown} />
+      {!correct && <ShownVersion editor={formId} version={shown} />}
       <div className="grid min-w-0 content-start gap-1.5">
         <span id={`${id}-t`} className={FIELD_LABEL}>Templat pemeriksaan</span>
         <div role="group" aria-labelledby={`${id}-t`} className="flex min-w-0 flex-wrap gap-2">
@@ -293,7 +295,7 @@ export function SoapForm({ ids, exam, correct = false, skin, safety }: { ids: Id
         </div>
       )}
       {correct && <TotpField id={id} hint={CORRECT_TOTP_HINT} />}
-      <FormNotice answer={s} />
+      <FormNotice answer={s}>{needsNewest(s.error) && <LoadNewest />}</FormNotice>
       {/* the draft is saved from the foot of the sheet, which stays in view (parts.tsx) */}
       {correct && <SubmitButton className="justify-self-end max-md:w-full">Simpan Koreksi</SubmitButton>}
     </form>
@@ -436,7 +438,7 @@ const LAYER_MARK: Record<string, { stroke: string; fill: string; text: string; d
 
 // Four choices on a phone: two rows of two, never three and a leftover; one under the other when large text no longer fits a pair.
 const PAIRS = "max-md:grid max-md:grid-cols-[repeat(auto-fit,minmax(min(100%,max(8.25rem,34%)),1fr))]";
-export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Mark[]; catalog: { versionId: string; name: string; kind: string }[]; editable: boolean }) {
+export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Mark[]; catalog: { versionId: string; name: string; kind: string; off?: OffReason }[]; editable: boolean }) {
   const [s, act, pending] = useActionState<ExamState, FormData>(markAction, {});
   const [tpl, setTpl] = useState<string>("face_front");
   const [layer, setLayer] = useState<string>("keluhan");
@@ -535,7 +537,7 @@ export function FaceMap({ ids, marks, catalog, editable }: { ids: Ids; marks: Ma
                   <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-p`} className={FIELD_LABEL}>Produk / layanan (opsional)</label>
                     <FormCombobox id={`${id}-p`} name="version" defaultValue={s.values?.version ?? ""} searchPlaceholder="Cari produk atau layanan…">
                       <option value="">Tanpa produk atau layanan</option>
-                      {catalog.filter((c) => c.kind !== "package").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
+                      {catalog.filter((c) => c.kind !== "package" && !c.off).map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
                     </FormCombobox></div>
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_120px] gap-2">
                     <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-d`} className={FIELD_LABEL}>Dosis titik</label>
@@ -626,6 +628,7 @@ export function PlanCard({ ids, plan, catalog, editable, consent, extra, goals, 
                 {i.refused && <StatusBadge tone="neutral">Ditolak pasien</StatusBadge>}
                 {i.held && <StatusBadge tone="danger">Ditahan dokter</StatusBadge>}
                 {i.rx && <StatusBadge tone="warning">Perlu resep dokter</StatusBadge>}
+                {i.off && restOf(i) > 0 && <StatusBadge tone="warning">{OFF_LABEL[i.off]}</StatusBadge>}
                 {i.line_total != null && <span className="whitespace-nowrap tabular-nums">{rupiah(i.line_total)}</span>}
                 {editable && !given(i) && <RemoveItem ids={ids} item={i.id} name={i.name} />}
               </li>
@@ -696,7 +699,7 @@ export function PointsToPlan({ ids, marks, plans, catalog }: { ids: Ids; marks: 
       <h3 className="m-0 text-sm font-semibold">Dari peta ke rencana</h3>
       {plans.length === 0 && <p className={hintCls}>Buat rencana dulu di bagian Rencana Perawatan, lalu dosis dari peta bisa dimasukkan ke sana.</p>}
       {totals.map((t) => {
-        const can = catalog.some((c) => c.versionId === t.item_id && c.kind !== "material");
+        const can = catalog.some((c) => c.versionId === t.item_id && c.kind !== "material" && !c.off);
         const has = plans.flatMap((p) => p.items.filter((i) => !i.refused && i.version_id === t.item_id && i.dose_unit === t.unit).map((i) => ({ plan: p.title, micro: i.dose_micro })));
         const other = has.find((h) => h.micro !== t.micro);
         const text = `${t.name ?? "Tanpa nama produk"}, ${doseText(t.micro, t.unit)} di ${t.points} titik`;
@@ -734,8 +737,9 @@ function AddItem({ ids, plan, plans = [], catalog, next, summary = "Tambah item"
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-v`} className={FIELD_LABEL}>Item katalog</label>
           <FormCombobox id={`${id}-v`} name="version" required defaultValue={s.values?.version ?? start?.version ?? ""} onValueChange={(v) => setPicked({ n: s.n, version: v })} searchPlaceholder="Cari produk atau layanan…">
             <option value="" disabled>Pilih layanan, produk atau paket</option>
-            {catalog.filter((c) => c.kind !== "material").map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
-          </FormCombobox></div>
+            {catalog.filter((c) => c.kind !== "material" && !c.off).map((c) => <option key={c.versionId} value={c.versionId}>{c.name}</option>)}
+          </FormCombobox>
+          {catalog.some((c) => c.kind !== "material" && c.off) && <p className={hintCls}>{OFF_HINT}</p>}</div>
         <div className="grid min-w-0 grid-cols-2 gap-2 items-start">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-s`} className={FIELD_LABEL}>Tahap</label>
             <FormInput id={`${id}-s`} lock="digits" maxLength={2} name="stage" required pattern="\d{1,2}" defaultValue={s.values?.stage ?? next} placeholder="1" /></div>

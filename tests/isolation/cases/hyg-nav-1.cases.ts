@@ -17,6 +17,7 @@ import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/cr
 import { ack, list as notifications, raise } from "../../../src/modules/notifications/notifications";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setHours, setServices } from "../../../src/modules/org/branches/branches";
+import { saveItem } from "../../../src/modules/inventory/stock";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { calendar } from "../../../src/modules/scheduling/appointments/appointments";
 import { decideApproval } from "../../../src/modules/approvals/approvals";
@@ -26,8 +27,8 @@ import { defineCases, type IsolationEnv } from "../case";
 
 process.env.DEPLOY_ENV = "local";
 
-type CaseRole = "owner" | "bc" | "doctor" | "facility_head" | "marketing" | "central_cs";
-const BRANCH_ROLES = new Set<CaseRole>(["bc", "doctor", "facility_head"]);
+type CaseRole = "owner" | "bc" | "doctor" | "facility_head" | "marketing" | "central_cs" | "pharmacist";
+const BRANCH_ROLES = new Set<CaseRole>(["bc", "doctor", "facility_head", "pharmacist"]);
 const accOf = new Map<string, { acc: string; staffId: string }>();
 async function member(env: IsolationEnv, tenantId: string, branchId: string, role: CaseRole) {
   const k = `${tenantId}:${role}`;
@@ -57,7 +58,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jak
 const plus = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const monday = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
 
-type Seed = { apptPatient: string; bcName: string; bcId: string; leaveReason: string; settingReason: string; notification: string; survey: string };
+type Seed = { apptPatient: string; bcName: string; bcId: string; leaveReason: string; settingReason: string; notification: string; stockNotice: string; stockProduct: string; survey: string };
 // A closed visit in B (fixture rows; the visit guard paused for the close only), as tests/isolation/cases/lead.cases.ts.
 async function closedVisit(env: IsolationEnv, tenantId: string, branchId: string): Promise<string> {
   const o = env.owner;
@@ -86,7 +87,10 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   const t = env.victim.tenantId;
   const b = env.victim.branchId;
   const known = seeds.get(t);
-  if (known) return known;
+  if (known) {
+    for (const x of Object.values(known)) env.victimSecret(x); // each case has its own set of secrets
+    return known;
+  }
   // a BC with a target this month (target_mine / target_list)
   const bc = await member(env, t, b, "bc");
   await as(env, t, b, "owner", (db) => setStaffTarget(db, crypto.randomUUID(), bc.staffId, thisMonth(), { closingValueTarget: 12_345_678 }));
@@ -118,13 +122,22 @@ async function victim(env: IsolationEnv): Promise<Seed> {
   // a notification for B's facility head (service-raised type, raised by the seeding pool as a service: no staff in context)
   const fh = await member(env, t, b, "facility_head");
   const notification = await raiseFor(env, fh.staffId);
+  // 0626: a stock_alert + stock_low notice in B for stock_notice_things(uuid[]) isolation
+  const stockProduct = `Produk Notif Rahasia ${t.slice(-12)}`;
+  const prod = await as(env, t, b, "owner", (db) => publish(db, { kind: "product", code: `HNP-${t.slice(0, 6).toUpperCase()}` }, {
+    name: stockProduct, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 25_000, unit: "pcs",
+  } as never, "Produk notif uji"));
+  const { itemId: stockItemId } = await as(env, t, b, "pharmacist", (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: prod.itemId, unit: "pcs", storage: "ruang", highValue: false, active: true }));
+  const alertId = (await env.owner.query(`insert into stock_alerts (tenant_id, branch_id, kind, item_id, threshold_qty) values ($1, $2, 'low', $3, 10) returning id`, [t, b, stockItemId])).rows[0].id as string;
+  const stockNotice = await withTenantContext(env.app, { tenantId: t, allowedBranchIds: "*", roles: [] },
+    (db) => raise(db, { type: "stock_low", to: { role: "pharmacist", branchId: b }, subjectKind: "stock_alert", subjectId: alertId }));
   // a changed SET-11 (Matriks Persetujuan reads the value in force)
   const settingReason = `Alasan matriks rahasia ${t.slice(0, 8)}`;
   await as(env, t, b, "owner", (db) => changeSetting(db, { key: "SET-11", branchId: null, value: "owner_manager", reason: settingReason }));
   // a survey on a closed visit in B (Survei)
   const survey = (await as(env, t, b, "central_cs", async (db) => recordSurvey(db, crypto.randomUUID(), { visitId: await closedVisit(env, t, b), score: 2 }))).surveyId;
-  const s = { apptPatient, bcName: `Staf Rahasia bc ${t}`, bcId: bc.staffId, leaveReason, settingReason, notification, survey };
-  for (const x of [s.bcName, bc.staffId, doc.staffId, fh.staffId, leaveReason, settingReason, notification, survey]) env.victimSecret(x);
+  const s = { apptPatient, bcName: `Staf Rahasia bc ${t}`, bcId: bc.staffId, leaveReason, settingReason, notification, stockNotice, stockProduct, survey };
+  for (const x of [s.bcName, bc.staffId, doc.staffId, fh.staffId, leaveReason, settingReason, notification, stockNotice, stockProduct, survey]) env.victimSecret(x);
   seeds.set(t, s);
   return s;
 }
@@ -193,8 +206,16 @@ export default defineCases(
     } },
   { kind: "route", id: "/saya/notifikasi", expect: "filtered", marker: (env) => seeds.get(env.victim.tenantId)?.notification ?? "",
     async run(env) {
-      await victim(env);
-      return ok(await mine(env, "facility_head", (db) => notifications(db as never, { limit: 200 })));
+      const v = await victim(env);
+      const list = await mine(env, "facility_head", (db) => notifications(db as never, { limit: 200 }));
+      // 0626: stock_notice_things(uuid[]) returns B's item only to B's pharmacist; A gets empty.
+      const stockThings = await mine(env, "pharmacist", async (db) =>
+        (await (db as never as { query: (q: string, p: unknown[]) => Promise<{ rows: { id: string; name: string }[] }> })
+          .query(`select id, name from stock_notice_things($1::uuid[])`, [[v.stockNotice]])).rows);
+      if (env.actor.tenantId === env.victim.tenantId && !stockThings.some((x) => x.name === v.stockProduct)) {
+        throw new Error("stock_notice_things missing victim product in positive control");
+      }
+      return ok({ list, stockThings });
     } },
   { kind: "action", id: "app/(app)/saya/notifikasi/actions", marker: (env) => seeds.get(env.victim.tenantId)?.notification ?? "",
     async run(env) {
@@ -222,7 +243,7 @@ export default defineCases(
     } },
   staticRoute("/saya/tampilan", () => "device-local switch only"),
   // Its text is fixed. Its links to Ganti Peran and Ganti Cabang also read the caller's own waiting Owner grants: that reader
-  // (role_owner_grants_mine) has its cross-tenant case in staff.cases.ts.
+  // (role_owner_grants_mine) has its cross-tenant case in staff.cases.ts. KlinikMu's public contact is read via vendor_identity(); no tenant data.
   staticRoute("/saya/bantuan", () => HELP),
   staticRoute("/persetujuan/koreksi", () => KOREKSI_HREF),
   staticRoute("/lead/tindak-lanjut", () => TINDAK_LANJUT_HREF),

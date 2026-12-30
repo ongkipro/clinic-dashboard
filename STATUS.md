@@ -1,72 +1,64 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-27 (block "Now"; the counts there were measured by the lead agent, not run again for this text). Earlier: 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-30 (blocks "Now" and "Next" only, against `main` `6adf78cb` and this branch; the results of the runs named there were read, nothing was run again for this text). Earlier: 2026-12-27 (block "Now"); 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
 ## Now
 
-State of 2026-12-28, 20:35 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
+State of 2026-12-30, 01:30 WIB. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- `main` = `428bb0ae` (PR 57, migrations to `0658`; browser specs green, runs `52290536119` and, for the five that failed there, `52302296074`), CI of `main` green (run `52304769308`). Before it `e9db6653` (PR 56: Next.js 16.5.3 and seven more packages, one copy of every Radix package; browser specs green, run `52261090240`), CI of `main` green (run `52270596410`). Before it `e1ee534d` (PR 55), with migrations to `0656`, CI green (run `52262962579`), and `c355740b` (PR 54), whose CI on `main` failed in one test that depended on the hour, a fault of the test and not of the app, repaired in PR 55. Before it `7387785e` (PR 53), CI green (run `52136131888`), `71f187af` (PR 52), migrations to `0654`, `74d3345d` (PR 51), migrations to `0652`, and `c73fef1e` (PR 45 to 48, merged 27 December), with migrations to `0646`; `clinic-dashboard-docs` `main` = `737c77a` (its PR 1). CI of the pull request was green on the
-  same tree, run `52010238706`. Three runs before it failed on tests and on the restore drill script, not on the app: a test that took more locks than a default PostgreSQL has, a time limit
-  too short for a slow runner, and a burst step that could wait for a lone WAL file. All three are repaired. Production is not deployed and `RELEASE.md` is `DRAFT`.
-- After that, on 27 December: PR 50 (the clinic's own sign-in look, `0647`, `DEC-368`) and the branch `golive` (`0648` to `0652`, `DEC-369` to `DEC-373`): the time of a treatment plan and its list for the front office, one WhatsApp
-  confirmation per booking, the DP on the Halaman Pasien with a simulated provider only, a desk booking that waits for its DP, and the WhatsApp bill without a link. No live provider, no deploy. Merged as PR 51 (`74d3345d`).
-- Branch `golive-2`, reviewed by an outside AI model and approved after repairs, 27 December, merged as PR 52: the live port that connects a clinic's own WhatsApp (`0653`, `DEC-374`; never tried against Meta) and Minta Produk Lagi on the
-  Halaman Pasien (`0654`, `DEC-375`).
-- Branch `pay-details`, reviewed by an outside AI model and approved after repairs, 27 December, merged as PR 53: the owner types in the data of the clinic's payment provider on Pembayaran Online (`0655`, `DEC-376`); its keys are sealed and nothing is switched on. Still to build before real use: the adapter of the payment provider, once the owner has chosen one.
-- Branch `polish-flows` (28 December, merged as PR 54; routine, no migration, no rule changed): the flows of `0648` to `0655` walked in a browser on a throwaway clinic, 390 and 1440, mock ports only (`tests/ui/alur-terbaru.spec.ts`), and what looked wrong there repaired.
-- Branch `wave-28` (28 December, merged as PR 55; the code of both features reviewed by an outside AI model and approved): that repair and one more test that depended on the weekday; no test starts a query on a busy client any more (needed for `pg` 9); `0656` (`DEC-377`): Permintaan
-  Pasien shows the bill made for a request; a production server without its secrets, or with demo values, refuses to serve (`src/lib/production-config.ts`); console pages and actions of the vendor proven against clinics without a support session.
-- Branch `ui-a15` (28 December, merged as PR 57; the parts about money and about who sees an amount, and both migrations, reviewed by an outside AI model and approved after repairs): the repairs of a whole UI/UX review (79 findings);
-  every date, period, month and time is picked instead of typed, a period in one field; an imported DP not yet attached no longer shows its amount to front office; and Ringkasan Owner with a year of data at 100 visits a day
-  answers in 0.70 to 0.85 s (p95, was 4.7 s; `0657`, `0658`, `DEC-378`). 300 visits a day are not measured.
-- Branch `wave-29` (28 December, merged as PR 58): the database itself no longer tells front office the amount of an imported DP, three wrong tries and only a manager or the owner attaches it, and a debt names the bill it came
-  from (`0659`, `DEC-379`); a billing review of the vendor can be closed and opens again when its matter returns, and a missing Keuangan counts under Tim (`0660`, `DEC-380`); Sisa Bahan returns and discards in one submit (`DEC-381`).
-  Its screens were not looked at in a browser yet. Before online payment of vendor bills goes live: no job asks AutoLaris yet (the late "paid" answer for a `failed` attempt is repaired in `0661`).
-- Branch `wave-30` (28 December, merged as PR 59; no migration, no right changed): repairs from a picture review of the screens, in the shared tracks, sheets, dates and header, the clinic pages, the clinic sites and the vendor console
-  (`DEC-382`). It touches nearly every screen, so it is merged only after every browser spec.
-- Branch `wave-31-late-paid` (28 December, merged as PR 60; R3, outside review of 28 December: changes required, two findings repaired; second reading: one more, repaired; third reading: those closed, one left as intended and written down in `DEC-383`): a vendor bill payment that AutoLaris reports as paid after the attempt failed or expired is booked, AutoLaris is asked daily
-  until expiry + 30 days (a proposal, AutoLaris must confirm it), and a payment still open a day after its expiry gets one review (`0661`, `DEC-383`). CI and the browser specs `vendor-tagihan`, `tagihan-server` and `nav-sweep` passed on GitHub; no spec shows the new deadline text or review kind yet.
-  Still open before the live port: a job for `runAdvice` with its heartbeat.
-- Branch `wave-32-satu-library` (29 December, not merged; look and structure only, no migration, no right, route or amount changed; `DEC-384`): the vendor console is built from the shared parts of the clinic app and keeps its indigo accent. Every page
-  has moved and the console's own style sheet is gone. No browser has opened any of it yet: only types, lint and unit tests were run. The browser specs of the console (`vendor-frame.spec.ts` and `vendor-pages.spec.ts` are new; `vendor-tagihan.spec.ts` now opens the folded forms and shows the review of `0661`) must pass before it is merged.
-- Branch `wave-33-landing` (29 December, no migration; `DEC-385`): the public pages, first round: booking that cannot work is said first, lowest price "Mulai dari", hidden branches stay hidden, share pictures, the Studio design without empty columns, the
-  patient's pages in the clinic's frame, and honest words on KlinikMu's own site. `CODEMAP.md` and `ARCHITECTURE.md` were compared with the code and corrected. Single test files only so far; the browser specs run on GitHub.
-  Later: privacy text on cookies and Turnstile, preparation on the treatment page, social links and page counts (migration or decision); new pictures of Ringkasan Owner; company data, price and legal texts from the owner.
-- **Staging** runs `c73fef1e` since 27 December, 11:40 (Coolify deployment `fkxpobolwmphe1iljt8uica8`, from `dc450353`, migrations `0184` to `0646`). Checked: application healthy, `/api/health`, `/api/health/db`
-  and `/api/health/worker` 200, both sign-in pages in a browser. Not checked: pages behind the sign-in. It keeps the demo data of 8 December. Clinic sites do not open there: `CLINIC_SITE_DOMAIN` is
-  `stg-klinik.klinikmu.id`, which has no DNS record. No image of before `0184` can be put back on this database.
-- PR 45 brought the system review and rebuild of 2026-12-15 to 2026-12-27 (branch `audit-integ`): about 4,150 changed files, migrations `0187` to `0646`
-  (645 files, some numbers unused). In it: the rules decided from research (`DEC-235` to `DEC-255`), the functions of 25 and 26 December
-  (`DEC-259` to `DEC-366`), money and clinical corrections, the new look, the vendor console, own addresses of clinic sites, custom site designs,
-  the public API and the website of KlinikMu (`DEC-230` to `DEC-234`, `DEC-256` to `DEC-258`).
-- **Tests, measured on one unchanged tree** (27 December, after `0645`): types, lint, production build, migration chain, image build with its migration check, `pnpm docs:check` with
-  and without the documentation repository, promotion check and code map clean; the eight Vitest shards with the restore drill, isolation and RLS without a failure. Each shard was also
-  run on four cores against a PostgreSQL with a password, as on a CI runner: the longest took 9 minutes of the 30 allowed. That run found two faults the usual local run hides (repaired:
-  `0645_ledger_post_meets`, and two test files that signed in as the owner without a password).
-- **Browser.** The same tree: all 110 planned runs of the browser specs (`scripts/ui-nightly.sh`) without a failure, on a local machine; the nightly workflow on GitHub is green too
-  (run `52048452961`, on PR 47, which repaired two specs that waited without a limit). `tests/ui/tolak-uang.spec.ts` presses the refusals `refund_other_line`, `move_by_refund`, `refund_pending`, `medicine_unclear`, `nothing_left` and `already_billed`, and opens
-  Produk Belum Ditagih for a prescription medicine.
-- **Dependencies.** `pnpm audit --prod` finds nothing. With the development tools one moderate finding stays: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
-- **Outside review.** The reviewer is another AI model behind a command line, not a person. By the review map of 27 December, 00:15, it had read the present text of 2,380 of 2,402 database
-  functions in full, and of 190 of 229 server action and route files. Not read in full: 268 of 893 other `.ts` files and nearly all pages (`.tsx`), which are read by risk. The money
-  migrations `0634` to `0643` are closed. `0644` and `0645` were read and passed on 27 December. The last packet found one fault: two unit prices of a service up to Rp2 apart counted as one price (repaired in `0646`). Repairs of the closing round made after its last packets have tests and were not read again.
-- **Security audit.** The database, the routes and actions, and sign-in, console and public entry were checked by AI agents in this closing round, on local copies; what they proved wrong is repaired. The host steps, headers against the real proxy, and the checklist TSK-083 belong to go-live.
+- **`main`** = `6adf78cb` (PR 62), 660 migrations, the last one `0661_late_paid.sql`; CI green (run `52574560181`). `clinic-dashboard-docs` `main` = `5b08fe0` (its PR 2).
+  Production is not deployed and `RELEASE.md` is `DRAFT`.
+- **On this branch, not merged** (a wave is one batch of work): waves 35 and 37, with the documents of wave 38. Migrations `0662` to `0668`, decisions `DEC-386` to `DEC-397`. The seven migrations belong together and go out in one release, in order.
+  **Still to come: the outside review of the joined work, the browser specs and CI.** Until then nothing below counts as proven.
+  - Wave 35 (no migration, no right changed): stale pages can no longer collect, write off, cancel or pay out twice; cashier, shift, refund and pharmacy pages use the branch's time zone; a paid visit shows its approved extra treatment; safety questions
+    survive a price change; imports refuse double headings and open quotes; a booking keeps its choices when the code expires, promises no WhatsApp message, and offers a calendar file; staff pages ask the database less and load less code; structured
+    data of the clinic sites repaired; tests no longer depend on midnight.
+  - `0662`: an older tab can no longer overwrite an examination or an intake; an emptied answer is really gone; the doctor plans only what the branch offers and reads earlier visits beside the sheet.
+  - `0663`: the doctor writes a letter after the day of the visit too. Without a migration: imports refuse unknown columns, Serahkan Semua in the pharmacy, therapists see the treatment photos in the room, printed instructions carry the branch's phone number.
+  - `0664`: a package can be taken off sale and sold again; stopped goods leave Daftar Harga.
+  - `0665`: the name of a staff member can be corrected; a new sign-in e-mail goes through Pulihkan Akses.
+  - `0666`: guardians can be added, corrected and ended. The patient profile turns pages, and call and WhatsApp links stand beside the number.
+  - `0667`: an arrival made by mistake can be cancelled; patient searches say when there are more than 20; Antrean refreshes itself, and the queue screen speaks a repeated call.
+  - `0668`: Beranda of the console counts billing reviews, notices nobody was told about and a missing bank account.
+  - Opening a clinic and the server (no migration): the Owner's list names every paper that holds back real patients; `storage:confirm` confirms the storage locations after a release; container logs have a limit.
+- **Merged**, newest first. A number such as `0661` is a migration; a line without one has no migration. The decisions stand in `DECISIONS.md`.
+  - PR 62, 30 December (`DEC-384`): the console of KlinikMu's own team is built from the shared parts of the clinic app; only its indigo accent differs. No right, route or amount changed.
+  - PR 61, 29 December (`DEC-385`): public pages, first round. A clinic's site says before the first field when online booking cannot work, and a price that differs per branch reads "Mulai dari".
+  - PR 60, 29 December (`0661`, `DEC-383`): a clinic's payment of its KlinikMu bill is booked too when AutoLaris, the payment service for these bills, reports it as paid after the attempt had failed or expired.
+  - PR 59, 29 December (`DEC-382`): repairs after a picture review of the shared parts, the clinic pages, the clinic sites and the console.
+  - PR 58, 28 December (`0659`, `0660`, `DEC-379` to `DEC-381`): front office cannot see the amount of a down payment (DP) from the old system before it is attached to the patient; KlinikMu's finance can close a billing review (a question about a clinic's bill that a person must look at); Sisa Bahan (material left after a treatment) returns and discards in one submit.
+  - PR 57, 28 December (`0657`, `0658`, `DEC-378`): repairs of a whole UI/UX review (79 findings); every date and time can be picked instead of typed; the owner's summary page, Ringkasan Owner, is faster.
+  - PR 56, 28 December: Next.js 16.5.3 and seven more packages.
+  - PR 55, 28 December (`0656`, `DEC-377`): Permintaan Pasien shows the bill made for a request; a production server without its secrets, or with demo values, refuses to serve (`src/lib/production-config.ts`).
+  - PR 54, 28 December: the newest flows walked in a browser, and what looked wrong there repaired.
+  - PR 53, 27 December (`0655`, `DEC-376`): the owner types in the data of the clinic's payment provider on Pembayaran Online. Nothing is switched on by it.
+  - PR 52, 27 December (`0653`, `0654`, `DEC-374`, `DEC-375`): the code that connects a clinic's own WhatsApp number (never tried against Meta), and Minta Produk Lagi on the patient's own page, Halaman Pasien.
+  - PR 51, 27 December (`0648` to `0652`, `DEC-369` to `DEC-373`): the time of a treatment plan and its list for the front office; one WhatsApp confirmation per booking; a DP on the Halaman Pasien with a simulated provider only; a desk booking that waits for its DP; the WhatsApp bill without a link.
+  - PR 50, 27 December (`0647`, `DEC-368`): the staff's sign-in pages in the clinic's own look.
+  - PR 45 to 49, 27 December (`0187` to `0646`, `DEC-221` to `DEC-367`): the system review and rebuild of 15 to 27 December and the repairs right after it.
+- **Browser.** Every browser spec has passed on this code, but in two runs, never in one: run `52558192018` (114 runs, 2 failed for reasons in the tests) and run `52569318716` (the two repaired specs and two more, green). Between them and
+  `main` only test files changed. **One green run of all specs in one go is still owed.** The last one on `main` was run `52183170314` (PR 53); the planned run after it (`52430626701`) failed in one spec, repaired in PR 59. The console of PR 62 was looked at in a browser, page beside page with the clinic app.
+- **CI** runs on every change of `main`: types, lint, `pnpm audit --prod`, the documentation check, every test suite in eight parts with the backup and restore drill, the production build and the image with its migration check. The audit of the development tools
+  had one moderate finding on 27 December: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
+- **Staging**, by the last record: `c73fef1e` (PR 48) since 27 December, 11:40, with the demo data of 8 December; nothing merged later is on it. Checked then: application healthy, `/api/health`, `/api/health/db` and `/api/health/worker` 200, both sign-in pages in a
+  browser. Not checked: the pages behind the sign-in. Clinic sites do not open there, because their address (`CLINIC_SITE_DOMAIN`) has no DNS record. No image of before `0184` can be put back on this database.
+- **Outside review.** The reviewer is another AI model behind a command line, not a person; what it approved stands in the rows of `DECISIONS.md`. By 27 December it had read 2,380 of 2,402 database functions and 190 of 229 server action and route files in full. Not read in
+  full: 268 of 893 other `.ts` files and nearly all pages (`.tsx`), which are read by risk. The sign-in, the database, the routes and the public entry were also checked for security by AI agents on local copies; the steps on the server itself (`TSK-083`) belong to go-live.
 - **Not checked by a person outside the project.** The rules in `DEC-235` to `DEC-255` and `DEC-262` to `DEC-366` come from regulations, sources and use read by AI agents. No lawyer, tax adviser,
   accountant, doctor, pharmacist or authority looked at them. Each clinic's own responsible person switches on what the law puts on the clinic.
-- **Not connected.** WhatsApp, SATUSEHAT, payment gateway, AutoLaris, e-mail and Cloudflare custom hostnames run on mock adapters or are switched off. No live call was made;
-  `src/lib/sending.ts` says which senders have a caller: WhatsApp (queue and Pesan) sends as soon as all five `WHATSAPP_*` are set in an environment, SATUSEHAT and the daily digest have none.
-- **Not measured or not run.** `NFR-2`, measured on 28 December on a local machine with a year at 100 visits a day (it names 300): booking p95 6 ms, finish of a treatment 37 ms, but Ringkasan Owner 3.1 s against a limit of 2 s. Its copied plans pointed at no price version, so that was too low: repaired, the page took 4.6 to 4.7 s. With `0657` and `0658` (`DEC-378`) p95 is 0.70 to 0.85 s at 100 visits a day; 300 a day is not measured. `NFR-4` passes on 43 of 43 pages. Every browser spec
-  is in the nightly plan (`scripts/ui-nightly.sh`). The milestone scripts `check-scenarios.py` in the documentation repository still look for the paths from before the split.
+- **Not connected.** WhatsApp, SATUSEHAT, payment gateway, AutoLaris, e-mail and Cloudflare custom hostnames run on mock adapters or are switched off; no live call was made. WhatsApp (queue and Pesan) sends as soon as all five `WHATSAPP_*` are set in an
+  environment; SATUSEHAT and the daily digest have no caller (`src/lib/sending.ts`). No job asks AutoLaris yet whether a payment came in: `runAdvice` needs a schedule with its heartbeat before the live port, and AutoLaris must confirm how long it answers (30 days is a proposal). The adapter of the payment provider follows once the owner has chosen one.
+- **Measured, and not.** `NFR-2`: Ringkasan Owner answers in 0.70 to 0.85 s (p95, limit 2 s) on a local machine with a year at 100 visits a day; the 300 visits a day that `NFR-2` names are not measured. `NFR-4`: 43 pages, not all, without a finding at four widths and with 200% text
+  (run `52558192018`); the result file is not yet in the evidence folder.
 - **Known limits of the money rules** (books, reports and held money agree in each): with one service sold at two prices on one visit, a waiting refund also holds a treatment that could have started;
   a paid choice of one visit can be marked free on a visit open at the same time at another branch, and the paid money stays held and refundable; a prescription medicine billed by hand in two
   lines for one hand-over is linked to one of them, the other stays "paid, not delivered"; a hand-over named on another visit's bill brings its cost and no revenue.
 
-Next, in this order: a green nightly browser run on `main`; the open checklist of `HYG-AUDIT-53`, `HYG-AUDIT-54` and `T-131`; then the go-live hardening. Deploy, DNS and live providers only on
-the owner's word.
+Next, in this order: the outside review of this branch (migrations `0662` to `0668` and the money pages of wave 35), then CI and the browser specs on it; after the merge one green run of every browser spec in one go on `main`; what stays open in the rows from `HYG-AUDIT-122` on in `TASKS.md`; the open checklist of `HYG-AUDIT-53`, `HYG-AUDIT-54` and `T-131`; then the go-live hardening. Deploy, DNS and live
+providers only on the owner's word.
 
 ### Before 2026-12-25 (history)
 

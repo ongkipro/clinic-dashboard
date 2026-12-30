@@ -80,6 +80,7 @@ const KNOWN: Record<string, string> = {
   "src/app/(app)/layanan/angka-awal/form.tsx checked={useKit}": ANGKA_AWAL,
   "src/app/(app)/layanan/angka-awal/form.tsx checked={usePairs}": ANGKA_AWAL,
   "src/app/(app)/jadwal/janji-forms.tsx checked={x === picked}": "safe: every form with the hour list (Janji Baru, Ubah Jadwal, Janji dari Lead) posts from onSubmit, so no reset",
+  "src/app/(app)/hari-ini/cancel-arrival.tsx checked={reason === value}": "safe: Batalkan Kedatangan posts from onSubmit, so no reset",
   "src/app/(app)/antrean/places.tsx checked={o === picked}": "safe: outside every form; Pasien Datang tanpa janji posts the place in a hidden field",
   "src/app/(app)/jadwal/bersama/friends.tsx checked={x === picked}": "safe: outside the form; Ubah Jadwal of friends posts its hidden fields from onSubmit, so no reset",
   "src/app/(app)/jadwal/bersama/fit-slots.tsx checked={x === picked}": "safe: outside the form; Janji Baru and Ubah Jadwal of a whole visit post its hidden fields from onSubmit, so no reset",

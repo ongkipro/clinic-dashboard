@@ -34,7 +34,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle title="Usul Permintaan" back={BACK} subtitle={`Usulkan tindakan tambahan atau perubahan rencana untuk pasien hari ini di ${d.options.branch_name}.`} />
       {visit && !preset && <p role="status" className="m-0 text-sm text-warning">Pasien yang tadi dibuka belum punya rencana tindakan aktif. Pilih pasien lain, atau minta dokter membuat rencananya.</p>}
-      <NewRequestForm ctx={d.ctx} plans={plans} catalog={d.options.catalog} preset={preset} start={start} canDose={d.options.role !== "bc"} decider={["doctor", "facility_head"].includes(d.options.role)} />
+      <NewRequestForm ctx={d.ctx} plans={plans} catalog={d.options.catalog} away={d.away} preset={preset} start={start} canDose={d.options.role !== "bc"} decider={["doctor", "facility_head"].includes(d.options.role)} />
     </>
   );
 }

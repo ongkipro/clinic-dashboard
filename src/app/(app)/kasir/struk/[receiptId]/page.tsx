@@ -6,7 +6,6 @@ import type { Metadata } from "next";
 import { Ban, FileText, PencilLine, ReceiptText, TicketCheck } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../../active-zone";
 import { FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
@@ -31,8 +30,8 @@ async function Body({ params, searchParams }: Props) {
   const { lebar, dari, pasien, cetak } = await searchParams; // dari, pasien: the receivable or the Paket & Saldo this receipt was opened from; cetak: "Cetak Struk" in the payment answer (print-slip.tsx)
   const width = lebar === "58" || lebar === "80" ? lebar : undefined;
   const d = await loadReceipt(receiptId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Struk" missing="Struk tidak ditemukan di cabang ini." />;
+  const tz = d.tz ?? "Asia/Jakarta";
   const r = d.r;
   const lines = [...cancelLines(r, tz), ...receiptLines(r.body, noProof(r)), ...simulatedLines(r), ...changeLines(r), ...correctionLines(r, tz)];
   const owes = PAYERS.has(d.role) && d.owes > 0 && !!r.invoice_id;

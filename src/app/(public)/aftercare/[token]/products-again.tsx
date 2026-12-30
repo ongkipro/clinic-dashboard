@@ -2,15 +2,18 @@
 // Minta Produk Lagi (0654): what she had from the clinic before, how many, and where she picks it up. Nothing is paid here and no stock moves; the clinic
 // answers on this page first. A medicine is never in the list: the database offers only cosmetics the counter may sell without a prescription.
 import { Minus, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Button } from "../../../../components/ui/button";
-import { FormDatePicker } from "../../../../components/ui/form-date";
-import { FormSelect } from "../../../../components/ui/form-select";
 import { Textarea } from "../../../../components/ui/textarea";
 import type { AgainBranch } from "../../../../modules/crm/patient-page/page";
 import { area, useCommand } from "./forms";
 import { rp } from "./labels";
 import { button, label, Say } from "./otp-flow";
+
+const fieldLoading = () => <div aria-busy="true" className="min-h-[var(--target)] rounded-[var(--radius-field)] border border-[var(--control-border)] bg-[var(--surface)]" />;
+const FormDatePicker = dynamic(() => import("../../../../components/ui/form-date").then((m) => m.FormDatePicker), { loading: fieldLoading });
+const FormSelect = dynamic(() => import("../../../../components/ui/form-select").then((m) => m.FormSelect), { loading: fieldLoading });
 
 const MOST = 5;
 const round = "size-[var(--target)] shrink-0 p-0";

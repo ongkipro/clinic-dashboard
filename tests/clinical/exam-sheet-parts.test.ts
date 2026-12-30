@@ -14,7 +14,7 @@ vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async ()
 vi.mock("../../src/auth/instance", () => ({ getAuth: async () => ({}) }));
 
 const { ownRequests } = await import("../../src/modules/approvals/own-requests");
-const { addPlanItem, createPlan, examQueue, examSheet, openExam, visitCameFor } = await import("../../src/modules/clinical/exam/exam");
+const { addPlanItem, createPlan, examQueue, examSheet, handOverExam, openExam, saveExam, visitCameFor } = await import("../../src/modules/clinical/exam/exam");
 const { allergyAnswers, NO_ALLERGY, openIntake, queue: bcQueue, saveIntake, sendIntake } = await import("../../src/modules/clinical/intake/intake");
 const { signRecord } = await import("../../src/modules/clinical/records/records");
 const { cancelRequest, createRequest, decideRequest, getRequest } = await import("../../src/modules/clinical/requests/requests");
@@ -24,7 +24,7 @@ const { resolveContext } = await import("../../src/modules/org/identity");
 const { checkIn, closeVisit, closingOpen } = await import("../../src/modules/visits/visits");
 const { walkIn } = await import("../../src/modules/visits/queue/queue");
 const { saveAction, verifyAllAction } = await import("../../src/app/(app)/pemeriksaan/actions");
-const { STALE_VERSION } = await import("../../src/app/(app)/pemeriksaan/labels");
+const { DRAFT_STOPPED, STALE_VERSION } = await import("../../src/app/(app)/pemeriksaan/labels");
 const { ANSWERS_COPY } = await import("../../src/app/(app)/pemeriksaan/safety-answers");
 const { conditionFrom, planTitle } = await import("../../src/app/(app)/pemeriksaan/plan-name");
 const { cameFor } = await import("../../src/app/(app)/pemeriksaan/came-for");
@@ -56,12 +56,14 @@ async function examined(name: string) {
   const { examId } = await w.as(DOC1, (db) => openExam(db, key(), v));
   return { pid, v, examId };
 }
-async function post(p: P, action: typeof saveAction, x: { v: string; examId: string }, fields: [string, string][], k: string = key()) {
+const seenOf = async (v: string) => (await w.as(DOC1, (db) => examSheet(db, v))).examination!.updated_at;
+async function post(p: P, action: typeof saveAction, x: { v: string; examId: string }, fields: [string, string][], k: string = key(), opts?: { noSeen?: boolean }) {
   const context = await resolveContext(w.app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
   io.rc = { kind: "ok", active: { context } };
   const c = renderedContext(context);
   const f = new FormData();
-  for (const [n, val] of [["ctx_t", c.t], ["ctx_r", c.r], ["ctx_b", c.b ?? ""], ["key", k], ["visit", x.v], ["exam", x.examId], ...fields]) f.append(n, val);
+  const extra: [string, string][] = action === saveAction && !opts?.noSeen && !fields.some(([n]) => n === "seen") ? [["seen", await seenOf(x.v)]] : [];
+  for (const [n, val] of [["ctx_t", c.t], ["ctx_r", c.r], ["ctx_b", c.b ?? ""], ["key", k], ["visit", x.v], ["exam", x.examId], ...extra, ...fields]) f.append(n, val);
   return action({}, f);
 }
 
@@ -188,13 +190,71 @@ describe("AU-clinical-6: one Simpan", () => {
   it("stores the examination and the safety answers together; the double press is one save", async () => {
     const x = await examined("Pasien Satu Simpan");
     const k = key();
-    const fields: [string, string][] = [["subjective", "Jerawat di pipi"], ["objective", "Papul"], ["assessment", "Jerawat ringan"], ["plan_note", "Kontrol"], ["vital_td_sistolik", "120"], ["vital_td_diastolik", "80"],
+    const seen = await seenOf(x.v);
+    const fields: [string, string][] = [["seen", seen], ["subjective", "Jerawat di pipi"], ["objective", "Papul"], ["assessment", "Jerawat ringan"], ["plan_note", "Kontrol"], ["vital_td_sistolik", "120"], ["vital_td_diastolik", "80"],
       ["a_allergy", "unknown"], ["a_medication", "yes"], ["note_medication", "Vitamin"], ["answers_shown", "{}"]];
-    expect(await post(DOC1, saveAction, x, fields, k)).toMatchObject({ ok: "Pemeriksaan tersimpan." });
+    const r1 = await post(DOC1, saveAction, x, fields, k);
+    expect(r1).toMatchObject({ ok: "Pemeriksaan tersimpan.", shown: expect.any(String) });
     const first = await stored(x.examId);
     expect(first).toMatchObject({ subjective: "Jerawat di pipi", assessment: "Jerawat ringan", safety_answers: { allergy: { a: "unknown" }, medication: { a: "yes", note: "Vitamin" } } });
-    expect(await post(DOC1, saveAction, x, fields, k)).toMatchObject({ ok: "Pemeriksaan tersimpan." });
+    const r2 = await post(DOC1, saveAction, x, fields, k);
+    expect(r2).toMatchObject({ ok: "Pemeriksaan tersimpan.", shown: r1.shown });
     expect(await stored(x.examId)).toEqual(first);
+  }, 60_000);
+  it("Row 1a: second window is refused without losing text; same window saves twice; missing/broken seen writes nothing; hand-over and stale sign are refused", async () => {
+    const x = await examined("Pasien Dua Jendela");
+    const v0 = await seenOf(x.v);
+    // Window A saves first
+    const a1 = await post(DOC1, saveAction, x, [["seen", v0], ["subjective", "Dari jendela A"], ["assessment", "Akne A"]]);
+    expect(a1).toMatchObject({ ok: "Pemeriksaan tersimpan.", shown: expect.any(String) });
+    expect(a1.shown).not.toBe(v0);
+    // Window B still holds v0: refused with DRAFT_STOPPED.stale_version, keeps typed values, stored text stays A's
+    const b1 = await post(DOC1, saveAction, x, [["seen", v0], ["subjective", "Dari jendela B"], ["assessment", "Akne B"]]);
+    expect(b1).toMatchObject({ error: DRAFT_STOPPED.stale_version, values: { subjective: "Dari jendela B", assessment: "Akne B" } });
+    expect(b1.shown).toBeUndefined();
+    expect(await stored(x.examId)).toMatchObject({ subjective: "Dari jendela A", assessment: "Akne A" });
+    // Signing with the refused window's version (v0) is refused
+    expect(await why(w.as(DOC1, (db) => signRecord(db, key(), x.examId, stepUpForTests(), v0)))).toBe("ERR_VERSION_CONFLICT:stale_version");
+    // Same window saves again with returned shown
+    const a2 = await post(DOC1, saveAction, x, [["seen", a1.shown!], ["subjective", "Dari jendela A revisi"], ["assessment", "Akne A2"]]);
+    expect(a2).toMatchObject({ ok: "Pemeriksaan tersimpan.", shown: expect.any(String) });
+    expect(a2.shown).not.toBe(a1.shown);
+    expect(await stored(x.examId)).toMatchObject({ subjective: "Dari jendela A revisi", assessment: "Akne A2" });
+    // Missing or malformed seen writes nothing
+    const beforeBad = await stored(x.examId);
+    expect(await post(DOC1, saveAction, x, [["subjective", "Tanpa seen"]], key(), { noSeen: true })).toMatchObject({ error: DRAFT_STOPPED.stale_version, values: { subjective: "Tanpa seen" } });
+    expect(await post(DOC1, saveAction, x, [["seen", "bukan-tanggal"], ["subjective", "Seen rusak"]])).toMatchObject({ error: DRAFT_STOPPED.stale_version, values: { subjective: "Seen rusak" } });
+    expect(await stored(x.examId)).toEqual(beforeBad);
+    // After a hand-over, the first doctor gets the hand-over sentence
+    for (const [kind, num, br, exp] of [["str", "STR-1A", null, null], ["sip", "SIP-1A", w.A.b1, "2099-12-31"]] as const) {
+      const cid = (await q(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+        values ($1, $2, $3, $4, 'Penerbit Sintetis', 'dokter', $5, '2024-01-01', $6, $2) returning id`, [w.A.tenantId, DOCX.staffId, kind, num, br, exp]))[0].id as string;
+      await q(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [cid, w.FH.staffId]);
+    }
+    await w.as(DOC1, (db) => handOverExam(db, key(), x.examId, DOC1.staffId, DOCX.staffId, "Pergantian jaga"));
+    const ho = await post(DOC1, saveAction, x, [["seen", a2.shown!], ["subjective", "Setelah serah terima"]]);
+    expect(ho).toMatchObject({ error: DRAFT_STOPPED["only the doctor who opened the examination edits it"], values: { subjective: "Setelah serah terima" } });
+  }, 60_000);
+  it("0662: another branch, clinic, doctor or role is refused with the true version; of two saves at once one is kept; a key is one save", async () => {
+    const x = await examined("Pasien Serentak");
+    const v0 = await seenOf(x.v);
+    const save = (p: P, text: string, shown: string, k = key()) => why(w.as(p, (db) => saveExam(db, k, x.examId, { assessment: text }, shown)));
+    expect(await save(BDOC, "Klinik lain", v0)).toMatch(/^ERR_NOT_FOUND/);
+    expect(await save(DOCB2, "Cabang lain", v0)).toMatch(/^ERR_NOT_FOUND/);
+    expect(await save({ ...w.DOC, branch: w.A.b2 }, "Cabang lain, dokter sama", v0)).toMatch(/^ERR_NOT_FOUND/);
+    expect(await save(DOCX, "Dokter lain", v0)).toMatch(/^ERR_FORBIDDEN/);
+    expect(await save(w.NUR, "Perawat", v0)).toMatch(/^ERR_FORBIDDEN/);
+    expect(await seenOf(x.v)).toBe(v0);
+    const k = key();
+    const both = await Promise.all([save(DOC1, "Serentak 1", v0, k), save(DOC1, "Serentak 2", v0)]);
+    expect([...both].sort()).toEqual(["ERR_VERSION_CONFLICT:stale_version", "ok"]);
+    expect((await stored(x.examId)).assessment).toBe(both[0] === "ok" ? "Serentak 1" : "Serentak 2");
+    const k2 = key();
+    const v1 = await seenOf(x.v);
+    expect(await save(DOC1, "Satu kunci", v1, k2)).toBe("ok");
+    expect(await save(DOC1, "Satu kunci, isi lain", v1, k2)).toMatch(/^ERR_IDEMPOTENCY_CONFLICT/);
+    expect(await save(DOC1, "Satu kunci", await seenOf(x.v), k2)).toMatch(/^ERR_IDEMPOTENCY_CONFLICT/);
+    expect((await stored(x.examId)).assessment).toBe("Satu kunci");
   }, 60_000);
   it("answers another tab changed, or an allergy without its name, store nothing at all and keep what was typed", async () => {
     const x = await examined("Pasien Dua Tab");

@@ -14,6 +14,7 @@ import { decideDraft } from "../../../modules/settings/settings";
 import { type CountCause, isCountCause, nameCountCauses } from "../../../modules/inventory/counts/counts";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
+import { CANCEL_BLOCKED } from "../kasir/struk/correction";
 
 export type DecideState = { error?: string; ok?: string; reason?: string; causes?: Record<string, string> }; // causes: what was picked, by field name
 
@@ -56,6 +57,18 @@ const REASONS: Record<string, string> = {
   // 0256: the facts changed while the request waited
   already_billed: "Produk ini sudah ditagih sejak diajukan, jadi harga modalnya tercatat bersama tagihannya. Tolak permintaan ini.",
   "expectation received": "Nota kredit pemasok sudah datang sejak diajukan, jadi tagihannya tidak perlu dihapus. Tolak permintaan ini.",
+  // 0490: Batalkan Pembayaran blocked while the request waited
+  ...Object.fromEntries(Object.entries(CANCEL_BLOCKED).map(([k, v]) => [`cancel_${k}`, `${v} Tolak permintaan ini.`])),
+  cancel_correction_pending: "Koreksi metode struk ini belum diputuskan. Putuskan atau tarik koreksi metodenya dulu, atau tolak permintaan ini.",
+  // 0490 / 0259 / 0197 / 0273 / 0403 / 0254: money approval blocked by changed state or Owner-only authority
+  invoice_paid: "Tagihan ini sudah dibayar, punya piutang, atau barangnya sudah diserahkan sejak diajukan. Tolak permintaan ini.",
+  line_changed: "Baris tagihan ini sudah dibayar atau berubah sejak diskon diajukan. Tolak permintaan ini.",
+  shift_not_waiting: "Shift kasir ini sudah berubah statusnya atau punya hitungan baru. Muat ulang halaman.",
+  "only the owner may decide this void": "Pembatalan tagihan ini sekarang hanya dapat diputuskan Owner (misalnya karena sudah lewat hari).",
+  "only the owner may decide this discount": "Diskon ini hanya dapat diputuskan Owner.",
+  "only the owner may decide this refund": "Refund ini sekarang hanya dapat diputuskan Owner (misalnya karena tindakannya sudah selesai atau melebihi batas manajer).",
+  "only the owner may decide this variance": "Selisih kas ini melebihi batas manajer, jadi hanya dapat diputuskan Owner.",
+  "only the owner decides a merge shortage": "Selisih penggabungan pasien ini hanya dapat diputuskan Owner.",
 };
 const FALLBACK = "Keputusan belum tersimpan. Coba lagi.";
 

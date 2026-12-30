@@ -73,8 +73,16 @@ it("the same sending gives the same patient; another content or another form doe
   expect((await press(second, BABY)).done).toEqual(baby.done); // the form after an unknown outcome has no decision in it
   expect(await patients()).toBe(2);
 
-  // what is kept holds neither the number nor a name
-  const kept = JSON.stringify((await h.admin.query(`select * from idempotency_records where command = 'patient_register' and tenant_id = $1`, [tenantId])).rows);
-  expect(kept).toContain(baby.done!.patientId);
-  expect(kept).not.toMatch(/3171010101010077|Uji|0812|8129999/);
+  // What is kept holds only ids, MRN and an opaque SHA-256 fingerprint — never NIK, phone or name.
+  // Exact fields and long needles: four digits ("0812") also turn up inside a UUID or the 64-hex fingerprint.
+  const rows = (await h.admin.query<{ key: string; fingerprint: string; status: string; error_code: string | null; result: unknown }>(
+    `select * from idempotency_records where command = 'patient_register' and tenant_id = $1 order by created_at, id`,
+    [tenantId],
+  )).rows;
+  expect(rows.map((r) => ({ key: r.key, status: r.status, error_code: r.error_code, result: r.result }))).toEqual([
+    { key: first, status: "succeeded", error_code: null, result: { patientId: mother.done!.patientId, mrn: mother.done!.mrn } },
+    { key: second, status: "succeeded", error_code: null, result: { patientId: baby.done!.patientId, mrn: baby.done!.mrn } },
+  ]);
+  for (const row of rows) expect(row.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  expect(JSON.stringify(rows)).not.toMatch(/3171010101010077|Uji|8129999/); // every column, also one added later
 });

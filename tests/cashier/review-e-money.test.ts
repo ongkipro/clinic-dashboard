@@ -62,7 +62,8 @@ const change = async (v: string, target: string, version: string) => {
   const { requestId } = await w.as(w.NUR, (db) => createRequest(db, key(), v, { kind: "substitution", planId, catalogVersionId: version, stage: 2, qty: 1, reason: "Diganti dokter", targetItemId: target }));
   return accept(requestId);
 };
-// an appointment of the service with a DP, written as the schedule would have (its guard is off for this one statement)
+// an appointment of the service with a DP, written as the schedule would have (its guard is off for this one statement); one that is checked in
+// starts now: a minute ahead is tomorrow's at 23:59, and check-in refuses it (not_today)
 const appointment = async (pid: string, startsIn: string) => {
   await w.h.admin.query(`alter table appointments disable trigger appointments_guard`);
   try {
@@ -448,7 +449,7 @@ describe("what is asked back from the balance", () => {
     const pid = await w.patient(w.A, w.A.b1);
     await w.as(w.FO, (db) => topUpBalance(db, key(), pid, null, cash(DP) as never));
     const payment = (await sql(`select id from payments where patient_id = $1`, [pid]))[0].id as string;
-    const apt = await appointment(pid, "1 minute");
+    const apt = await appointment(pid, "0 minutes");
     await w.as(w.FO, (db) => receiveDeposit(db, key(), apt, { method: "balance" }));
     const { visitId } = await w.as(w.FO, (db) => checkIn(db, key(), apt));
     const b = await bill(pid, [{ itemId: dpService.item, quantity: 1 }], [cash(500_000 - DP)], visitId);
@@ -538,7 +539,7 @@ describe("what the refund form says", () => {
     await w.as(w.FO, (db) => receivePayment(db, key(), b.invoiceId, [cash(600_000)] as never));
     expect((await line(b.invoiceId)).last_paid_at).toBeNull();
     const pid = await w.patient(w.A, w.A.b1);
-    const apt = await appointment(pid, "1 minute");
+    const apt = await appointment(pid, "0 minutes");
     await w.as(w.FO, (db) => receiveDeposit(db, key(), apt, { method: "edc", details: { card_type: "Debit" } } as never));
     const { visitId } = await w.as(w.FO, (db) => checkIn(db, key(), apt));
     const d = await bill(pid, [{ itemId: dpService.item, quantity: 1 }], [cash(500_000 - DP)], visitId);

@@ -83,6 +83,18 @@ describe("Batalkan Item: money that is left is never decided without asking", ()
     expect(io.paths).toContain("/kasir");
     io.refuse = refusal("ERR_INVALID_INPUT", "patient_agreed"); // a clinic cause: the database refuses first
     expect((await off({ cause: "clinic" })).error).toContain("pilih saldo atau uang");
+    io.paths.length = 0;
+    io.refuse = refusal("ERR_VERSION_CONFLICT", "line_moved"); // the amounts the form showed are no longer the line's: drawn again too
+    expect((await off()).error).toContain("Periksa lagi jumlah");
+    expect(io.paths).toContain("/kasir");
+    io.paths.length = 0;
+    io.refuse = refusal("ERR_VERSION_CONFLICT", "take_off_moved"); // another item of the bill changed
+    expect((await off({ destination: "balance" })).error).toContain("Periksa lagi berapa uang");
+    expect(io.paths).toContain("/kasir");
+  });
+  it("sends what the form was drawn from, so the server can compare", async () => {
+    await off({ invoice: U(9), units: "1", paid: "492000", cancelled: "0", moved: "20000", total: "600000", owed: "540000", destination: "balance" });
+    expect(io.sent[0]).toContainEqual({ invoiceId: U(9), units: 1, paid: 492_000, cancelled: 0, moved: 20_000, total: 600_000, owed: 540_000 });
   });
   it("nothing left, or a chosen destination: as before", async () => {
     io.taken = { moved: 300_000, covered: 300_000 };

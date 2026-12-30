@@ -29,6 +29,8 @@ import InvoicePage from "../../src/app/(app)/kasir/[invoiceId]/page";
 import VisitPage from "../../src/app/(app)/kasir/kunjungan/[visitId]/page";
 import PatientPage from "../../src/app/(app)/kasir/paket-saldo/[patientId]/page";
 import StrukPage from "../../src/app/(app)/kasir/struk/[receiptId]/page";
+import CancelPaymentPage from "../../src/app/(app)/kasir/struk/[receiptId]/batal/page";
+import { receiptZone } from "../../src/app/(app)/kasir/data";
 import ReceivablePage from "../../src/app/(app)/piutang/[receivableId]/page";
 import { CollectForm } from "../../src/app/(app)/piutang/forms";
 import { FormInput } from "../../src/components/ui/form-input";
@@ -269,5 +271,41 @@ describe("a package on Paket & Saldo", () => {
     const out = await page();
     expect(out).toContain("Lihat Tagihan · sisa Rp500.000");
     expect(out).not.toContain("Bayar Cicilan");
+  });
+});
+
+describe("branch timezone on Kasir invoice and receipt pages (over midnight WIT vs WIB)", () => {
+  it("a Jayapura invoice and receipt show WIT and the next calendar day even when the viewer's activeZone is Jakarta", async () => {
+    // 2026-12-28T16:30:00Z = 28 Des 2026 23.30 WIB, 29 Des 2026 01.30 WIT
+    const at = "2026-12-28T16:30:00Z";
+    io.bill = { kind: "ok", role: "owner", tz: "Asia/Jayapura", ctx, branches: [], platforms: [], short: [], why: {}, listed: {}, due: [], lost: [], minDp: 0, voidOwnerOnly: false, attribution: null, bcs: [], next: null, onSale: null, useToday: null, bundle: false, stopped: [], back: [], taken: {},
+      refunds: [], moves: [], packaged: [], atDesk: [], care: false,
+      inv: { id: ID, number: "INV-WIT", state: "issued", counter: false, visit_id: null, issued_at: at, patient: { id: ID, name: "Dewi", mrn: "RM-1" }, branch: { id: "b-wit", name: "Jayapura" }, total: 150_000, outstanding: 0, received: 150_000, void_pending: false, void: null,
+        can_pay: false, patient_balance: null, port: null, tenders: [], charges: [], receipts: [{ id: ID, number: "KW-WIT", total: 150_000, issued_at: at, cancelled: false, is_simulated: false, payments: [{ method: "cash", amount: 150_000 }] }], lines: [{ id: "l1", item_id: "i1", name: "Serum", quantity: 1, unit_price: 150_000, discount: 0, line_total: 150_000, paid: 150_000, tax_category: "non_object", vat_amount: 0, promo_code: null, dispensing: null, discount_requested: null }] } };
+    const invText = text(await body(InvoicePage({ params: Promise.resolve({ invoiceId: ID }) }) as ReactElement));
+    expect(invText).toContain("29 Des 2026");
+    expect(invText).toContain("WIT");
+    expect(invText).not.toContain("28 Des 2026");
+    expect(invText).not.toContain("WIB");
+    io.receipt = { kind: "ok", role: "owner", tz: "Asia/Jayapura", ctx, card: null, survey: null, owes: 0, next: null,
+      r: { id: ID, number: "KW-WIT", invoice_id: ID, total: 150_000, paper: "80mm", body: "Struk Jayapura", issued_at: at, is_simulated: false,
+        cancel: { state: "approved", approval_id: ID, requested_at: at, decided_at: "2026-12-28T16:40:00Z", decided_by: "Owner", reason: "Salah", decision_reason: null, mine: false },
+        cancel_blocked: "cancelled", taken_by: { name: "Kasir", mine: false },
+        payments: [{ seq: 1, method: "transfer", first_method: "cash", corrected_at: "2026-12-28T16:35:00Z", amount: 150_000, change: null }] } };
+    const strukText = text(await body(StrukPage({ params: Promise.resolve({ receiptId: ID }), searchParams: Promise.resolve({}) }) as ReactElement));
+    expect(strukText).toContain("DIBATALKAN 29 Des 2026");
+    expect(strukText).toContain("Metode dikoreksi 29 Des 2026");
+    expect(strukText).toContain("WIT");
+    expect(strukText).not.toContain("28 Des 2026");
+    expect(strukText).not.toContain("WIB");
+    const batalText = text(await body(CancelPaymentPage({ params: Promise.resolve({ receiptId: ID }) }) as ReactElement));
+    expect(batalText).toContain("29 Des 2026");
+    expect(batalText).toContain("WIT");
+    expect(batalText).not.toContain("28 Des 2026");
+    expect(batalText).not.toContain("WIB");
+    const seen = await receiptZone({ query: async () => ({ rows: [{ tz: "Asia/Jayapura" }] }) } as never, ID);
+    expect(seen).toBe("Asia/Jayapura");
+    const fallback = await receiptZone({ query: async () => ({ rows: [] }) } as never, ID);
+    expect(fallback).toBe("Asia/Jakarta");
   });
 });

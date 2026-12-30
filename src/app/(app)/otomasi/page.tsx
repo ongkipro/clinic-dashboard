@@ -200,7 +200,7 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
         <section aria-labelledby="pengingat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
           <div className="grid min-w-0 gap-1">
             <h2 id="pengingat" className="m-0 text-base font-semibold text-foreground">Aturan Pengingat Cabang</h2>
-            <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Pengingat dikirim sehari sebelum janji (H-1) dan pada hari janji (hari H). Janji baru juga mendapat pesan konfirmasi setelah templatnya disetujui Meta. Tidak dikirim pukul 21.00 sampai 07.00 waktu cabang.</p>
+            <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Pengingat dikirim sehari sebelum janji (H-1) dan pada hari janji (hari H). Janji baru juga mendapat pesan konfirmasi setelah templatnya disetujui Meta. Tidak dikirim pukul 21.00 sampai 07.00 waktu cabang. Pengingat yang lebih awal diatur di Skenario, baris Pengingat janji.</p>
           </div>
           <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,26em),1fr))] items-start gap-4">
             {d.set18.map((b) => <ReminderForm key={b.branch_id} ctx={d.ctx} branch={b.branch_id} branchName={b.branch} value={b.value} canChange={d.canChange} />)}

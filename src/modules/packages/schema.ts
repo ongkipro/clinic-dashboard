@@ -271,6 +271,30 @@ export const packageSharing = pgTable(
   ],
 );
 
+// Package sale on/off switch (0664_package_sale_stop): insert-only versions per package template. No row = on sale.
+export const packageSaleSwitches = pgTable(
+  "package_sale_switches",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    version: integer("version").notNull(),
+    onSale: boolean("on_sale").notNull(),
+    reason: text("reason").notNull(),
+    changedBy: uuid("changed_by").notNull(),
+    changedAs: text("changed_as").notNull(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_sale_switches_item_fk", columns: [t.tenantId, t.itemId], foreignColumns: [catalogItems.tenantId, catalogItems.id] }).onDelete("restrict"),
+    foreignKey({ name: "package_sale_switches_changed_by_fk", columns: [t.tenantId, t.changedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("package_sale_switches_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("package_sale_switches_version_key").on(t.tenantId, t.itemId, t.version),
+    check("package_sale_switches_check", sql`${t.version} >= 1 and length(btrim(${t.reason})) between 3 and 200 and ${t.changedAs} in ('owner','admin_pusat','manager')`),
+  ],
+);
+
 // Named beneficiaries of a sharing package (PR-93, BILL-11): the patient (canonical at grant) may redeem sessions; the package owner
 // keeps ownership, refunds and the balance. Granted and removed with a reason; never deleted; one active row per canonical patient.
 export const packageBeneficiaries = pgTable(

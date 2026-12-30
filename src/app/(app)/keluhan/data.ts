@@ -15,7 +15,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { settingValue } from "../../../modules/settings/settings";
 import { readyFacts } from "../../../modules/privacy/contacts/contacts";
 import { visitRecord } from "../../../modules/treatment/record";
-import { contacts } from "../jadwal/janji";
+import { type Contact, contacts } from "../jadwal/janji";
 import { WRITERS as BOOKERS } from "../jadwal/data";
 import { FLAGGERS, NEW_DATE, READERS, ROOM_ROLES, type TriageTargets } from "./labels";
 import { branchZones } from "../active-zone";
@@ -33,19 +33,19 @@ async function context(roles: ReadonlySet<string> = READERS) {
   return { kind: "ok" as const, c };
 }
 
-export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; list: ComplaintList; due: ContactDue[]; nowMs: number };
+export type ListData = Base | { kind: "ok"; ctx: RenderedContext; role: string; list: ComplaintList; due: ContactDue[]; nowMs: number; zoneOf: (branchId: string | null) => string };
 // One read for the list and the place beside it.
 export const loadList = cache(async (kind: ComplaintKind | null): Promise<ListData> => {
   const x = await context();
   if (x.kind !== "ok") return x;
   // The central CS works without an active branch: its own reports at every allowed branch.
   return withTenantContext(await appPool(), x.c, async (db) => ({
-    kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, list: await listComplaints(db, null, kind), due: await contactsDue(db), nowMs: await dbNow(db),
+    kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, list: await listComplaints(db, null, kind), due: await contactsDue(db), nowMs: await dbNow(db), zoneOf: await branchZones(db),
   }));
 });
 
-export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail; nowMs: number;
-  /** What follows it (VF-2): the subject, the contact log, the photos; the photos in the patient's chat; the words to send. */ followed: Followed; chat: { id: string; at: string }[]; text: string; phone: string | null;
+export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; role: string; staffId: string; task: ComplaintDetail; nowMs: number; tz: string;
+  /** What follows it (VF-2): the subject, the contact log, the photos; the photos in the patient's chat; the words to send. */ followed: Followed; chat: { id: string; at: string }[]; text: string; contact: Contact;
   /** The complaint ended with a new date to make: where the reader asks for it. "ask": tell front office, there is no finished treatment to ask from. */ control: "book" | "room" | "ask" | null };
 // Kontrol gratis or Jadwal ulang only names the outcome: the appointment is made by who books, or asked for in the room (Permintaan Kontrol).
 export async function controlStep(db: Db, t: ComplaintDetail, c: { actingRole: string; activeBranchId?: string }) {
@@ -71,7 +71,7 @@ export async function loadDetail(id: string): Promise<DetailData> {
       const followed = await followedComplaint(db, id);
       const text = followupText(await readyFacts(db, task.branch_id), "complaint_contact", { name: task.patient_name, branch: task.branch_name, booking: null });
       return {
-        followed, text, chat: await complaintChatPhotos(db, id), phone: (await contacts(db, x.c.actingRole, [task.patient_id]))[task.patient_id].phone, kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task, nowMs: await dbNow(db), control: await controlStep(db, task, x.c) };
+        followed, text, chat: await complaintChatPhotos(db, id), contact: (await contacts(db, x.c.actingRole, [task.patient_id]))[task.patient_id], tz: (await branchZones(db))(task.branch_id), kind: "ok" as const, ctx: renderedContext(x.c), role: x.c.actingRole, staffId: x.c.staffId, task, nowMs: await dbNow(db), control: await controlStep(db, task, x.c) };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

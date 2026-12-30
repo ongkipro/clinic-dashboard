@@ -18,7 +18,7 @@ import { DateSteps } from "../../jadwal/daftar/view";
 import { COMMON, LIMIT_REACHED } from "../../keuangan/export-refusal";
 import { halfMonths, halfName, halfOk, halfStart, halfStep, interim, monthName, monthOk, monthStep } from "../periods";
 import { ask, loadRecap } from "./data";
-import { activityParts, count, kg, MASKED_NOTE, type Part, wasteName } from "./labels";
+import { activityParts, count, kg, logbookHref, MASKED_NOTE, type Part, wasteName } from "./labels";
 
 export const metadata: Metadata = { title: "Rekap untuk Dinas" };
 const TITLE = "Rekap untuk Dinas";
@@ -69,6 +69,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     { id: "selisih", label: "Selisih timbang", numeric: true, off: (r) => weighed(r) === 0, cell: (r) => kg(weighed(r)) },
     { id: "akhir", label: "Sisa akhir", numeric: true, cell: (r) => <strong>{kg(r.closing)}</strong> },
   ];
+  const wasteLog = logbookHref(p.ctx.r, p.wide ? p.branch.id : null);
   return (
     <ListPage as="section" title={TITLE} subtitle={`${p.branch.name}, ${waste ? `${halfName(d.half)} (${halfMonths(d.half)})` : monthName(d.month)}${partial ? `. ${partial}` : ""}. Salin ke formulir dinas ${waste ? "lingkungan hidup" : "kesehatan"}; tidak ada yang dikirim.`}
       secondary={[{ label: "Cetak", href: href(period, "/cetak"), icon: <Printer /> }, { label: "Unduh CSV", href: href(period, "/unduh"), icon: <Download />, download: true }]}
@@ -82,7 +83,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       {!waste && d.a.masked && <p className={quiet}>{MASKED_NOTE}</p>}
       {!waste ? <div data-slot="card-pairs" className={PAIRS}>{[0, 1].map((side) => <div key={side} className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">{activityParts(d.a).filter((x) => (side === 1) === RIGHT.has(x.id)).map((x) => <PartList key={x.id} p={x} />)}</div>)}</div>
         : d.w.rows.length === 0 ? (
-          <FormSection stacked title="Limbah B3"><p className={quiet}>{`Tidak ada limbah B3 yang disimpan atau diserahkan pada ${halfName(d.half)}. `}<Link href={`/logbook?tab=b3_waste${p.wide ? `&cabang=${p.branch.id}` : ""}`} className="font-medium text-primary underline underline-offset-2">Buka Logbook Limbah</Link></p></FormSection>
+          <FormSection stacked title="Limbah B3"><p className={quiet}>{`Tidak ada limbah B3 yang disimpan atau diserahkan pada ${halfName(d.half)}. `}{wasteLog ? <Link href={wasteLog} className="font-medium text-primary underline underline-offset-2">Buka Logbook Limbah</Link> : "Limbah dicatat di Logbook oleh dokter, perawat, terapis, atau manajer."}</p></FormSection>
         ) : (
           <>
             <KpiRow items={wasteTotals(d.w.rows, halfStart(d.half)).map((t) => ({ label: wasteName(t.category), value: kg(t.out), basis: `diserahkan. Masuk ${kg(t.in)}, sisa akhir ${kg(t.closing)}` }))} />

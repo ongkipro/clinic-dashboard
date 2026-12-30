@@ -3,7 +3,7 @@
 // and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key). The search
 // is a POST (the query never goes into a URL); the pairing link is shown once in this answer only.
 import { cn } from "cn";
-import { ClipboardList, DoorOpen, MonitorPlay, Search, SkipForward, UserRound } from "lucide-react";
+import { ClipboardList, DoorOpen, ExternalLink, MonitorPlay, Search, SkipForward, Undo2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -13,17 +13,20 @@ import type { HeaderLink } from "../../../components/templates/header-menu";
 import { RowMenu } from "../../../components/templates/rows";
 import { useWorked, WorkedStep } from "../../../components/templates/worked-row";
 import { Button, buttonVariants } from "../../../components/ui/button";
+import { CopyText } from "../../../components/ui/copy-text";
 import { DropdownMenuItem } from "../../../components/ui/dropdown-menu";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { type Booking, callAction, type FindState, findPatientAction, pairAction, purposeAction, type QueueState, revokeAction, skipAction, walkInAction } from "./actions";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
+import { useCancelArrival } from "../hari-ini/cancel-arrival";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Key } from "../../../components/ui/form-key";
 import type { Patient } from "../jadwal/forms";
 import { CallerForm, typedPatient } from "../jadwal/baru/caller-form";
-import { WaitlistOffer } from "../jadwal/janji-forms";
+import { WaitlistOffer } from "../jadwal/waitlist-offer";
+import { MORE_PATIENTS } from "../../../components/patients/label";
 import { phoneHint } from "../../../modules/patients/normalise";
 import { ArrivalBadges } from "./badges";
 import type { Service } from "./data";
@@ -128,6 +131,7 @@ export function WalkIn({ ctx, branch, focus = false, register = null, services =
             ))}
           </ul>
         ))}
+      {!added && f.more && <p className={hintCls}>{MORE_PATIENTS}</p>}
       {s.number && <p role="status" className="m-0 text-2xl font-bold text-[var(--success)]">{`Nomor antrean ${s.number}`}{s.starts && <span className="block text-sm font-medium text-foreground">{s.starts}</span>}</p>}
       {s.number && s.arrived && (
         <div className="grid min-w-0 gap-1">
@@ -157,8 +161,8 @@ function BookedToday({ b, branch }: { b: Booking; branch: string | null }) {
 // Panggil; Lewati stands behind "...". Who is being served needs no call: the room and Panggil Ulang come from "..." when she moves to another
 // room. The row keeps its place with the answer (templates/worked-row.tsx), so a success is only read aloud.
 // `ask`: a walk-in nobody serves yet, whose Keperluan can still be set or changed.
-export function TicketActions({ ctx, ticket, patient, label, rooms, room, state, ask, links = [] }: {
-  ctx: RenderedContext; ticket: string; patient: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string; ask?: { visit: string; purpose: string | null }; links?: HeaderLink[];
+export function TicketActions({ ctx, ticket, visit, patient, label, rooms, room, state, ask, links = [] }: {
+  ctx: RenderedContext; ticket: string; visit: string; patient: string; label: string; rooms: { id: string; name: string }[]; room: string | null; state: string; ask?: { visit: string; purpose: string | null }; links?: HeaderLink[];
 }) {
   const announce = useAnnounce();
   const worked = useWorked();
@@ -188,7 +192,10 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state,
     return r;
   }, {});
   const skipping = useRef<HTMLFormElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
+  const canUndo = state === "waiting" || state === "called" || state === "skipped";
+  const cancel = useCancelArrival({ ctx, id: visit, label, back: () => menu.current?.querySelector<HTMLElement>("[aria-haspopup=menu]") ?? null });
   const step = state !== "serving" || moving;
   const id = useId();
   if (state === "done") return null;
@@ -208,11 +215,15 @@ export function TicketActions({ ctx, ticket, patient, label, rooms, room, state,
             <WorkedStep><Button type="submit" variant="outline" className="min-w-[8.5rem]" aria-disabled={pc}>{pc ? "Memanggil…" : again ? "Panggil Ulang" : "Panggil"}</Button></WorkedStep>
           </form>
         ) : <p className={hintCls}>Belum ada ruang untuk memanggil. Minta Owner atau Admin Pusat menambahkannya di Pengaturan › Data Cabang.</p>}
-        <RowMenu label={`Aksi lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }, ...links]}>
-          {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
-          {!step && rooms.length > 0 && <DropdownMenuItem onSelect={() => setMoving(true)}><DoorOpen aria-hidden="true" />Panggil ke Ruang Lain</DropdownMenuItem>}
-          {ask && <DropdownMenuItem onSelect={() => setAsking(true)}><ClipboardList aria-hidden="true" />{ask.purpose ? "Ubah Keperluan" : "Isi Keperluan"}</DropdownMenuItem>}
-        </RowMenu>
+        <div ref={menu} className="contents">
+          <RowMenu label={`Aksi lain untuk ${label}`} links={[{ label: "Buka Data Pasien", href: `/pasien/${patient}`, icon: <UserRound />, record: true }, ...links]}>
+            {state !== "skipped" && state !== "serving" && <DropdownMenuItem disabled={pk} onSelect={() => skipping.current?.requestSubmit()}><SkipForward aria-hidden="true" />Lewati</DropdownMenuItem>}
+            {!step && rooms.length > 0 && <DropdownMenuItem onSelect={() => setMoving(true)}><DoorOpen aria-hidden="true" />Panggil ke Ruang Lain</DropdownMenuItem>}
+            {ask && <DropdownMenuItem onSelect={() => setAsking(true)}><ClipboardList aria-hidden="true" />{ask.purpose ? "Ubah Keperluan" : "Isi Keperluan"}</DropdownMenuItem>}
+            {canUndo && <DropdownMenuItem onSelect={cancel.open}><Undo2 aria-hidden="true" />Batalkan Kedatangan</DropdownMenuItem>}
+          </RowMenu>
+        </div>
+        {canUndo && cancel.question}
         <form ref={skipping} action={skip} key={`s${k.n ?? 0}`} aria-label={`Lewati ${label}`} hidden>
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="ticket" value={ticket} />
         </form>
@@ -255,7 +266,15 @@ export function PairDisplay({ ctx, branch }: { ctx: RenderedContext; branch: str
         <Button type="submit" variant="outline" aria-disabled={pending}><MonitorPlay aria-hidden="true" />Pasangkan Layar TV</Button>
       </form>
       <FormNotice answer={s} />
-      {s.link && <p className="m-0 break-all rounded-[var(--radius-field)] bg-[var(--surface-2)] p-3 font-mono text-sm">{s.link}</p>}
+      {s.link && (
+        <div className="grid min-w-0 gap-2 rounded-md bg-muted/60 p-3">
+          <p className="m-0 font-mono text-xs break-all">{s.link}</p>
+          <div className="flex min-w-0 flex-wrap items-start gap-2">
+            <CopyText text={s.link} name="tautan layar" label="Salin Tautan" size="sm" />
+            <Button asChild variant="outline" size="sm"><a href={s.link} target="_blank" rel="noreferrer" className="no-underline"><ExternalLink aria-hidden="true" />Buka di Sini</a></Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
