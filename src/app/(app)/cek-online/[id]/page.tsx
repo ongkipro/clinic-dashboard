@@ -62,7 +62,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <PageTitle avatar title={c.patient_name} subtitle={`${c.patient_mrn} · dikirim ${stamp(c.at, c.timezone)}`} back={d.role === "records_officer" ? { label: "Profil Pasien", href: `/pasien/${c.patient_id}?bagian=rekam-medis` } : { label: TITLE, href: HREF }} status={checkState(c)}
-        facts={[["Umur", `${ageAt(c.birth_date, c.at) ?? "?"} tahun`], ["Telepon", c.phone ? phoneText(c.phone) : "Belum ada nomor"], ...(c.answered_at ? [] : [[call ? "Telepon sebelum" : "Jawab sebelum", stamp(c.due_at, c.timezone)] as [string, string]])]}
+        facts={[["Umur", `${ageAt(c.birth_date, c.at, c.timezone) ?? "?"} tahun`], ["Telepon", c.phone ? phoneText(c.phone) : "Belum ada nomor"], ...(c.answered_at ? [] : [[call ? "Telepon sebelum" : "Jawab sebelum", stamp(c.due_at, c.timezone)] as [string, string]])]}
         secondary={[{ label: "Data Pasien", href: `/pasien/${c.patient_id}`, icon: <UserRound /> }]}
         actionSlot={c.phone && d.role !== "records_officer" && <Button asChild variant="outline"><a href={`tel:${c.phone}`} className="no-underline"><Phone aria-hidden="true" />Telepon</a></Button>} />
       {/* What makes an answer unsafe stands above both columns, so it is first at every width. */}

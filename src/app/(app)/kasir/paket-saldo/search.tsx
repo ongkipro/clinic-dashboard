@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../components/context-fields";
+import { MORE_PATIENTS } from "../../../../components/patients/label";
 import { WorkRow } from "../../../../components/templates/rows";
 import { RowList } from "../../../../components/templates/templates";
 import { Button, buttonVariants } from "../../../../components/ui/button";
@@ -42,6 +43,7 @@ export function BalanceSearch({ ctx }: { ctx: RenderedContext }) {
           })}
         </RowList>
       )}
+      {s.more && <p className="m-0 text-xs text-muted-foreground">{MORE_PATIENTS}</p>}
     </div>
   );
 }

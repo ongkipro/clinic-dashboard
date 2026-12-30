@@ -15,7 +15,7 @@ import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/con
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { type ConsentChannel, type GrantablePurpose, grantConsent } from "../../../../modules/patients/consents/consents";
 import { NO_OCCUPATION, NOT_FILLED } from "../../../../modules/patients/empty";
-import { completePatient, correctIdentity, normaliseIdentity, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient } from "../../../../modules/patients/patients";
+import { completePatient, correctIdentity, type GuardianInput, normaliseIdentity, normalisePhone, PATIENT_EDIT_KINDS, type PatientEdit, type PatientEditKind, updatePatient, writeGuardian } from "../../../../modules/patients/patients";
 import { notePlanChoice, type PlanChoice } from "../../../../modules/clinical/plans/plans";
 import { shortDay } from "../../../../modules/clinical/plans/words";
 import { withdrawFromProfile } from "../../../../modules/patients/profile";
@@ -103,6 +103,7 @@ export async function withdrawAction(prev: ConsentState, f: FormData): Promise<C
 // `keep` marks an unknown outcome: the form keeps its idempotency key so a resend replays (it may have committed).
 export type EditState = { error?: string; ok?: string; values?: Record<string, string>; n?: number; keep?: boolean };
 const EDIT_FIELDS = ["full_name", "birth_date", "sex", "religion", "occupation", "education", "marital_status", "address", "phone"] as const;
+const G_FIELDS = ["g_name", "g_relation", "g_phone", "g_document"] as const;
 const EDIT_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengubah data pasien. Minta front office atau manajer cabang.",
   ERR_NOT_FOUND: "Pasien tidak ditemukan. Muat ulang halaman.",
@@ -119,14 +120,35 @@ const EDIT_COPY: Record<string, string> = {
   late_admin_fix_needs_records_officer: "Data ini dicatat lebih dari 2×24 jam lalu. Koreksi salah ketik dilakukan petugas rekam medis atau penanggung jawab klinik (Permenkes 24/2022 Pasal 30). Bila datanya memang berubah, pilih \"Data berubah\".",
   phone: "Nomor HP belum benar. Contoh: 081234567890.",
   "birth date": "Tanggal lahir belum benar.",
-  guardian_required: "Pasien di bawah 18 tahun perlu wali. Catat walinya dulu.",
+  guardian_required: "Pasien di bawah 18 tahun perlu wali. Isi nama wali di formulir ini.",
+  guardian_name: "Isi nama wali, 2 sampai 120 huruf.",
+  guardian_relation: "Pilih hubungan wali dengan pasien.",
+  guardian_phone: "Nomor HP wali belum benar. Contoh: 081234567890.",
+  guardian_document: "Pilih dokumen wali dari daftar.",
+  guardian_exists: "Wali ini sudah tercatat. Pakai Ubah untuk membetulkan datanya.",
+  guardian_changed: "Data wali sudah diubah orang lain. Muat ulang halaman, lalu ulangi.",
   required_fields: "Lengkapi nama, jenis kelamin, agama, pekerjaan, pendidikan dan status perkawinan.",
 };
-const editMessage = (e: unknown) => {
+const editMessage = (e: unknown, mode?: "add" | "edit" | "end") => {
   if (e instanceof GoLiveBlockedError) return "Data pasien sungguhan belum bisa disimpan: persyaratan dari KlinikMu belum lengkap. Hubungi KlinikMu.";
-  if (e instanceof CommandError) return EDIT_COPY[(e as { reason?: string }).reason ?? ""] ?? EDIT_COPY[e.code] ?? EDIT_COPY.ERR_FORBIDDEN;
+  if (e instanceof CommandError) {
+    const reason = (e as { reason?: string }).reason ?? "";
+    if (mode === "end" && reason === "guardian_required") return "Pasien di bawah 18 tahun harus punya wali. Tambah wali yang baru dulu, lalu akhiri yang ini.";
+    if (mode === "end" && reason === "reason") return "Tulis alasan (minimal 3 huruf).";
+    return EDIT_COPY[reason] ?? EDIT_COPY[e.code] ?? EDIT_COPY.ERR_FORBIDDEN;
+  }
   return unsure("profil-pasien edit", e, "Perubahan belum pasti tersimpan. Kirim ulang untuk memastikan, atau muat ulang untuk melihat keadaannya.");
 };
+function readGuardian(values: Record<string, string>): { ok: true; input: GuardianInput | null } | { ok: false; error: string } {
+  const name = values.g_name ?? "";
+  const phone = values.g_phone ?? "";
+  const doc = values.g_document ?? "";
+  if (!name) {
+    if (phone || doc) return { ok: false, error: "Isi nama wali." };
+    return { ok: true, input: null };
+  }
+  return { ok: true, input: { name, relation: values.g_relation ?? "", phone: phone || null, document: doc || null } };
+}
 // The snapshot the form showed, posted back as JSON: exactly the nine fields, each a string or null.
 function parseBefore(raw: string): PatientEdit | null {
   try {
@@ -139,47 +161,102 @@ function parseBefore(raw: string): PatientEdit | null {
   }
 }
 
-export async function updateAction(prev: EditState, f: FormData): Promise<EditState> {
-  const values: Record<string, string> = Object.fromEntries([...EDIT_FIELDS, "reason", "kind"].map((k) => [k, str(f, k)]));
+export async function guardianAction(prev: EditState, f: FormData): Promise<EditState> {
+  const mode = str(f, "mode");
   const key = str(f, "key");
   const patient = str(f, "patient");
-  const before = parseBefore(str(f, "before"));
-  if (!UUID.test(key) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
-  if (values.reason.length < 3) return done(prev, { error: EDIT_COPY.reason, values, keep: true });
-  if (!(PATIENT_EDIT_KINDS as readonly string[]).includes(values.kind)) return done(prev, { error: EDIT_COPY.kind, values, keep: true });
+  const guardian = str(f, "guardian");
+  const values: Record<string, string> = mode === "end"
+    ? { reason: str(f, "reason") }
+    : Object.fromEntries(G_FIELDS.map((k) => [k, str(f, k)]));
+  if (!UUID.test(key) || !UUID.test(patient) || !["add", "edit", "end"].includes(mode) || (mode !== "add" && !UUID.test(guardian))) {
+    return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
+  }
+  const m = mode as "add" | "edit" | "end";
+  if (m === "end") {
+    if (values.reason.length < 3 || values.reason.length > 300) return done(prev, { error: "Tulis alasan (minimal 3 huruf).", values, keep: true });
+  } else {
+    if (values.g_name.length < 2 || values.g_name.length > 120) return done(prev, { error: EDIT_COPY.guardian_name, values, keep: true });
+  }
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values, keep: true });
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values, keep: true });
+  try {
+    await withTenantContext(await appPool(), rc.active.context, (db) =>
+      writeGuardian(db, key, patient, m === "end"
+        ? { id: guardian, fields: null, reason: values.reason }
+        : {
+          id: m === "edit" ? guardian : null,
+          fields: { name: values.g_name, relation: values.g_relation, phone: values.g_phone || null, document: values.g_document || null },
+        }),
+    );
+  } catch (e) {
+    if (!known(e)) return done(prev, { error: editMessage(e, m), values, keep: true });
+    return done(prev, { error: editMessage(e, m), values });
+  }
+  revalidatePath(`/pasien/${patient}`);
+  return done(prev, { ok: m === "add" ? "Wali pasien ditambahkan." : m === "edit" ? "Data wali diperbarui." : "Wali diakhiri." });
+}
+
+export async function updateAction(prev: EditState, f: FormData): Promise<EditState> {
+  const values: Record<string, string> = Object.fromEntries([...EDIT_FIELDS, ...G_FIELDS, "reason", "kind"].map((k) => [k, str(f, k)]));
+  const key = str(f, "key");
+  const keyGuardian = str(f, "key_guardian");
+  const patient = str(f, "patient");
+  const before = parseBefore(str(f, "before"));
+  if (!UUID.test(key) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
+  const g = readGuardian(values);
+  if (!g.ok) return done(prev, { error: g.error, values, keep: true });
+  if (g.input && !UUID.test(keyGuardian)) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
   const after: PatientEdit = {
     full_name: values.full_name, birth_date: values.birth_date, sex: values.sex, religion: values.religion,
     // Left empty while nobody has answered it: the field stays as it is (0226).
     occupation: values.occupation || (NO_OCCUPATION.includes(before.occupation) ? before.occupation : ""),
     education: values.education, marital_status: values.marital_status, address: values.address || null, phone: values.phone,
   };
-  let changed: string[];
+  const dataChanged = (EDIT_FIELDS as readonly (keyof PatientEdit)[]).some((k) => {
+    if (k === "phone") return (normalisePhone(after.phone ?? "") ?? (after.phone || null)) !== before.phone;
+    return after[k] !== before[k];
+  });
+  if (!g.input || dataChanged) {
+    if (values.reason.length < 3) return done(prev, { error: EDIT_COPY.reason, values, keep: true });
+    if (!(PATIENT_EDIT_KINDS as readonly string[]).includes(values.kind)) return done(prev, { error: EDIT_COPY.kind, values, keep: true });
+  }
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return done(prev, { error: EDIT_COPY.ERR_FORBIDDEN, values, keep: true });
+  if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values, keep: true });
+  let changed: string[] = [];
   try {
-    ({ changed } = await withTenantContext(await appPool(), rc.active.context, (db) => updatePatient(db, key, patient, before, after, values.reason, values.kind as PatientEditKind)));
+    await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (g.input) await writeGuardian(db, keyGuardian, patient, { id: null, fields: g.input });
+      if (dataChanged || !g.input) ({ changed } = await updatePatient(db, key, patient, before, after, values.reason, values.kind as PatientEditKind));
+    });
   } catch (e) {
     // An unknown outcome may have committed: keep the form's key so a resend replays instead of writing twice.
     if (!known(e)) return done(prev, { error: editMessage(e), values, keep: true });
     return done(prev, { error: editMessage(e), values });
   }
   revalidatePath(`/pasien/${patient}`);
+  if (g.input && !dataChanged) return done(prev, { ok: "Wali pasien ditambahkan." });
   return done(prev, { ok: `Data pasien diperbarui (${changed.length} isian berubah).` });
 }
 
 // Lengkapi Data: what nobody has answered yet, in one form at the first visit. Only posted fields are filled; an empty one stays open.
 const OPEN_FIELDS = ["religion", "occupation", "education", "marital_status", "address"] as const;
 export async function completeAction(prev: EditState, f: FormData): Promise<EditState> {
-  const values: Record<string, string> = Object.fromEntries(OPEN_FIELDS.map((k) => [k, str(f, k)]));
-  const keys = { data: str(f, "key"), nik: str(f, "key_nik") };
+  const values: Record<string, string> = Object.fromEntries([...OPEN_FIELDS, ...G_FIELDS].map((k) => [k, str(f, k)]));
+  const keys = { data: str(f, "key"), nik: str(f, "key_nik"), guardian: str(f, "key_guardian") };
   const patient = str(f, "patient");
   const before = parseBefore(str(f, "before"));
   if (!UUID.test(keys.data) || !UUID.test(keys.nik) || !UUID.test(patient) || !before) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
+  const g = readGuardian(values);
+  if (!g.ok) return done(prev, { error: g.error, values, keep: true });
+  if (g.input && !UUID.test(keys.guardian)) return done(prev, { error: EDIT_COPY.ERR_VERSION_CONFLICT, values });
   const filled: Partial<PatientEdit> = Object.fromEntries(OPEN_FIELDS.filter((k) => values[k] && values[k] !== NOT_FILLED).map((k) => [k, values[k]]));
   const nik = str(f, "nik");
-  if (!nik && Object.keys(filled).length === 0) return done(prev, { error: "Isi dulu data yang sudah ditanyakan ke pasien.", values, keep: true });
+  if (!nik && Object.keys(filled).length === 0 && !g.input) return done(prev, { error: "Isi dulu data yang sudah ditanyakan ke pasien.", values, keep: true });
   if (nik && !normaliseIdentity("nik", nik)) return done(prev, { error: NIK_COPY.nik_format, values, keep: true });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
@@ -187,7 +264,7 @@ export async function completeAction(prev: EditState, f: FormData): Promise<Edit
   if (staleContext(f, rc.active.context)) return done(prev, { error: STALE_CONTEXT, values, keep: true });
   let masked: string | null;
   try {
-    ({ masked } = await withTenantContext(await appPool(), rc.active.context, (db) => completePatient(db, keys, rc.active.context.tenantId, patient, before, filled, nik || null)));
+    ({ masked } = await withTenantContext(await appPool(), rc.active.context, (db) => completePatient(db, keys, rc.active.context.tenantId, patient, before, filled, nik || null, g.input)));
   } catch (e) {
     const reason = (e as { reason?: string }).reason ?? "";
     const unknown = !(e instanceof CommandError || e instanceof GoLiveBlockedError) || (e as CommandError).code === "ERR_IDEMPOTENCY_CONFLICT";

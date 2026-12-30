@@ -15,6 +15,7 @@ import { FormSection } from "../../../components/templates/form-page";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { Announcement, Announcer } from "../../../components/ui/announcer";
+import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { waited } from "../../../modules/visits/waiting/estimate";
 import { listOf, type Ticket } from "../../../modules/visits/queue/queue";
 import { Empty } from "../jadwal/daftar/view";
@@ -67,7 +68,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       more={<TicketActions links={[
         ...(missing.length > 0 ? [{ label: "Lengkapi Data", href: `/pasien/${t.patientId}?bagian=data-diri`, icon: <ClipboardPen />, record: true }] : []),
         ...(pack && p.openPack ? [{ label: "Paket & Saldo", href: `/kasir/paket-saldo/${t.patientId}`, icon: <Package />, record: true }] : []),
-      ]} ctx={p.ctx} ticket={t.id} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state}
+      ]} ctx={p.ctx} ticket={t.id} visit={t.visitId} patient={t.patientId} label={`${t.number} ${t.patientName}`} rooms={p.board.rooms} room={t.roomId} state={list(t) === "dilayani" ? "serving" : t.state}
         ask={t.kind === "walk_in" && fact(t) && !fact(t)!.service && ["menunggu", "dipanggil", "dilewati"].includes(list(t)) ? { visit: t.visitId, purpose: fact(t)!.purpose } : undefined} />}
       badge={top === "tunggu" ? w?.waiting && <WaitBadge w={w} /> : <ArrivalBadges patientId={t.patientId} name={t.patientName} complaint={top === "keluhan" ? complaint : undefined} missing={top === "data" ? missing : []} pack={top === "paket" ? pack : null} openPack={p.openPack} />} />
     );
@@ -113,6 +114,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Announcer>
+        <WorklistRefresh />
         <PageTitle title="Antrean" subtitle={`${p.branch.name} · ${dayLabel(p.board.today)}`}
           action={{ label: "Pasien Datang tanpa janji", href: `/antrean?${named ? `cabang=${named}&` : ""}aksi=datang#datang`, icon: <UserPlus /> }} />
         <Announcement quiet />

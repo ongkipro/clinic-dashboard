@@ -30,7 +30,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle title={TITLE} back={back} subtitle="Kartu kosong untuk satu bulan." actionSlot={<PrintButton />} />
       <PrintPreview title="Cara memakai kartu" items={["Gantung di dekat tempat penyimpanan, satu kartu untuk satu bulan.", "Tulis suhu pagi dan sore, lalu beri paraf.", "Salin isinya ke logbook setiap hari.", "Bila suhu di luar batas, jangan pakai isinya dulu. Beri tahu apoteker, lalu catat di logbook.", SAVE_PDF]}>
-        <PrintDocument clinic={d.branch.name} branch="Logbook suhu penyimpanan obat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())}>
+        <PrintDocument clinic={d.branch.name} branch="Logbook suhu penyimpanan obat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString(), d.tz)}>
           {places.map((x) => (
             <section key={x.id} className="mt-4">
               <p><strong>{x.name}</strong>{` · batas ${limits(x.low, x.high)} · bulan: ........................`}</p>

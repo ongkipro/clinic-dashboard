@@ -15,7 +15,12 @@ vi.mock("next/server", async (load) => ({ ...(await load<typeof import("next/ser
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ usePathname: () => "/", redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); } }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
+vi.mock("../../src/modules/org/context/store", () => ({
+  requestContext: async () => io.ctx,
+  appPool: async () => ({
+    connect: async () => ({ query: async (sql: string) => { io.sql.push(sql); return { rows: io.rows(sql) }; }, release: () => {} }),
+  }),
+}));
 vi.mock("../../src/db/rls/context", () => ({
   withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) =>
     fn({ query: async (sql: string) => { io.sql.push(sql); if (io.fail) { const { CommandError } = await import("../../src/lib/command"); throw new CommandError(io.fail.code as never); } return { rows: io.rows(sql) }; } }),
@@ -380,13 +385,14 @@ describe("redirects and static pages", () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync(join(ROOT, "src/app/(app)/lead/@daftar/page.tsx"), "utf8")).toContain('sp.segmen === "tindak-lanjut"');
   });
-  it("Tampilan reads no data; Bantuan reads only the person's own waiting Owner grants, for its switch links", async () => {
+  it("Tampilan reads no data; Bantuan reads only the person's own waiting Owner grants and public vendor_identity()", async () => {
+    io.rows = (sql) => (sql.includes("vendor_identity()") ? [{ v: { placeholders: [], support_phone: "", support_email: "" } }] : []);
     const b = text(renderToStaticMarkup((await import("../../src/app/(app)/saya/bantuan/page")).default() as never));
     expect(b).toContain("Ctrl + K");
     expect(b).not.toMatch(/Keranjang|Checkout|Pesanan|Pembeli|Pengiriman/);
-    // The links stream in after the static text, so their read ends after the render.
-    await vi.waitFor(() => expect(io.sql.length).toBeGreaterThan(0));
-    expect([...new Set(io.sql)]).toEqual(["select * from role_owner_grants_mine()"]);
+    // The links and contact stream in after the static text, so their reads end after the render.
+    await vi.waitFor(() => expect(new Set(io.sql).size).toBeGreaterThanOrEqual(2));
+    expect([...new Set(io.sql)].sort()).toEqual(["select * from role_owner_grants_mine()", "select vendor_identity() as v"]);
     io.sql = [];
     const t = renderToStaticMarkup((await import("../../src/app/(app)/saya/tampilan/page")).default() as never);
     expect(text(t)).toContain("Kurangi transparansi");

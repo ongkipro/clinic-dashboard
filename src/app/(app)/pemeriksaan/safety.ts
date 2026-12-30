@@ -28,14 +28,14 @@ export function answerOf(kind: Asked, value: string | undefined): Answer | "" {
 }
 // Child-bearing age as the Ministry of Health counts it in its programmes: 15 to 49 years. An unknown age is asked.
 const CHILD_BEARING = { from: 15, to: 49 };
-export function asksPregnancy(p: { sex: string; birthDate: string | null }, on: string): boolean {
+export function asksPregnancy(p: { sex: string; birthDate: string | null; tz?: string }, on: string): boolean {
   if (p.sex !== "female") return false;
-  const age = ageAt(p.birthDate, on);
+  const age = ageAt(p.birthDate, on, p.tz);
   return age === null || (age >= CHILD_BEARING.from && age <= CHILD_BEARING.to);
 }
 // Before an ordinary facial two short questions, and pregnancy for women of 15 to 49 (C4, 24 Dec 2026: facials use acids and electric devices); before
 // anything else, a walk-in without a booked service included, the three.
-export function intakeQuestions(x: { category: string | null; sex: string; birthDate: string | null; on: string; before: boolean }): Asked[] {
+export function intakeQuestions(x: { category: string | null; sex: string; birthDate: string | null; on: string; tz?: string; before: boolean }): Asked[] {
   if (x.category === "facial") return ["allergy", ...(asksPregnancy(x, x.on) ? ["pregnancy" as const] : []), ...(x.before ? ["change" as const] : [])];
   return ["allergy", "medication", ...(asksPregnancy(x, x.on) ? ["pregnancy" as const] : [])];
 }
@@ -55,7 +55,7 @@ const STRONG = new Set(["peeling_chemical", "laser_ablative", "laser_non_ablativ
 const SUN = new Set(["peeling_chemical", "laser_ablative", "laser_non_ablative"]);
 // `devices`: the device types the booked and planned treatments use; radiofrequency and HIFU have no category of their own.
 // `intake`: the kinds the sent intake holds (new, or confirmed from an earlier visit); null when none was sent.
-export function doctorQuestions(x: { intake: string[] | null; booked: string | null; planned: (string | null | undefined)[]; devices?: string[]; sex: string; birthDate: string | null; on: string; answered: SafetyAnswers }): SafetyQuestion[] {
+export function doctorQuestions(x: { intake: string[] | null; booked: string | null; planned: (string | null | undefined)[]; devices?: string[]; sex: string; birthDate: string | null; on: string; tz?: string; answered: SafetyAnswers }): SafetyQuestion[] {
   const three: SafetyQuestion[] = ["allergy", "medication", ...(asksPregnancy(x, x.on) ? ["pregnancy" as const] : [])];
   // The BC asks medicines and pregnancy before anything but a facial. A facial that becomes a medical treatment leaves them to the doctor.
   const uses = (...d: string[]) => (x.devices ?? []).some((y) => d.includes(y));

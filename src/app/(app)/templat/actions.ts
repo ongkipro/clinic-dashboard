@@ -50,7 +50,8 @@ const REASON: Record<string, string> = {
   blank_left: "Masih ada bagian [isi: …] yang belum ditulis. Lengkapi, simpan, lalu coba lagi.",
   paper: "Ukuran kertas 58/80 mm hanya untuk struk.",
   unresolved_placeholder: "Masih ada isian yang belum terisi. Ganti teks {{…}} dengan isi surat.",
-  visit_closed: "Kunjungan sudah ditutup sebelum hari ini.",
+  visit_closed: "Kunjungan ini sudah ditutup dan tidak ada pemeriksaan dokter di dalamnya, jadi suratnya tidak dapat dibuat. Buat surat pada kunjungan berikutnya.",
+  arrival_cancelled: "Kedatangan ini dibatalkan, jadi suratnya tidak dapat dibuat. Pilih kunjungan lain.",
   no_change: "Isi koreksi sama dengan versi sekarang.",
   correction_pending: "Masih ada koreksi lama yang menunggu keputusan petugas rekam medis.",
   correction_window_closed: "Lewat 2×24 jam sejak ditandatangani, isi surat tidak dapat diubah (Permenkes 24/2022 Pasal 30). Bila ada kekeliruan, tambahkan adendum pada rekam medis kunjungannya.",
@@ -62,7 +63,7 @@ const REASON: Record<string, string> = {
   "only the examining doctor writes a letter for this visit": "Surat untuk kunjungan ini dibuat oleh dokter yang memeriksa.",
   "only the doctor who wrote the letter changes it": "Hanya dokter penulis yang dapat mengubah surat ini.",
 };
-const raw = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string) : "");
+const raw = (f: FormData, k: string) => (typeof f.get(k) === "string" ? (f.get(k) as string).replace(/\r\n/g, "\n") : "");
 const next = (p: DocFormState, s: DocFormState): DocFormState => ({ ...s, n: (p.n ?? 0) + 1 });
 // The HYG-AUDIT-95 rule: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an unknown
 // outcome: a second template or letter otherwise); a malformed key rotates with next, since only a remount draws a valid one.
@@ -145,7 +146,7 @@ export async function createLetterAction(p: DocFormState, f: FormData): Promise<
 async function createDraft(p: DocFormState, f: FormData): Promise<DocFormState> {
   const visit = str(f, "visit");
   const version = str(f, "template_version");
-  if (!UUID.test(visit)) return stay(p, { error: "Pilih pasien dari kunjungan hari ini." });
+  if (!UUID.test(visit)) return stay(p, { error: "Pilih pasien dan kunjungannya." });
   if (!UUID.test(version)) return stay(p, { error: "Pilih templat surat." });
   return run(p, f, "Draf surat dibuat.", (db, key) => createLetter(db, key, visit, version), (r) => r.letterId);
 }

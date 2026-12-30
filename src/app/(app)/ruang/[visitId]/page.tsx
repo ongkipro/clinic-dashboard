@@ -32,7 +32,7 @@ import { clockAt } from "../../branch-time";
 import { loadRunning, RunningNow, runningOf } from "../running";
 import { loadSpots, SpotLine, TestSpotSection } from "../test-spot";
 import { ExtraMaterialForm, FinishForm, OpenRequestForm, StartForm, TimerControls } from "../forms";
-import { BLOCKER_LABEL, consentOpen, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
+import { ADDITIONS_UNREAD, BLOCKER_LABEL, consentOpen, PACKAGE_UNUSED, timesToday, CLINICAL_CONTROL, OUTCOME_LABEL, ROOM_BUTTONS, STAGE_LABEL, STATE_LABEL } from "../labels";
 import { RoomSoon } from "../../antrean/room-soon";
 import { AboutPatient } from "../../pasien/about";
 import { FreeCareMark } from "../free-care";
@@ -42,12 +42,13 @@ import { NoBranch } from "../no-branch";
 import { VisitRoomForm } from "../record-forms";
 import { FinishedRecord, loadRecord } from "../record-sections";
 import { hasAuthenticator } from "../step-up";
-import { batchText, withChoice } from "../record-text";
+import { batchText, openVialLine, withChoice } from "../record-text";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
 import { EarlyReason, IntervalNotes, loadIntervals } from "../intervals";
 import { Advice, Confirmed, DeviceDue, DeviceLines, FillerRescue, lettersOf, loadNotes, SameVisitOrder } from "../room-notes";
 import { loadPoints, TreatmentPoints } from "../points";
 import { DoctorOrder, LastTreatments, loadLast, loadSessionPhotos } from "../last-sessions";
+import { laterStage, mayBeAdded } from "../order";
 import { track } from "../track";
 import { Observations } from "../observations";
 import { REPORT_DEVICE } from "../../logbook/alat/link";
@@ -126,10 +127,15 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const products = v.items.filter((i) => i.kind === "product" && !i.execution);
   const treatments = v.items.filter((i) => !products.includes(i));
   const waitingRoom = !v.visit.closed && treatments.length > 0 && treatments.every((i) => !i.execution);
-  // What the treatments still wait for, without those the patient refused or did not take.
-  const waitsFor = v.items.some((i) => i.execution) ? [] : treatments.map((i) => withChoice(i.blockers, v.visit.steps)).filter((c) => !c.includes("consent_refused") && !c.includes("not_chosen")).flat();
-  const t = track({ steps: v.visit.steps, closed: v.visit.closed, blocker: v.visit.blocker }, waitsFor, waitingRoom && treatments.some((i) => i.blockers.length === 0));
+  const isAddition = (i: Item) => mayBeAdded(i.plan_item_id, d.additions);
+  const refused = (i: Item) => i.blockers.includes("consent_refused"); // 0248: nothing to start, and nothing else is asked for it
+  const skipped = (i: Item) => refused(i) || withChoice(i.blockers, v.visit.steps, isAddition(i)).includes("not_chosen"); // planned, but not on the paid bill: only Tanpa Tagihan stays
   const running = runningOf(v);
+  // What unstarted treatments still wait for (whether none began yet, or another waits after one finished), without refused or not-taken ones and those of a later stage.
+  const later = laterStage(treatments, d.additions);
+  const leftToStart = !v.visit.closed && running.length === 0 ? treatments.filter((i) => !i.execution && !skipped(i) && !later(i)) : [];
+  const waitsFor = leftToStart.flatMap((i) => withChoice(i.blockers, v.visit.steps, isAddition(i)));
+  const t = track({ steps: v.visit.steps, closed: v.visit.closed, blocker: v.visit.blocker }, waitsFor, leftToStart.some((i) => i.blockers.length === 0), leftToStart.length > 0);
   const live = running.length > 0 && !v.visit.closed ? await loadRunning(v.visit.id) : null;
   const spots = v.items.some((i) => i.kind === "service") ? await loadSpots(v.visit.id) : null;
   const tz = await activeZone();
@@ -140,15 +146,13 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
   const born = birth(v.patient.birth_date);
   // From t3 the open vials of the room stand beside the treatments (ADAPTIVE.md 4.11), from t5 the photos too.
   const vials = v.open_vials.length > 0;
-  // The photo before and after is taken where the patient is (SOP 0.17): a nurse has no menu row to the examination sheet.
-  const branch = ["doctor", "nurse"].includes(d.role) && v.items.length > 0 ? d.ctx.b : undefined;
+  // The photo before and after is taken where the patient is (SOP 0.17): a nurse and a therapist have no menu row to the examination sheet.
+  const branch = ["doctor", "nurse", "therapist"].includes(d.role) && v.items.length > 0 ? d.ctx.b : undefined;
   const beside = vials || !!branch;
   const categoryOf = (item: string) => notes?.items.find((x) => x.plan_item_id === item)?.category;
   // Ready: nothing in the database holds the start. What waits is a line of its own list, so three treatments of a patient who is still with the doctor stay three lines.
   const canStart = (i: Item) => !i.execution && !v.visit.closed && i.blockers.length === 0;
   const opens = (i: Item) => !!i.execution || canStart(i);
-  const refused = (i: Item) => i.blockers.includes("consent_refused"); // 0248: nothing to start, and nothing else is asked for it
-  const skipped = (i: Item) => refused(i) || withChoice(i.blockers, v.visit.steps).includes("not_chosen"); // planned, but not on the paid bill: only Tanpa Tagihan stays
   // What to read before the start; a treatment that waits keeps it behind one press, so the room can prepare.
   const brief = (i: Item) => (
     <>
@@ -163,7 +167,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
     </>
   );
   const waits = (i: Item) => {
-    const codes = withChoice(i.blockers, v.visit.steps);
+    const codes = withChoice(i.blockers, v.visit.steps, isAddition(i));
     const state = v.visit.closed ? "Tidak dilakukan" : refused(i) ? "Ditolak pasien" : skipped(i) ? "Tidak dipilih" : "Belum siap";
     const reason = v.visit.closed ? null
       : refused(i) ? "Tidak dilakukan. Bila pasien berubah pikiran, catat di Persetujuan Tindakan."
@@ -322,6 +326,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
         {/* How far the visit is, then where and how long, each over the whole row. */}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
           <div className="grid min-w-0 gap-3">
+            {d.additions === null && <p role="status" className="m-0 text-sm text-warning">{ADDITIONS_UNREAD}</p>}
             {d.packages === null && <p className={muted}>Sisa sesi paket belum bisa ditampilkan. Tanyakan ke kasir.</p>}
             {d.packages && d.packages.length > 0 && <ul aria-label="Paket pasien" className={`${muted} grid list-none gap-0.5 p-0 [overflow-wrap:anywhere]`}>{d.packages.map((p) => <li key={p.id}>{packageLine(p)}</li>)}</ul>}
             {t.blocker ? <VisitTrack states={t.states} blocker={t.blocker} /> : <VisitTrack states={t.states} />}
@@ -363,7 +368,7 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           <ul className="m-0 grid gap-1 pl-5">
             {v.open_vials.map((o) => (
               <li key={`${o.batch_id}:${o.depot_id}`} className="[overflow-wrap:anywhere]">
-                {`${o.item_name ?? "Vial"}${o.batch_no ? ` · batch ${o.batch_no}` : ""} · ${o.remaining}${o.unit ? ` ${o.unit}` : ""} tersisa · pakai sebelum ${when(o.use_by)}${o.disposal_pending ? " · dibuang, menunggu persetujuan" : o.lapsed ? " · lewat batas pakai" : ""}`}
+                {openVialLine(o, tz)}
               </li>
             ))}
           </ul>

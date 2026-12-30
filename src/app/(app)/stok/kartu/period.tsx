@@ -4,10 +4,9 @@ import Link from "next/link";
 import { buttonVariants } from "../../../../components/ui/button";
 import { FormDateRangePicker } from "../../../../components/ui/form-date-range";
 import { LIMIT_REACHED } from "../../keuangan/export-refusal";
-import { date, qty } from "../labels";
+import { CARD_EXPORTERS, date, qty } from "../labels";
 
-// Everyone who reads the card, without the auditor (reads without export, as in Keuangan).
-export const CARD_EXPORTERS = new Set(["owner", "admin_pusat", "finance", "purchasing", "manager", "pharmacist"]);
+export { CARD_EXPORTERS };
 const REFUSAL: Record<string, string> = {
   isian: "Unduhan tidak dibuat: periode atau itemnya tidak benar.",
   akses: "Unduhan tidak dibuat: peran Anda tidak dapat mengunduh kartu stok.",

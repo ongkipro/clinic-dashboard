@@ -3,7 +3,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { batchText, currentNote, withChoice } from "../../src/app/(app)/ruang/record-text";
+import { batchText, currentNote, openVialLine, withChoice } from "../../src/app/(app)/ruang/record-text";
 import { RecordView } from "../../src/app/(app)/ruang/record-view";
 import type { TreatmentNote, TreatmentRecord } from "../../src/modules/treatment/record";
 
@@ -32,12 +32,18 @@ describe("words of the start", () => {
     expect(withChoice(["payment_unpaid"], s("done", "not_started"))).toEqual(["payment_unpaid"]);
     // the bill is paid in full and this treatment was not on it: nobody has to finish a payment (d-start)
     expect(withChoice(["payment_unpaid"], s("done", "done"))).toEqual(["not_chosen"]);
+    // an approved mid-visit addition waits for its own bill or release even while the initial bill is already paid
+    expect(withChoice(["payment_unpaid"], s("done", "done"), true)).toEqual(["payment_unpaid"]);
     expect(withChoice(["payment_unpaid"], s("not_needed", "not_started"))).toEqual(["payment_unpaid"]);
     expect(withChoice(["payment_unpaid"], s("in_progress", "in_progress"))).toEqual(["payment_unpaid"]);
   });
   it("a line names the batches it was issued from, not the ones that gave nothing", () => {
     expect(batchText([{ batch_no: "A1", expiry: "2027-01-31", issued: 2 }, { batch_no: "A2", expiry: "2027-02-28", issued: 0 }])).toBe("batch A1, kedaluwarsa 31 Jan 2027");
     expect(batchText([])).toBe("");
+  });
+  it("an open vial line in the room shows the full branch expiry date as well as the clock", () => {
+    const line = openVialLine({ item_name: "Toksin A", batch_no: "TX-1", remaining: 25, unit: "U", use_by: "2026-12-24T16:30:00Z", lapsed: false }, "Asia/Makassar");
+    expect(line).toContain("pakai sebelum 25 Des 2026, 00.30 WITA");
   });
 });
 

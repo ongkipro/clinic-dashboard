@@ -16,7 +16,7 @@ import { setKekRingForTests } from "../../../src/lib/keys/runtime";
 import { followupGet, followupList, updateFollowup } from "../../../src/modules/crm/followups/followups";
 import { campaignList, createLead, leadGet, leadList, leadPage, leadRecap, recordLeadContact, saveCampaign, setLeadStage, updateLead } from "../../../src/modules/crm/leads/leads";
 import { recordSurvey, surveyList, surveySummary } from "../../../src/modules/crm/surveys/surveys";
-import { unsurveyed } from "../../../src/app/(app)/lead/survei/visits";
+import { unsurveyed, unsurveyedTotal } from "../../../src/app/(app)/lead/survei/visits";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { defineCases, expectLive, type IsolationCase, type IsolationEnv } from "../case";
 
@@ -101,6 +101,7 @@ async function followupFor(env: IsolationEnv, tenantId: string, branchId: string
   }
 }
 const seeds = new Map<string, Seed>();
+const searched = new Map<string, string>(); // the closed visit of the last run of the survey search
 async function victim(env: IsolationEnv): Promise<Seed> {
   const t = env.victim.tenantId;
   const known = seeds.get(t);
@@ -155,6 +156,16 @@ export default defineCases(
       await victim(env);
       const found = await asMine(env, "central_cs", (db) => leadPage(db, { search: "Kontak Lead Rahasia" }));
       return { attempts: { found: found.total > 0 ? "done" : "ERR_NOT_FOUND" }, body: JSON.parse(JSON.stringify(found)) };
+    } },
+  // Catat Survei: the search by patient or No. RM reads and counts only the caller's own closed visits
+  { kind: "action", id: "app/(app)/lead/survei/search-action", marker: (env) => searched.get(env.victim.tenantId) ?? "",
+    async run(env) {
+      await victim(env);
+      const visit = await closedVisitFor(env, env.victim.tenantId, env.victim.branchId);
+      env.victimSecret(visit);
+      searched.set(env.victim.tenantId, visit);
+      const [visits, total] = await asMine(env, "manager", async (db) => [await unsurveyed(db, "pasien survei rahasia"), await unsurveyedTotal(db, "pasien survei rahasia")] as const);
+      return { attempts: { found: visits.some((v) => v.id === visit) ? "done" : "ERR_NOT_FOUND", counted: total > 0 ? "done" : "ERR_NOT_FOUND" }, body: JSON.parse(JSON.stringify(visits)) };
     } },
   // 0366: the counts of the day name staff; B's central CS worked a lead of B today, neither the caller's CS nor its manager sees it
   { kind: "route", id: "/lead/rekap", expect: "filtered", marker: (env) => accOf.get(`${env.victim.tenantId}:central_cs`)?.staffId ?? "",

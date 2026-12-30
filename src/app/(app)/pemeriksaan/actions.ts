@@ -25,12 +25,12 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { makeCopy } from "../../../modules/pharmacy/copy";
 import { addPrescriptionItem, confirmSelection, createPrescription, removePrescriptionItem, type SelectionItem, setPrescriptionItemUse, setPrescriptionWeight, signPrescription } from "../../../modules/pharmacy/pharmacy";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
-import { DOSE_HINT, doseOf, ICD10_MAX, icdRankOrder, outOfRange, parseC10, parseIcd10List, SECTION_LABEL, SHOWN_VERSION, STALE_VERSION, templateFields, TEMPLATE_FIELDS, VITALS } from "./labels";
+import { DOSE_HINT, doseOf, DRAFT_STOPPED, ICD10_MAX, icdRankOrder, outOfRange, parseC10, parseIcd10List, SECTION_LABEL, SHOWN_VERSION, STALE_VERSION, templateFields, TEMPLATE_FIELDS, VITALS } from "./labels";
 import { ANSWERS_COPY, readAnswers } from "./safety-answers";
 import { qtyField } from "../../../modules/import/sheet";
 
 // values (GAP-07 round 5): on a refusal of the plan-item and map-mark forms the typed fields come back, so the remounted form keeps them.
-export type ExamState = { error?: string; ok?: string; n?: number; values?: Record<string, string> };
+export type ExamState = { error?: string; ok?: string; n?: number; shown?: string; values?: Record<string, string> };
 const keepTyped = (r: ExamState, f: FormData, names: string[]): ExamState =>
   r.error ? { ...r, values: Object.fromEntries(names.map((k) => [k, typeof f.get(k) === "string" ? (f.get(k) as string) : ""])) } : r;
 // A refused SOAP save or correction keeps everything typed (HYG-AUDIT-86 review, BTN-09): React resets the form after every answer and
@@ -154,10 +154,14 @@ async function saveSoap(p: ExamState, f: FormData): Promise<ExamState> {
   // One Simpan: the examination and what is new of the safety answers, both or neither (AU-clinical-6).
   const s = readAnswers(f);
   if ("error" in s) return stay(p, { error: s.error });
-  return run(p, f, "Pemeriksaan tersimpan.", async (db, key, exam) => {
-    await saveExam(db, key, exam, x.payload);
+  const raw = str(f, "seen");
+  const seen = SHOWN_VERSION.test(raw) ? raw : null;
+  let shown: string | undefined;
+  const out = await run(p, f, "Pemeriksaan tersimpan.", async (db, key, exam) => {
+    ({ shown } = await saveExam(db, key, exam, x.payload, seen));
     if (Object.keys(s.answers).length > 0) await saveAnswers(db, key, exam, s.answers, s.shown);
-  }, ANSWERS_COPY);
+  }, { ...ANSWERS_COPY, ...DRAFT_STOPPED });
+  return out.ok && shown ? { ...out, shown } : out;
 }
 
 // ── Tanda Tangani (D-01, PR-13, DEC-138: TOTP step-up only) ──────────────────────────────────────────
@@ -363,7 +367,11 @@ async function planItem(p: ExamState, f: FormData): Promise<ExamState> {
   }
   const note = str(f, "note");
   if (note) item.note = note;
-  return run(p, f, "Item ditambahkan.", (db, key, exam) => addPlanItem(db, key, exam, plan, item));
+  return run(p, f, "Item ditambahkan.", (db, key, exam) => addPlanItem(db, key, exam, plan, item), {
+    service_not_here: "Layanan ini belum tersedia di cabang ini. Pilih layanan lain, atau minta Admin Pusat menambahkannya di Data Cabang, bagian Layanan Tersedia.",
+    item_stopped: "Produk ini sudah dihentikan di Stok. Pilih produk lain.",
+    package_not_sold_now: "Paket ini sudah tidak dijual. Pilih paket lain atau layanannya.",
+  });
 }
 
 // Hasil yang masuk akal and the week each stage begins (CF-4): a new version each time; an empty week leaves the stage without a day.
@@ -420,7 +428,7 @@ const RX_COPY: Record<string, string> = {
   "the visit is closed": "Kunjungan sudah selesai; resep tidak dapat ditulis atau ditandatangani.",
   empty_prescription: "Tambahkan minimal satu obat sebelum menandatangani.",
   special_item: "Obat ini termasuk daftar obat khusus dan tidak dapat diresepkan di sini.",
-  product_without_stock_item: "Produk ini belum terdaftar sebagai item stok aktif. Minta apoteker mendaftarkannya.",
+  product_without_stock_item: "Produk ini belum terdaftar atau sudah dihentikan di Stok. Pilih produk lain, atau minta Apoteker mengaturnya di Master Item.",
   "product not found": "Pilih produk aktif dari katalog.",
   paid_waiting: "Masih ada obat di resep ini yang sudah ditagih. Kasir mengembalikan uangnya dulu, atau apoteker menyerahkannya.",
   weight: "Berat badan diisi 0,5 sampai 400 kg, paling banyak satu angka di belakang koma.",
@@ -543,7 +551,7 @@ export async function signRxAction(p: RxState, f: FormData): Promise<RxState> {
 // waits in Kasir ▸ Siap ditagih. Same key rule as Resep: an unknown outcome keeps the key and the chosen rows (`values`).
 const SELECTION_REASON: Record<string, string> = {
   special_item: "Item khusus disiapkan apoteker lewat resep, bukan lewat pilihan.",
-  product_without_stock_item: "Produk ini belum terdaftar di Stok. Minta Apoteker atau Admin Pusat menambahkannya di Master Item.",
+  product_without_stock_item: "Salah satu produk belum terdaftar atau sudah dihentikan di Stok. Hapus centangnya, atau minta Apoteker atau Admin Pusat mengaturnya di Master Item.",
   "services and products only": "Paket dibeli di Kasir, bukan lewat pilihan ini.",
   "the selection of this visit is confirmed": "Pilihan kunjungan ini sudah dikonfirmasi dan dikirim ke Kasir.",
   "the visit is closed": "Kunjungan sudah selesai.",

@@ -10,7 +10,7 @@ import { CommandError } from "../../../lib/command";
 import { kasirAdditionQueue, visitAdditions, type AdditionQueueRow, type VisitAdditions } from "../../../modules/cashier/additions/additions";
 import { touchUpOptions, type TouchUpOption } from "../../../modules/cashier/discounts/free-work";
 import { type DiscountReason, REASON_LABEL } from "../../../modules/cashier/discounts/reasons";
-import { listControls, type Control, type WaiverComplaint } from "../../../modules/cashier/consultation/consultation";
+import { controlsByPatient, type Control, type WaiverComplaint } from "../../../modules/cashier/consultation/consultation";
 import {
   getReceipt, kasirBranchStaff, kasirCounterItems, kasirInvoice, kasirQueue, kasirSaleAttribution, kasirVisitLines, type BranchStaff, type CounterItem, type KasirInvoice,
   type KasirQueue, type Receipt, type SaleAttribution, type VisitLines,
@@ -36,12 +36,17 @@ import { packageSale, saleVisitNext, visitNext } from "./visit-next";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" }
-  | { kind: "choose"; role: string; branches: { id: string; name: string }[] }; // "Semua Cabang": it asks, and never shows the first branch as if it were all
-type Base = { ctx: RenderedContext; role: string; branches: { id: string; name: string }[] };
+  | { kind: "choose"; role: string; branches: { id: string; name: string; timezone?: string }[] }; // "Semua Cabang": it asks, and never shows the first branch as if it were all
+type Branch = { id: string; name: string; timezone: string };
+type Base = { ctx: RenderedContext; role: string; branches: { id: string; name: string; timezone?: string }[] };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
+const zoneOf = (branches: { id: string; timezone?: string }[], branchId: string | null | undefined) =>
+  branches.find((b) => b.id === branchId)?.timezone ?? "Asia/Jakarta";
+export const receiptZone = async (db: Db, id: string) =>
+  (await db.query<{ tz: string }>(`select b.timezone as tz from receipts r join branches b on (b.tenant_id, b.id) = (r.tenant_id, r.branch_id) where r.id = $1`, [id])).rows[0]?.tz ?? "Asia/Jakarta";
 
 // `one`: a page of one branch; `cabang` is the branch its address names.
-export async function frame<T>(fn: (db: Db, role: string, active: string | null, staffId: string) => Promise<T>, one?: { cabang?: string }): Promise<NotOk | ({ kind: "ok" } & Base & T)> {
+export async function frame<T>(fn: (db: Db, role: string, active: string | null, staffId: string, branches: Branch[]) => Promise<T>, one?: { cabang?: string }): Promise<NotOk | ({ kind: "ok" } & Base & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
@@ -49,9 +54,9 @@ export async function frame<T>(fn: (db: Db, role: string, active: string | null,
   if ((c.actingRole === "manager" || c.actingRole === "fo_cashier") && !c.activeBranchId) return { kind: "no-branch" };
   try {
     return await withTenantContext(await appPool(), c, async (db) => {
-      const branches = (await db.query(`select id, name from branches order by name, id`)).rows as { id: string; name: string }[];
+      const branches = (await db.query(`select id, name, timezone from branches order by name, id`)).rows as Branch[];
       if (one && branches.length > 1 && !pick(one.cabang, c.activeBranchId ?? null)) return { kind: "choose" as const, role: c.actingRole, branches };
-      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, branches, ...(await fn(db, c.actingRole, c.activeBranchId ?? null, c.staffId)) };
+      return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, branches, ...(await fn(db, c.actingRole, c.activeBranchId ?? null, c.staffId, branches)) };
     });
   } catch (e) {
     if (missing(e)) return { kind: "not-found" };
@@ -63,26 +68,28 @@ const pick = (cabang: string | undefined, active: string | null) => (cabang && U
 // E1-08: a consultation row owing the fee may be exempted by a free control of the patient still valid, or by an unused kontrol_gratis
 // complaint (control_list, Kasir readers; 0162 'complaints').
 export type FreeControl = Pick<Control, "id" | "item" | "control_date" | "valid_until">;
-export const loadQueue = (cabang?: string) => frame(async (db, role, active) => {
+export const loadQueue = (cabang?: string) => frame(async (db, role, active, _staffId, branches) => {
   const q = { products: [], ...((await kasirQueue(db, pick(cabang, active))) as Partial<KasirQueue>) } as KasirQueue; // products: 0232 (a database without it has none)
   const controls: Record<string, FreeControl[]> = {};
   const complaints: Record<string, WaiverComplaint[]> = {};
-  for (const r of q.consultation_due ?? []) {
+  const due = q.consultation_due ?? [];
+  const lists = await controlsByPatient(db, due.flatMap((r) => r.patient ? [r.patient.id] : []));
+  for (const r of due) {
     if (!r.patient) continue;
-    const list = await listControls(db, r.patient.id);
+    const list = lists.get(r.patient.id)!;
     controls[r.visit_id] = list.controls.filter((c) => c.state === "scheduled").map(({ id, item, control_date, valid_until }) => ({ id, item, control_date, valid_until }));
     complaints[r.visit_id] = list.complaints ?? [];
   }
   const additions = (await kasirAdditionQueue(db, q.branch.id)) as AdditionQueueRow[];
   const notes = role === "fo_cashier" || role === "manager" ? await unreadNotes(db, q.branch.id) : 0; // MF-3: left by the shift before
   const refunds = PAYERS.has(role) ? await refundsToPay(db, q.branch.id) : 0; // AU-money-9: approved, the patient waits for the money
-  return { q, controls, complaints, additions, notes, refunds, pickups: (await pickups(db, role, q.branch.id)).length };
+  return { q, tz: zoneOf(branches, q.branch.id), controls, complaints, additions, notes, refunds, pickups: (await pickups(db, role, q.branch.id)).length };
 }, { cabang });
 /** Tagihan Terbuka: the bills with something left to pay, each with what was sold on it (AU-money-24). */
-export const loadOpen = (cabang?: string) => frame(async (db, _role, active) => {
+export const loadOpen = (cabang?: string) => frame(async (db, _role, active, _staffId, branches) => {
   const q = (await kasirQueue(db, pick(cabang, active))) as KasirQueue;
   const packages = new Set((await db.query<{ id: string }>(`select invoice_id as id from packages where invoice_id = any($1::uuid[])`, [q.open.map((r) => r.id)])).rows.map((r) => r.id));
-  return { q, open: q.open.map((r): OpenRow => ({ ...r, sold: packages.has(r.id) ? "Paket" : r.visit_id ? "Kunjungan" : "Jual Cepat" })) };
+  return { q, tz: zoneOf(branches, q.branch.id), open: q.open.map((r): OpenRow => ({ ...r, sold: packages.has(r.id) ? "Paket" : r.visit_id ? "Kunjungan" : "Jual Cepat" })) };
 }, { cabang });
 // P09: the old prices of a printed list; before 0284 there are none
 type Reader = Parameters<typeof waitingPickups>[0];
@@ -90,7 +97,7 @@ const listedReady = async (db: Reader) => Boolean((await db.query<{ t: string | 
 const former = async (db: Reader, branch: string, items: string[]) => (items.length && (await listedReady(db)) ? formerPrices(db, branch, [...new Set(items)].slice(0, 200)) : {});
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db, role, active) => {
+  return frame(async (db, role, active, _staffId, branches) => {
     const inv = (await kasirInvoice(db, id)) as KasirInvoice;
     // P3B (0328): paid cosmetics on this bill that the front office itself may hand over now
     const waits = role === "fo_cashier" && active && inv.outstanding === 0 ? inv.lines.flatMap((l) => (l.dispensing && ["queued", "prepared"].includes(l.dispensing.state) ? [l.dispensing.id] : [])) : [];
@@ -108,9 +115,17 @@ export async function loadInvoice(id: string) {
     // P03: what the pharmacist cancelled after it came on this bill, while the bill still asks money for it.
     const fully = inv.state === "issued" && inv.outstanding === 0;
     // 0249: what was taken off this bill after it was issued, per line; money of an item that was taken off is no payment of this bill any more.
-    const taken = Object.fromEntries((await db.query(
-      `select invoice_line_id id, sum(quantity)::int q, sum(cancelled_amount)::bigint c, sum(moved_amount)::bigint m from invoice_line_take_offs where invoice_id = $1 group by 1`, [inv.id])).rows
-      .map((x) => [x.id as string, { quantity: Number(x.q), cancelled: Number(x.c), moved: Number(x.m) }]));
+    const takeOffRows = (await db.query<{ id: string; q: number; c: string; m: string; receipt_id: string | null }>(
+      `select invoice_line_id as id, quantity as q, cancelled_amount::bigint as c, moved_amount::bigint as m, receipt_id from invoice_line_take_offs where invoice_id = $1`, [inv.id])).rows;
+    const taken: Record<string, { quantity: number; cancelled: number; moved: number }> = {};
+    const moves: string[] = [];
+    for (const x of takeOffRows) {
+      const t = taken[x.id] ?? (taken[x.id] = { quantity: 0, cancelled: 0, moved: 0 });
+      t.quantity += Number(x.q);
+      t.cancelled += Number(x.c);
+      t.moved += Number(x.m);
+      if (x.receipt_id) moves.push(x.receipt_id);
+    }
     // Of a visit the reader names the lines; a bill without one (counter, repeat) knows it from its own lines.
     const cancelled = inv.state !== "issued" ? [] : inv.visit_id ? (((await kasirVisitLines(db, inv.visit_id)) as Partial<VisitLines>).stopped ?? []).filter((x) => x.invoice_id === inv.id)
       : inv.lines.filter((l) => l.dispensing?.state === "cancelled" && Number(l.line_total) > (taken[l.id]?.cancelled ?? 0) + (taken[l.id]?.moved ?? 0)).map((l) => ({ line_id: l.id, name: l.name }));
@@ -127,14 +142,15 @@ export async function loadInvoice(id: string) {
     // (`covered`: what Batalkan Item moved on to other items of this bill, so it is no refund; `moves`: the receipts of that step)
     const refunds = (await db.query<{ id: string; state: string; destination: string; amount: number; covered: number }>(`select r.id, r.state, r.destination, r.amount::float8 as amount, coalesce(o.covered_amount, 0)::float8 as covered
       from refunds r left join invoice_line_take_offs o on o.refund_id = r.id where r.invoice_id = $1 and r.state <> 'failed' order by r.requested_at`, [inv.id])).rows;
-    const moves = (await db.query<{ id: string }>(`select receipt_id as id from invoice_line_take_offs where invoice_id = $1 and receipt_id is not null`, [inv.id])).rows.map((x) => x.id);
-    // a package leaves its bill only by Paket & Saldo (package_cancel)
-    const packaged = (await db.query<{ id: string }>(`select invoice_line_id as id from packages where invoice_id = $1 and invoice_line_id is not null`, [inv.id])).rows.map((x) => x.id);
+    // One read for all package facts of this bill: packaged lines, SET-9 min_dp, and package-with-goods bundle flag.
+    const pkgRows = (await db.query<{ id: string | null; state: string; min_dp: string | null }>(
+      `select invoice_line_id as id, state, min_dp from packages where invoice_id = $1`, [inv.id])).rows;
+    const packaged = pkgRows.flatMap((x) => (x.id ? [x.id] : []));
     // Something other than goods on the bill: only a service, or a package of them, can bring a free control.
     const care = Boolean((await db.query(`select 1 from catalog_items where id = any($1::uuid[]) and kind <> 'product' limit 1`, [inv.lines.map((l) => l.item_id)])).rows[0]);
     // SET-9: what the first payment of a package has to be at least; nothing once something was paid
     const minDp = !inv.visit_id && !inv.counter && inv.state === "issued" && inv.outstanding === inv.total
-      ? Number((await db.query(`select min_dp from packages where invoice_id = $1 and state = 'active'`, [inv.id])).rows[0]?.min_dp ?? 0) : 0;
+      ? Number(pkgRows.find((x) => x.state === "active")?.min_dp ?? 0) : 0;
     const { due, lost } = inv.state === "issued" && inv.outstanding > 0 && inv.lines.some((l) => l.promo_code) ? await promoBill(db, inv.id) : { due: [], lost: [] };
     const waiting = inv.state === "issued" ? inv.lines.filter((l) => l.dispensing?.state === "queued") : [];
     // paid lines hold their stock themselves: only an unpaid bill asks whether there is any
@@ -142,7 +158,7 @@ export async function loadInvoice(id: string) {
     const short = shortOf(waiting.map((l) => ({ itemId: l.item_id, quantity: l.quantity })), stock).map((x) => ({ ...x, name: waiting.find((l) => l.item_id === x.itemId)!.name }));
     // MF-6: what the voucher row may name
     const platforms = inv.tenders.some((t) => t.method === "voucher" && t.available) ? (await voucherPlatforms(db)).filter((x) => x.active).map((x) => x.name) : [];
-    return { inv, platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && (await db.query(`select 1 from packages where invoice_id = $1 limit 1`, [inv.id])).rows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
+    return { inv, tz: zoneOf(branches, inv.branch.id), platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && pkgRows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
   });
 }
 export async function loadBillPrint(id: string) {
@@ -151,7 +167,7 @@ export async function loadBillPrint(id: string) {
 }
 export async function loadVisit(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db, role) => {
+  return frame(async (db, role, _active, _staffId, branches) => {
     const v = { later: [], products: [], rebill: [], stopped: [], ...((await kasirVisitLines(db, id)) as Partial<VisitLines>) } as VisitLines; // the lists of 0232
     // The visit's issued tagihan, if any (the server refuses a second ordinary one: visit_already_invoiced), comes with its lines (0224); the
     // arrival time from the Kasir queue of the visit's branch.
@@ -182,7 +198,7 @@ export async function loadVisit(id: string) {
     const made = role === "fo_cashier" && !v.closed && !issued && v.lines.length > 0 ? await madeChoice(db, v.visit_id) : null;
     // what may still be handed out, for the lines that are about to be billed
     const stock: FreeStock = !v.closed && PAYERS.has(role) ? await freeStock(db, v.branch_id, [...v.lines, ...v.products, ...v.rebill].map((x) => x.item_id)) : {};
-    return { v, made, stock, uses, issued, arrived, packages, offers, touchUps, former: old, additions: additions.additions, collectors: staff?.collectors ?? [], covered, next: covered ? await visitNext(db, role, v.visit_id, v.branch_id) : null };
+    return { v, tz: zoneOf(branches, v.branch_id), made, stock, uses, issued, arrived, packages, offers, touchUps, former: old, additions: additions.additions, collectors: staff?.collectors ?? [], covered, next: covered ? await visitNext(db, role, v.visit_id, v.branch_id) : null };
   });
 }
 // P17: before 0253 there are none; the auditor may not read them
@@ -213,6 +229,6 @@ export async function loadReceipt(id: string) {
     const next = inv?.visit_id && inv.state === "issued" && inv.outstanding === 0 ? await visitNext(db, role, inv.visit_id, inv.branch.id) : null;
     // MW-13: a payment for a package offers Kartu Sisa Paket
     const card = inv?.state === "issued" ? (await db.query<{ p: string }>(`select patient_id as p from packages where invoice_id = $1 and state = 'active' limit 1`, [inv.id])).rows[0]?.p ?? null : null;
-    return { r, card, survey: await surveyUrl(db, id), owes: inv?.state === "issued" ? inv.outstanding : 0, next };
+    return { r, tz: await receiptZone(db, id), card, survey: await surveyUrl(db, id), owes: inv?.state === "issued" ? inv.outstanding : 0, next };
   });
 }

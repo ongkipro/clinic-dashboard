@@ -34,3 +34,4 @@ export const REFUSAL: Record<string, string> = {
   diagnosis_forbidden: "Diagnosis hanya diisi dokter.",
   sign_forbidden: "Tanda tangan rekam medis hanya oleh dokter.",
 };
+export const INTAKE_STALE_VERSION = "Belum disimpan. Intake ini sudah berubah sejak halaman ini dibuka, misalnya disimpan dari jendela lain. Salin tulisan yang perlu, lalu tekan Muat Isi Terbaru.";

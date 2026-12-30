@@ -2,10 +2,12 @@
 
 Record only durable implementation changes, validation evidence, and gotchas that the next maintainer needs. Temporary task narration belongs in neither this file nor global memory.
 
-Index (2026-12-01, newest line added 2026-12-23): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
+Index (2026-12-01, newest line added 2026-12-30): sections are appended, so the newest entries are at the END of this file (a 50 KB head read shows only
 M0–M3). Latest sections:
 
-- 2026-12-01 → 2026-12-23 — waves up to 44, wave 35 merged last, then the defect lanes w56–w62 (`HYG-AUDIT-114` to `-120`, not committed)
+- 2026-12-30 — waves 35 and 37 joined, not merged (`0662` to `0668`)
+- 2026-12-27 → 2026-12-30 — pull requests 45 to 62: the December build and what followed it (`0187` to `0661`)
+- 2026-12-01 → 2026-12-23 — waves up to 44, wave 35 merged last, then the defect lanes w56–w62 (`HYG-AUDIT-114` to `-120`, not committed; merged on 27 December)
 - 2026-11-26 → 2026-12-01 — "Catch-up entries (added 2026-12-01, HYG-AUDIT-1 A-13 / A-18)": T-131 `3b8cf198`, staging stack, `9b5f0059`, `e2816b5f`, `034e891c`, NFR-4 fixes, HYG-DEMO-1, `594b2f95` (DEC-136), test fixes `6fad18d0` / `11c7a4df`, `0f4192f9`
 - 2026-11-30 — DEC-135 date, period, month and 24-hour WIB time pickers; input locking
 - 2026-11-30 — DEC-135 dropdown overhaul (`4a2cce46`)
@@ -2605,3 +2607,55 @@ review; no migration and no decision row. Wave 33 is on `main` `cdc0aaf2` (PR #3
   the companion repository's spec corrected where the code was right
   (`02`, `05`, `06`, `07`, `09`, `10`, `12`, `15`, `17`, `18`, `19`, decision register).
 - Open: independent R3 review of the final combined diff, the owner's answers, and permission to commit.
+- Correction (2026-12-30), two statements above are over. "Nothing committed": all seven lanes are in `main` since 27 December
+  ([PR 45](https://github.com/ongkipro/clinic-dashboard/pull/45)). "Two older ledger defects … are still open": migration `0207` repaired both.
+  A package that closes without moving money now posts the VAT it reverses, and a dearer difference that was refunded before its
+  session is no longer recognised as revenue (tests: `tests/accounting/ledger.test.ts`, block "0207"). Entries posted before
+  `0207` were not changed.
+
+## 2026-12-27 → 2026-12-30 — pull requests 45 to 62 (migrations `0187` to `0661`, `DEC-221` to `DEC-385`)
+
+- Written on 30 December from the merges and from the results of the runs named here; nothing was run again for it. The reasons
+  stand in the `DEC-*` rows of `DECISIONS.md`. A line that names no migration has none.
+- [PR 45](https://github.com/ongkipro/clinic-dashboard/pull/45), 27 December (`0187` to `0646`, `DEC-221` to `DEC-367`): the December
+  build in one merge, 4,180 files: the review lanes above, the new look, clinic sites, finance, stock, clinical pages, console.
+- [PR 46](https://github.com/ongkipro/clinic-dashboard/pull/46) and [PR 49](https://github.com/ongkipro/clinic-dashboard/pull/49): only the
+  status text. [PR 47](https://github.com/ongkipro/clinic-dashboard/pull/47): two browser specs that could hang or miss a fold.
+  [PR 48](https://github.com/ongkipro/clinic-dashboard/pull/48): repairs of sixteen faults seen on the merged version.
+- [PR 50](https://github.com/ongkipro/clinic-dashboard/pull/50), 27 December (`0647`, `DEC-368`): the staff's sign-in pages in the clinic's look.
+- [PR 51](https://github.com/ongkipro/clinic-dashboard/pull/51), 27 December (`0648` to `0652`, `DEC-369` to `DEC-373`): time of a treatment
+  plan, one WhatsApp confirmation per booking, a DP on the Halaman Pasien (simulated provider), desk bookings that wait for a DP.
+- [PR 52](https://github.com/ongkipro/clinic-dashboard/pull/52), 27 December (`0653`, `0654`, `DEC-374`, `DEC-375`): the port for a clinic's
+  own WhatsApp, never tried against Meta, and Minta Produk Lagi.
+- [PR 53](https://github.com/ongkipro/clinic-dashboard/pull/53), 27 December (`0655`, `DEC-376`): the owner types in the data of the payment
+  provider; nothing is switched on by it.
+- [PR 54](https://github.com/ongkipro/clinic-dashboard/pull/54), 28 December: the newest flows walked in a browser and repaired.
+- [PR 55](https://github.com/ongkipro/clinic-dashboard/pull/55), 28 December (`0656`, `DEC-377`): Permintaan Pasien shows the bill
+  that was made for a request; a production server refuses to serve without its secrets; tests no longer depend on the hour or the
+  weekday.
+- [PR 56](https://github.com/ongkipro/clinic-dashboard/pull/56), 28 December: Next.js 16.5.3 and seven more packages.
+- [PR 57](https://github.com/ongkipro/clinic-dashboard/pull/57), 28 December (`0657`, `0658`, `DEC-378`): repairs of a UI/UX review of the
+  whole program; dates and times are picked, not typed; a faster Ringkasan Owner.
+- [PR 58](https://github.com/ongkipro/clinic-dashboard/pull/58), 28 December (`0659`, `0660`, `DEC-379` to `DEC-381`): front office cannot see
+  the amount of an imported DP before it is attached; a billing review of KlinikMu can be closed; Sisa Bahan returns and discards in
+  one submit.
+- [PR 59](https://github.com/ongkipro/clinic-dashboard/pull/59), 29 December (`DEC-382`): repairs after a picture review.
+- [PR 60](https://github.com/ongkipro/clinic-dashboard/pull/60), 29 December (`0661`, `DEC-383`): a clinic's payment of its KlinikMu bill that is
+  reported as paid after its attempt had ended is booked, or a person is told.
+- [PR 61](https://github.com/ongkipro/clinic-dashboard/pull/61), 29 December (`DEC-385`): public pages, first round.
+- [PR 62](https://github.com/ongkipro/clinic-dashboard/pull/62), 30 December (`DEC-384`): the console on the shared part library (163 files).
+- Checks: CI of `main` is green at `6adf78cb` (run `52574560181`). The browser specs (114 runs) went through in run
+  `52558192018`; only `po-persetujuan` and `vendor-team` failed there, for reasons in the tests, and both passed after their repair
+  in run `52569318716`. One green run in one go on `main` is still owed; the last one was run `52183170314` (PR 53).
+- Gotcha: a value that a form needs must not stream in after the form. On the lock screen the account field came later than the
+  button, so a quick press with the right password was refused; the planned browser run `52430626701` found it (repaired in PR 59).
+- Gotcha for browser specs: a button that an answer puts under the last press rests for 1.6 seconds (`data-rest`,
+  `src/components/ui/layer-press.ts`). Wait until it is over before the next press.
+
+## 2026-12-30 — waves 35 and 37 joined on one branch (migrations `0662` to `0668`, `DEC-386` to `DEC-397`)
+
+- Not merged. What the branch holds stands in `STATUS.md`, block "Now". The outside review, CI and the browser specs are still to come.
+- Gotcha: a function that two migrations replace must be written again from the newest body. `letter_create` and `letter_options` of `0663`
+  are replaced once more in `0667`; read the last file that creates a function, not the first.
+- Gotcha: a page that posts the amount it showed can be refused with a clear sentence when the amount has changed. The idempotency key alone
+  does not see that: two tabs have two keys.

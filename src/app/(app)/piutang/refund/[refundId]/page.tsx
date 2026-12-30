@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { activeZone } from "../../../active-zone";
 import { FormColumns, FormSection } from "../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
@@ -31,9 +30,9 @@ async function Body({ params, searchParams }: Props) {
   const { lebar } = await searchParams;
   const width = lebar === "58" || lebar === "80" ? lebar : undefined;
   const d = await loadRefund(refundId);
-  const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Refund" />;
   const { f } = d;
+  const tz = f.timezone;
   const name = f.patient?.name ?? "Pasien";
   const payout = f.kind === "balance";
   const writer = d.role !== "auditor";

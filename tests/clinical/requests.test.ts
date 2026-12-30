@@ -155,8 +155,17 @@ describe("scenario PR-45: clinician approves addition", () => {
     const no = JSON.stringify((await h.admin.query(`select * from notifications where subject_id = $1`, [requestId])).rows);
     expect(no).not.toMatch(/rahasia|nasolabial|filler/i);
     const ev = (await h.admin.query(`select type, payload from domain_events where aggregate_id = any($1::uuid[]) order by occurred_at, id`, [[requestId, s.planId]])).rows;
-    expect(ev.map((e) => e.type)).toEqual(expect.arrayContaining(["ClinicalRequestCreated", "ClinicalRequestDecided", "CarePlanUpdated"]));
-    expect(JSON.stringify(ev)).not.toMatch(/rahasia|nasolabial|filler|600000/i);
+    // Only identifiers and workflow codes. A UUID can itself contain the price digits.
+    const plan = { plan_id: s.planId, examination_id: s.examId };
+    const request = { request_id: requestId, visit_id: s.v, plan_id: s.planId, kind: "addition" };
+    expect(ev).toHaveLength(5);
+    expect(ev).toEqual(expect.arrayContaining([
+      { type: "CarePlanCreated", payload: { ...plan, change: "plan_created", patient_id: s.pid } },
+      { type: "CarePlanUpdated", payload: { ...plan, change: "plan_item_added", item_id: s.itemId } },
+      { type: "ClinicalRequestCreated", payload: { ...request, branch_id: A.b1 } },
+      { type: "ClinicalRequestDecided", payload: { ...request, decision: "approved", item_id: it[1].id } },
+      { type: "CarePlanUpdated", payload: { change: "request_applied", plan_id: s.planId, request_id: requestId, item_id: it[1].id } },
+    ]));
     const au = (await h.admin.query(`select action, reason_code, reason from audit_events where object_id = $1 order by seq`, [requestId])).rows;
     expect(au.map((r) => [r.action, r.reason_code])).toEqual(expect.arrayContaining([["settings_change", "clinical_request_created"], ["approval", "clinical_request_approved"]]));
     expect(au.every((r) => r.reason === null)).toBe(true);
@@ -310,7 +319,11 @@ describe("who proposes and decides; projections", () => {
     expect(bl.requests.map((x) => x.id)).toContain(bcReq.requestId);
     expect(bl.requests.map((x) => x.id)).not.toContain(nurseReq.requestId);
     expect(bl.requests.every((x) => x.requested_by === BC.staffId)).toBe(true);
-    expect(JSON.stringify(bl)).not.toMatch(/rahasia|500000|dose_micro/);
+    for (const row of bl.requests) {
+      expect(row.full).toBe(false);
+      for (const field of ["reason", "decision_reason", "dose_micro", "dose_unit", "target_dose_micro", "target_dose_unit", "plan_condition"]) expect(row).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(bl)).not.toMatch(/rahasia|:"?500000\b|dose_micro/);
     expect(await code(as(BC, (db) => getRequest(db, nurseReq.requestId)))).toBe("ERR_NOT_FOUND");
     const bo = await as(BC, (db) => requestOptions(db, s.v));
     expect(JSON.stringify(bo)).not.toMatch(/rahasia|dose_micro|condition/);
@@ -355,7 +368,7 @@ describe("guards, exit, helpers, cross-tenant", () => {
       [A.tenantId, A.b1, s.planId, s.examId, toxin, r.requestId])).rejects.toThrow(/opens present/);
     await expect(h.admin.query(`truncate clinical_requests cascade`)).rejects.toThrow();
     const trig = (await h.admin.query(`select tgname, tgenabled from pg_trigger where tgrelid = 'public.clinical_requests'::regclass and not tgisinternal order by 1`)).rows;
-    expect(trig.map((x) => `${x.tgname}:${x.tgenabled}`)).toEqual(["clinical_requests_guard:A", "clinical_requests_no_truncate:A", "clinical_requests_settle_notices:O", "clinical_requests_tell_proposer:O"]);
+    expect(trig.map((x) => `${x.tgname}:${x.tgenabled}`)).toEqual(["clinical_requests_guard:A", "clinical_requests_no_truncate:A", "clinical_requests_package_sale:A", "clinical_requests_settle_notices:O", "clinical_requests_tell_proposer:O"]);
   });
 
   it("exit reads, never writes; support class; helpers not executable; cross-tenant reads and writes nothing", async () => {

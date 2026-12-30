@@ -61,6 +61,10 @@ export function repliesFor(r: { right: string; verified: boolean; closed: boolea
 }
 
 // KlinikMu's own demo applications (/vendor/pengajuan-demo).
+export const demoFirst = (p: { staff: string; contact: string; clinic: string; emailMissing?: boolean }) => {
+  const who = p.staff.trim() || "tim";
+  return `Halo ${p.contact}, saya ${who} dari KlinikMu. Terima kasih atas pengajuan demo untuk ${p.clinic}. Kami bisa menunjukkan sistemnya pada ${BLANK("pilihan hari dan jam 1")} atau ${BLANK("pilihan hari dan jam 2")} WIB. Mana yang cocok untuk Anda?${p.emailMissing ? " Kalau berkenan, boleh kirim alamat email Owner, supaya kami bisa mengirim tautannya bila nanti lanjut." : ""}`;
+};
 export const demoBefore = (clinic: string, on: Date) =>
   `Halo, ini KlinikMu. Kami masih menyimpan data pengajuan demo dari ${clinic}. Karena sudah 12 bulan sejak status terakhirnya, data itu akan kami hapus pada ${longDay(on)}. Bila Anda ingin data tetap disimpan atau punya pertanyaan, balas pesan ini.`;
 export const demoAfter = (on: Date) =>

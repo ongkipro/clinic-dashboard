@@ -17,3 +17,14 @@ export const lowText = (t: Total) => (t.lowPct === null ? "Belum ada survei" : `
 export const FOLLOWUP: Record<NonNullable<SurveyRow["followup_state"]>, string> = { open: "Tindak lanjut terbuka", done: "Tindak lanjut selesai", dismissed: "Tindak lanjut ditutup" };
 // Marketing sees no identity for non-consented patients (consent_masked); the reader already blanks the name.
 export const who = (r: SurveyRow) => (r.consent_masked ? "Pasien (tanpa persetujuan promosi)" : [r.patient_name, r.patient_mrn].filter(Boolean).join(" · ") || "Pasien");
+
+export function surveyVisitLine(total: number, searched: boolean): string {
+  if (!searched) {
+    return total <= 50
+      ? `${total} kunjungan belum punya survei.`
+      : `Menampilkan 50 kunjungan terbaru dari ${total}. Cari nama atau No. RM untuk yang lain.`;
+  }
+  if (total === 0) return "Tidak ada kunjungan yang cocok. Coba nama lain atau No. RM.";
+  if (total > 50) return `Menampilkan 50 dari ${total} yang cocok. Ketik lebih lengkap untuk mempersempit.`;
+  return `Ditemukan ${total} kunjungan.`;
+}

@@ -5,22 +5,9 @@ import { WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { time, ZONE } from "../../(app)/jadwal/labels";
-import { useEvery5Seconds } from "../../layar-antrean/[token]/refresh";
+import { useAwake, useEvery5Seconds } from "../../layar-antrean/[token]/refresh";
 
 const LATE = 40_000; // past the minute: the server takes the last code for one minute more
-
-function useAwake() {
-  useEffect(() => {
-    let lock: WakeLockSentinel | undefined;
-    const ask = async () => {
-      if (document.visibilityState !== "visible") return;
-      try { lock = await navigator.wakeLock?.request("screen"); } catch { /* the device decides; the screen works without it */ }
-    };
-    void ask();
-    document.addEventListener("visibilitychange", ask);
-    return () => { document.removeEventListener("visibilitychange", ask); void lock?.release().catch(() => {}); };
-  }, []);
-}
 
 export function ScreenCode({ branch, code, now, until, tz, children }: { branch: string; code: string; now: number; until: number; tz: string; children: React.ReactNode }) {
   const { refresh } = useRouter();

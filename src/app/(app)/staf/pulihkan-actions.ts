@@ -31,6 +31,12 @@ const MESSAGES: Record<string, string> = {
   ERR_STEP_UP_REQUIRED: "Masukkan kode autentikator 6 digit yang masih berlaku untuk verifikasi ulang.",
   ERR_IDEMPOTENCY_CONFLICT: SENT_BEFORE,
 };
+const REASONS: Record<string, string> = {
+  new_email: "Email baru belum benar. Contoh: staf@klinik.id.",
+  same_email: "Email baru sama dengan yang sekarang. Kosongkan kalau emailnya tidak diganti.",
+  email_taken: "Email ini tidak bisa dipakai. Minta alamat email lain.",
+  return_first: "Staf ini belum bekerja kembali. Ganti emailnya setelah undangan kembalinya diterima.",
+};
 const UNKNOWN = "Perubahan belum pasti tersimpan. Coba lagi, atau muat ulang untuk melihat keadaannya.";
 
 const KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
@@ -53,7 +59,8 @@ async function keyed<T extends { [k: string]: string }>(
     if (!out.ok) throw out.error;
     return { result: out.result, replayed: out.replayed };
   } catch (e) {
-    if (known(e)) return next({ error: MESSAGES[(e as CommandError).code] ?? MESSAGES.ERR_FORBIDDEN });
+    const reason = (e as { reason?: string }).reason;
+    if (known(e)) return next({ error: (reason && REASONS[reason]) || MESSAGES[(e as CommandError).code] || MESSAGES.ERR_FORBIDDEN });
     return { state: { error: e instanceof CommandError ? MESSAGES[e.code] : unsure(`staf ${command}`, e, UNKNOWN), n: nAfter(p, e) } };
   }
 }
@@ -62,14 +69,16 @@ export async function issueRecoveryAction(p: RecoveryState, f: FormData): Promis
   const next = (s: RecoveryState): RecoveryState => ({ ...s, n: (p.n ?? 0) + 1 });
   const staffId = str(f, "staff");
   const note = str(f, "note");
+  const newEmail = str(f, "new_email").toLowerCase() || null;
   if (!UUID.test(staffId)) return next({ error: MESSAGES.ERR_NOT_FOUND });
   if (f.get("identity_checked") !== "ya") return next({ error: "Centang dulu bahwa Anda sudah memeriksa identitas orangnya secara langsung." });
   if (note.length < 10 || note.length > 300) return next({ error: "Tulis catatan pemeriksaan identitas (10 sampai 300 huruf)." });
+  if (newEmail && (newEmail.length > 254 || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(newEmail))) return next({ error: REASONS.new_email });
   const code = str(f, "totp_code").replace(/\s/g, "");
   const token = newRecoveryToken();
   let proof: unknown = null;
-  const r = await keyed<{ grant: string }>(p, f, "account_recovery_issue", { staff: staffId, note },
-    async (db) => ({ grant: await issueRecovery(db, proof, staffId, note, token) }),
+  const r = await keyed<{ grant: string }>(p, f, "account_recovery_issue", newEmail ? { staff: staffId, note, new_email: newEmail } : { staff: staffId, note },
+    async (db) => ({ grant: await issueRecovery(db, proof, staffId, note, token, newEmail) }),
     async () => {
       const h = await headers();
       const auth = await getAuth();
@@ -83,7 +92,7 @@ export async function issueRecoveryAction(p: RecoveryState, f: FormData): Promis
   // is shown only in this answer (W21 browser run). The detail shows the open link (and Batalkan) on the next load.
   if (r.replayed) return next({ ok: "Tautan pemulihan sudah dibuat sebelumnya dan tidak bisa ditampilkan lagi. Batalkan tautan itu, lalu buat yang baru." });
   return next({
-    ok: `Tautan pemulihan dibuat. Berlaku ${RECOVERY_MINUTES} menit, sekali pakai, dan hanya tampil sekarang.`,
+    ok: `Tautan pemulihan dibuat. Berlaku ${RECOVERY_MINUTES} menit, sekali pakai, dan hanya tampil sekarang.${newEmail ? ` Setelah tautan dipakai, ia masuk dengan email ${newEmail}.` : ""}`,
     link: `${process.env.APP_URL ?? ""}${recoveryPath(token)}`,
   });
 }

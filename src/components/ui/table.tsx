@@ -24,7 +24,7 @@ function openRow(e: React.MouseEvent<HTMLElement>) {
 const FADE = `print:[mask-image:none]! ${TRACK_FADE} [&:has([data-stays])]:[mask-image:none]!`
 
 // containerClassName: a caller whose head sticks replaces the scroll box (DataTable).
-function Table({ className, containerClassName, ...props }: React.ComponentProps<"table"> & { containerClassName?: string }) {
+function Table({ className, containerClassName, scrollLabel, ...props }: React.ComponentProps<"table"> & { containerClassName?: string; scrollLabel?: string }) {
   const box = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     const el = box.current
@@ -42,7 +42,10 @@ function Table({ className, containerClassName, ...props }: React.ComponentProps
     <div
       ref={box}
       data-slot="table-container"
-      className={cn("group/box relative w-full min-w-0 overflow-x-auto", FADE, containerClassName)}
+      className={cn("group/box relative w-full min-w-0 overflow-x-auto", FADE, containerClassName, scrollLabel && "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring")}
+      tabIndex={scrollLabel ? 0 : undefined}
+      role={scrollLabel ? "region" : undefined}
+      aria-label={scrollLabel}
       onClick={openRow}
     >
       <table

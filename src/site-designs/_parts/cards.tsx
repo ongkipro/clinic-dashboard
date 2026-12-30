@@ -130,6 +130,8 @@ export function Portrait({ doctor, size }: PortraitProps) {
           src={doctor.photo.src}
           srcSet={doctor.photo.srcSet}
           sizes={size === "sm" ? "80px" : size === "lg" ? "320px" : "(min-width: 1024px) 260px, 50vw"}
+          loading={size === "lg" ? "eager" : "lazy"}
+          fetchPriority={size === "lg" ? "high" : "auto"}
           alt={doctor.photo.alt}
           className="block h-full w-full object-cover object-top"
         />

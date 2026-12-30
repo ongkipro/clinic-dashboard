@@ -70,20 +70,21 @@ export function AskForm({ ctx, elsewhere, start }: { ctx: RenderedContext; elsew
   );
 }
 
-const useSaid = () => {
+const useSaid = (onOk?: () => void) => {
   const announce = useAnnounce();
-  return useActionState<AskState, FormData>(async (p, f) => { const r = await closeAction(p, f); if (r.ok) announce(r.ok); return r; }, {});
+  return useActionState<AskState, FormData>(async (p, f) => { const r = await closeAction(p, f); if (r.ok) { onOk?.(); announce(r.ok); } return r; }, {});
 };
 /** `rest`: a part was already sent, so only the rest is refused. */
 export function RefuseForm({ ctx, request, who, rest }: { ctx: RenderedContext; request: string; who: string; rest: boolean }) {
-  const [s, act] = useSaid();
+  const [reason, setReason] = useState("");
+  const [s, act] = useSaid(() => setReason(""));
   const [open, setOpen] = useState(false);
   const label = rest ? "Tolak Sisanya" : "Tolak";
   if (!open) return <Button type="button" variant="ghost" aria-label={`${label} permintaan ${who}`} onClick={() => setOpen(true)}>{`${label}…`}</Button>;
   return (
     <form action={act} key={s.n ?? 0} aria-label={`${label} permintaan ${who}`} noValidate className="grid w-full min-w-0 max-w-xl gap-2">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="request" value={request} /><input type="hidden" name="outcome" value="refused" />
-      <Field label="Alasan ditolak">{(c) => <FormInput {...c} name="reason" lock="none" required minLength={3} maxLength={300} placeholder="Contoh: stok kami juga tinggal sedikit" />}</Field>
+      <Field label="Alasan ditolak">{(c) => <FormInput {...c} name="reason" lock="none" required minLength={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: stok kami juga tinggal sedikit" />}</Field>
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <SubmitButton variant="destructive" pendingLabel="Menolak…">Tolak Permintaan</SubmitButton>

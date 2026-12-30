@@ -14,7 +14,8 @@ import type { GuidingPlan } from "../../../modules/commission/commission";
 import { type Asked, answerOf, ANSWERS, INTAKE_QUESTION, isNotKnown, YES } from "../pemeriksaan/safety";
 import { PART } from "../pemeriksaan/section";
 import { FormSegmented } from "../../../components/ui/form-segmented";
-import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER, priorFact } from "./labels";
+import { CHIP_LABEL, CHIP_ORDER, FACT_LABEL, FACT_ORDER, INTAKE_STALE_VERSION, priorFact } from "./labels";
+import { LoadNewest } from "../pemeriksaan/load-newest";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { offeredNow, openFirst, restOf, sellable, tickedAtFirst } from "../../../modules/clinical/exam/plan-state";
@@ -49,7 +50,7 @@ export function OpenIntake({ ctx, visit, label }: { ctx: RenderedContext; visit:
   );
 }
 
-type Draft = { complaint: string | null; facts: Fact[]; reviewedPrior: string[]; chips: string[]; note: string | null };
+type Draft = { complaint: string | null; facts: Fact[]; reviewedPrior: string[]; chips: string[]; note: string | null; version: string; saved: boolean };
 
 // `noAllergy`: the structured allergy value of the "Tidak ada alergi" choice (NO_ALLERGY, passed by the page).
 // `cautions`: every un-cleared prior allergy (0149), shown with the allergy's "Kunjungan lalu" so the BC confirms "same"
@@ -58,6 +59,8 @@ type Draft = { complaint: string | null; facts: Fact[]; reviewedPrior: string[];
 // that says there is none. The BC asks the patient (provisional, NOTES-fu-clinical).
 export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], noAllergy, asked, male, goals, today }: { ctx: RenderedContext; visit: string; intake: string; draft: Draft; history: Fact[]; cautions?: Caution[]; noAllergy: string; asked: Asked[]; male: boolean; goals?: Goals | null; today: string }) {
   const [s, act] = useActionState<IntakeState, FormData>(saveAction, {});
+  const [firstVersion] = useState(draft.version);
+  const shown = s.shown ?? firstVersion;
   const id = useId();
   const prior = new Map(history.map((h) => [h.kind, h]));
   const current = new Map(draft.facts.map((f) => [f.kind, f]));
@@ -68,15 +71,17 @@ export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], 
   // No "same" for a cleared allergy, nor for an answer that was not known. What rule 126 asks is asked at every visit: "same" is offered, never ticked ahead.
   const noSame = (h: Fact) => clearedAllergy(h) || isNotKnown(priorFact(h).text);
   const askAgain = (k: string) => asked.includes(k as Asked);
-  // A history fact starts as "same" when it was reviewed so in the draft, else when nothing new was entered.
+  // A history fact starts as "same" when it was reviewed so in the draft, or when the draft was never saved and the kind is not asked again.
   const [same, setSame] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(FACT_ORDER.map((k) => [k, prior.has(k) && !noSame(prior.get(k)!) && !current.has(k) && (draft.reviewedPrior.includes(prior.get(k)!.id) || draft.facts.length === 0 && !askAgain(k))])));
+    Object.fromEntries(FACT_ORDER.map((k) => [k, prior.has(k) && !noSame(prior.get(k)!) && !current.has(k) && (draft.reviewedPrior.includes(prior.get(k)!.id) || !draft.saved && !askAgain(k))])));
   return (
-    <form action={act} onReset={keepTyped} aria-label="Intake pasien" className="@container grid min-w-0 gap-5">
+    <form action={act} onReset={keepTyped} autoComplete="off" aria-label="Intake pasien" className="@container grid min-w-0 gap-5">
       <ContextFields ctx={ctx} />
       <Key key={`k${s.n ?? 0}`} /><Key key={`s${s.n ?? 0}`} name="send_key" />
       <input type="hidden" name="visit" value={visit} />
       <input type="hidden" name="intake" value={intake} />
+      <input type="hidden" name="kinds" value={kinds.join(",")} />
+      <input type="hidden" name="shown" value={shown} />
       <div className="grid min-w-0 content-start gap-1.5">
         <label htmlFor={`${id}-c`} className={FIELD_LABEL}>Keluhan utama</label>
         <textarea id={`${id}-c`} name="complaint" rows={3} maxLength={1000} defaultValue={draft.complaint ?? ""} placeholder="Tulis keluhan utama dengan kata-kata pasien" className={FIELD_TEXTAREA} />
@@ -148,7 +153,7 @@ export function IntakeForm({ ctx, visit, intake, draft, history, cautions = [], 
         <textarea id={`${id}-n`} name="note" rows={2} maxLength={1000} defaultValue={draft.note ?? ""} placeholder="Tambahkan catatan observasi (opsional)" className={FIELD_TEXTAREA} />
       </fieldset>
       <GoalFields goals={goals} today={today} />
-      <FormNotice answer={s} />
+      <FormNotice answer={s}>{s.error === INTAKE_STALE_VERSION && <LoadNewest />}</FormNotice>
       {/* Drawn from the right, so the main button ends the row; it stays the first in the document, the one Enter presses. */}
       <div className="flex min-w-0 flex-row-reverse flex-wrap gap-2 border-t border-border pt-4 max-md:*:flex-auto">
         <SubmitButton name="intent" value="send" pendingLabel="Mengirim…">Kirim ke Dokter</SubmitButton>

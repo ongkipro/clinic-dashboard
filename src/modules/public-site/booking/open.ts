@@ -24,6 +24,6 @@ export function codeRouteOpen(slot: number, env: Env = process.env): boolean {
 /** Whether online booking works for this clinic: the widget is that of its main address (0425). A clinic without an address yet (a preview) counts as slot 1. */
 export async function onlineBookingOpen(slug: string, db: Parameters<typeof resolveHostName>[1], env: Env = process.env): Promise<boolean> {
   const clinic = await resolveHostName({ kind: "sub", name: slug }, db);
-  const main = clinic && (await resolveHostName(clinic.main, db));
+  const main = clinic ? (clinic.isMain ? clinic : await resolveHostName(clinic.main, db)) : null;
   return codeRouteOpen(main?.slot ?? 1, env);
 }

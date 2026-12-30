@@ -177,6 +177,17 @@ describe("Done-when: merge then unmerge restores both patients with all linked r
   });
 });
 
+describe("possible duplicates at registration", () => {
+  it("keep the order they were asked in, also when one of them was merged into another record", async () => {
+    // by name the order would be the other way round
+    const [surv, dup, other] = [await phoned(A, "Zahra Urut", "+6281211119001"), await phoned(A, "Zahra Urut Ganda", "+6281211119002"), await phoned(A, "Aminah Urut", "+6281211119003")];
+    await as(RO, (db) => mergePatients(db, key(), surv, dup, "Data ganda untuk uji urutan"));
+    const rows = async (ids: string[]) => ((await h.admin.query(`select patient_match_rows($1, $2::uuid[]) r`, [A.tenantId, ids])).rows[0].r as { id: string }[]).map((r) => r.id);
+    expect(await rows([dup, other])).toEqual([surv, other]);
+    expect(await rows([other, dup, surv])).toEqual([other, surv]);
+  });
+});
+
 // The raw rows of the patients (to prove nothing moved): contact points, guardians, consents, appointments, visits.
 async function rowsOf(ids: string[]) {
   const q = async (t: string, col = "patient_id") => (await h.admin.query(`select id, ${col} as p from ${t} where ${col} = any($1) order by id`, [ids])).rows;

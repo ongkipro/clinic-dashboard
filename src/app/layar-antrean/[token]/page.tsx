@@ -47,7 +47,7 @@ async function Screen({ params }: { params: Promise<{ token: string }> }) {
       className={`${size} grid min-h-dvh grid-cols-[minmax(0,1fr)] content-start gap-[clamp(1rem,2.5vh,2rem)] bg-[var(--bg-grouped)] p-[clamp(1rem,2.5vw,3rem)] ${portrait ? "" : "min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"}`}>
       <header className={`flex flex-wrap items-center justify-between gap-x-8 gap-y-3 ${HEAD} ${portrait ? "" : "min-[700px]:col-span-2"}`}>
         <h1 className="m-0 min-w-0 text-[1em] font-bold [overflow-wrap:anywhere]">{feed.branch}</h1>
-        <Refresh voice={feed.voice} current={first ? `${first.number} ${first.room}` : ""} now={new Date().getTime()} tz={feed.timezone} />
+        <Refresh voice={feed.voice} calls={feed.current} now={new Date().getTime()} tz={feed.timezone} />
       </header>
       <section aria-labelledby="dipanggil" className="grid min-w-0 content-start gap-[clamp(0.75rem,1.5vh,1.25rem)]">
         <h2 id="dipanggil" className={`${HEAD} text-[var(--label-2)]`}>Dipanggil</h2>

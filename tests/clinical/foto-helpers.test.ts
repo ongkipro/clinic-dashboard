@@ -1,7 +1,7 @@
 // HYG-AUDIT-43 Foto & Bandingkan pure helpers: grouping by angle (protocol order, newest first, the 12 newest shown), the default compare
 // pair (earliest and latest of one angle), the next angle of a series, and the host paths an action may revalidate.
 import { describe, expect, it } from "vitest";
-import { ANGLE_LABEL, defaultPair, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo, photoBefore } from "../../src/app/(app)/pemeriksaan/_media/labels";
+import { ANGLE_LABEL, defaultPair, documentDate, groupByAngle, HOST_PATH, isPhoto, nextAngle, type Photo, photoBefore } from "../../src/app/(app)/pemeriksaan/_media/labels";
 import { PHOTO_ANGLES } from "../../src/modules/clinical/schema";
 
 let n = 0;
@@ -69,5 +69,13 @@ describe("nextAngle and guards", () => {
     const id = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     for (const p of [`/pemeriksaan/${id}`, `/pendampingan/${id}`, `/pasien/${id}`, `/ruang/${id}`]) expect(HOST_PATH.test(p), p).toBe(true);
     for (const p of [`/kasir/${id}`, `/pasien/${id}/x`, "/pasien/abc", `//evil/${id}`]) expect(HOST_PATH.test(p), p).toBe(false);
+  });
+  it("documentDate rejects impossible dates and dates past today in the branch's time zone", () => {
+    const late = new Date("2026-12-24T16:30:00Z"); // 23:30 WIB (24 Dec) / 00:30 WITA (25 Dec)
+    expect(documentDate("2026-02-31", "Asia/Jakarta", late)).toBeNull();
+    expect(documentDate("2026-12-25", "Asia/Jakarta", late)).toBeNull();
+    expect(documentDate("2026-12-25", "Asia/Makassar", late)?.toISOString()).toBe("2026-12-25T05:00:00.000Z");
+    expect(documentDate("2026-12-24", "Asia/Jakarta", new Date("2026-12-24T07:00:00Z"))?.toISOString()).toBe("2026-12-24T05:00:00.000Z");
+    expect(documentDate("2026-12-25", "Asia/Jakarta", new Date("2026-12-24T07:00:00Z"))).toBeNull();
   });
 });

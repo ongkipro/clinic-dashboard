@@ -115,11 +115,17 @@ describe("the screen in the waiting room", () => {
     const { token } = await w.as(w.MGR, (db) => pairDisplay(db, key(), null, "TV Lobi"));
     const now = async () => (await displayFeed(w.app, token!))!.current.filter((x) => x.number === ticket.number);
     await w.as(w.FO, (db) => callTicket(db, key(), ticket.id, rooms["Ruang Konsul"]));
-    expect(await now()).toEqual([expect.objectContaining({ room: "Ruang Konsul" })]);
+    const first = await now();
+    expect(first).toEqual([expect.objectContaining({ room: "Ruang Konsul", at: expect.any(Number) })]);
+    await new Promise((r) => setTimeout(r, 5));
+    await w.as(w.FO, (db) => callTicket(db, key(), ticket.id, rooms["Ruang Konsul"]));
+    const recall = await now();
+    expect(recall).toEqual([expect.objectContaining({ room: "Ruang Konsul", at: expect.any(Number) })]);
+    expect(recall[0].at).toBeGreaterThan(first[0].at);
     await w.as(w.DOC, (db) => openExam(db, key(), v.visitId));
     expect(await now()).toEqual([]);
     await w.as(w.FO, (db) => callTicket(db, key(), ticket.id, rooms["Ruang Laser"]));
-    expect(await now()).toEqual([expect.objectContaining({ room: "Ruang Laser" })]);
+    expect(await now()).toEqual([expect.objectContaining({ room: "Ruang Laser", at: expect.any(Number) })]);
   });
 });
 

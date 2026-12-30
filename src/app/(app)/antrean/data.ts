@@ -3,7 +3,7 @@
 import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { commercialCatalog } from "../../../modules/catalog/catalog";
-import { type Branch, branchRooms, listBranches, offeredServices } from "../../../modules/org/branches/branches";
+import { type Branch, branchRooms, listBranches } from "../../../modules/org/branches/branches";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Board, queueBoard, roomsToCallTo } from "../../../modules/visits/queue/queue";
@@ -40,8 +40,7 @@ export async function loadAntrean(q: { cabang?: string }): Promise<AntreanData> 
     if (!branch) return { kind: "no-branch" as const };
     const board = await queueBoard(db, pickBranch ? branch.id : null);
     const w = await visitWaitsOrNull(db, branch.id);
-    const offered = new Set(await offeredServices(db, branch.id));
-    const services = (await commercialCatalog(db)).filter((r) => r.kind === "service" && offered.has(r.itemId)).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name }));
+    const services = (await commercialCatalog(db, { servicesAt: branch.id })).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name }));
     return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, branches: pickBranch ? branches : [branch], branch, pickBranch, services, waits: w ? waitsOf(w) : {}, people: w?.people ?? [],
       openPack: PACKAGE_READERS.has(c.actingRole), board: { ...board, rooms: roomsToCallTo(board.rooms, await branchRooms(db, branch.id)) }, facts: await arrivalFactsOrNull(db, branch.id) };
   });

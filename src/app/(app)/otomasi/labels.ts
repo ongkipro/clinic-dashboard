@@ -13,6 +13,7 @@ export const SCENARIOS: [string, string, string][] = [
 export const SCENARIO_LABEL: Record<string, string> = Object.fromEntries([...SCENARIOS.map(([k, l]) => [k, l]), ["ulang_tahun", "Ucapan ulang tahun"], ["ulasan", "Ajakan ulasan"], ["janji_baru", "Konfirmasi janji baru"]]);
 // P27 (rulebook 188): care or promo, and the WhatsApp template each one uses (the names automation_scan_tenant looks for).
 export const HELP: Record<string, string> = {
+  pengingat: "Tambahan yang lebih awal. Pengingat sehari sebelum dan pada hari janji diatur di Pengingat Cabang. Isi 2 hari atau lebih, supaya pasien tidak menerima dua pesan sehari sebelum janji.",
   kepuasan: "Menyebut tanggal kunjungan dan cabang. Berhenti bila pasien menolak pesan.",
   belum_jadwal: "Hanya bila dokter meminta kontrol dan janjinya belum dibuat.",
   rencana: "Promo.", isi_ulang: "Promo. Hanya untuk kosmetik yang lama pakainya sudah diisi di Master Item, bukan obat atau alat.", ulang_tahun: "Promo.",

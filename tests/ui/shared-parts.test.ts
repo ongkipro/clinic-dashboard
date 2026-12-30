@@ -8,8 +8,22 @@ import { LinkTabs } from "../../src/components/ui/link-tabs";
 import { StatusBadge } from "../../src/components/ui/status-badge";
 import { Switch } from "../../src/components/ui/switch";
 import { formatPhone } from "../../src/lib/phone";
+import { DataTable } from "../../src/components/templates/data-table";
+import { pageTabsFor } from "../../src/components/shell/nav";
 
 describe("shared parts", () => {
+  it("keyboard focus lands on the labelled horizontal scroller of a wide list", () => {
+    const out = html(h(DataTable<string>, { caption: "Klinik", rows: ["A"], columns: [
+      { id: "name", label: "Nama", cell: (n) => n }, { id: "link", label: "Tindakan", cell: () => h("a", { href: "/detail" }, "Lihat") },
+    ] }));
+    const scroller = out.match(/<div[^>]*overflow-x-auto[^>]*>/)?.[0];
+    expect(scroller).toMatch(/tabindex="0"/i);
+    expect(scroller).toContain('role="region" aria-label="Klinik"');
+    expect(out.match(/tabindex="0"/gi)).toHaveLength(1);
+  });
+  it("the expense tabs distinguish operating expenses, recurring expenses and petty cash", () => {
+    expect(pageTabsFor("owner", "biaya").map((t) => t.label)).toEqual(["Biaya Operasional", "Biaya Rutin", "Kas Kecil"]);
+  });
   it("Disclosure: a native details with a chevron and its count in the summary", () => {
     const out = html(h(Disclosure, { summary: "Selesai", count: 0, tone: "heading", children: "ISI" }));
     expect(out).toMatch(/^<details[^>]*><summary[^>]*><svg[^>]*chevron-right.*Selesai<span[^>]*> \(0\)<\/span><\/span><\/summary>ISI<\/details>$/);

@@ -5,12 +5,11 @@ import type { Metadata } from "next";
 import { cache, type ReactNode } from "react";
 import { hasBar, SiteFrame } from "../../../site-designs/_parts/frame";
 import { LegalText } from "../../../site-designs/_parts/legal";
-import { renderSitePage } from "../../../site-designs/_render";
+import { type DesignChoice, renderSitePage } from "../../../site-designs/_render";
 import { SiteRoot } from "../../../site-designs/_root";
-import type { PageModel } from "../../../site-designs/_contract";
+import type { PageModel, Picture } from "../../../site-designs/_contract";
 import { appPool } from "../../../modules/org/context/store";
 import type { LegalTemplateKind, PublicSiteDto } from "../../../modules/public-site";
-import { siteDesign } from "../../../modules/public-site/design";
 import { resolveHostName, siteUrl } from "../../../modules/public-site/hosts";
 import { fixedSiteInfo, LEGAL_TITLE } from "../../../modules/public-site/pages";
 import { SHARE_SIZE, sharePictureRef } from "../../../modules/public-site/share-picture";
@@ -40,11 +39,12 @@ export async function urlOf(slug: string): Promise<(path: string) => string> {
 }
 
 /** Title, description, canonical and share data of a page that may be found by search engines. Without a photo the shared link shows the clinic's name on its colour. */
-export async function pageMeta(site: PublicSiteDto, path: string, text: { title: string; description: string }, picture = site.heroPhoto): Promise<Metadata> {
+export async function pageMeta(site: PublicSiteDto, path: string, text: { title: string; description: string }, picture?: Picture | null): Promise<Metadata> {
   const url = await pageUrl(site.slug, path);
   const live = picture ? null : await loadPublicSite(site.slug); // the same read as the page's
-  const name = live?.state === "published" ? sharePictureRef({ slug: site.slug, brand: site.brand, accent: live.look.accent }) : null;
-  const images = !url ? null : picture ? [new URL(picture, url).href] : name && [{ url: new URL(name, url).href, ...SHARE_SIZE, alt: site.brand }];
+  const shown = picture !== undefined ? picture : live?.state === "published" && live.look.cover === "foto" && site.heroPhoto ? { src: site.heroPhoto, alt: `Suasana ${site.brand}` } : null;
+  const name = !shown && live?.state === "published" ? sharePictureRef({ slug: site.slug, brand: site.brand, accent: live.look.accent }) : null;
+  const images = !url ? null : shown ? [{ url: new URL(shown.src, url).href, ...(shown.alt ? { alt: shown.alt } : {}) }] : name && [{ url: new URL(name, url).href, ...SHARE_SIZE, alt: site.brand }];
   return {
     ...text,
     referrer: "no-referrer",
@@ -59,8 +59,7 @@ export function safeJsonLd(data: Record<string, unknown>): string {
 
 /** A page drawn by the clinic's design inside the wrapper no design can leave out. `pixel`: the address of a page that may ask for measuring (PR-39:
     home and branch pages only). */
-export async function DrawnPage({ site, model, ld, pixel }: { site: PublishedSite; model: PageModel; ld?: Record<string, unknown>; pixel?: string }) {
-  const design = await siteDesign(await appPool(), site.slug);
+export function DrawnPage({ site, model, design, ld, pixel }: { site: PublishedSite; model: PageModel; design: DesignChoice; ld?: Record<string, unknown>; pixel?: string }) {
   return (
     <SiteRoot mood={site.look.mood} accent={site.look.accent} bar={hasBar(model.site)} after={pixel && (
       <PublicPixelGate slug={site.slug} pathname={pixel} clinicName={site.dto.brand} metaPixelId={site.metaPixelId} gaMeasurementId={site.gaMeasurementId}
@@ -76,7 +75,7 @@ export async function DrawnPage({ site, model, ld, pixel }: { site: PublishedSit
 export async function FixedPage({ site, kind, children }: { site: PublishedSite; kind: "booking" | "legal"; children: ReactNode }) {
   return (
     <SiteRoot mood={site.look.mood} accent={site.look.accent} bar>
-      <SiteFrame site={fixedSiteInfo(await siteInput(site, false), kind)}>{children}</SiteFrame>
+      <SiteFrame site={fixedSiteInfo(await siteInput(site, kind), kind)}>{children}</SiteFrame>
     </SiteRoot>
   );
 }

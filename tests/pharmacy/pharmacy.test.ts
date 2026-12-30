@@ -184,8 +184,17 @@ afterAll(async () => {
 
 describe("scenario PR-18: automatic list", () => {
   it("two treatments and one product confirmed → the list shows both formulas' materials and the product, no manual entry", async () => {
+    // PR-16: neither the doctor's plan nor the BC's selection may move stock, even between depots.
+    const stock = async () => (await h.admin.query(`select b.id, b.quantity, h.depot_id, h.quantity as held,
+        (select count(*) from stock_movements m where m.tenant_id = b.tenant_id and m.batch_id = b.id) as movements
+      from stock_batches b join batch_holdings h on h.tenant_id = b.tenant_id and h.batch_id = b.id
+      where b.tenant_id = $1 and b.item_id = any($2::uuid[]) order by b.id, h.depot_id`, [A.tenantId, [gel, gloves, serumItem]])).rows;
+    const before = await stock();
+    expect(new Set(before.map((r) => r.id)).size).toBe(4);
     const s = await planned([laser, laser]);
+    expect(await stock()).toEqual(before);
     await as(BC, (db) => confirmSelection(db, key(), s.v, { items: [{ planItemId: s.items[0] }, { planItemId: s.items[1] }, { catalogVersionId: serum, quantity: "2" }] }));
+    expect(await stock()).toEqual(before);
     expect(await steps(s.v)).toEqual({ selection: "done", preparation: "in_progress", dispensing: "in_progress" });
     const list = await as(PH, prepList);
     const mine = list.treatments.filter((t) => t.patient.visit_id === s.v);
@@ -331,14 +340,23 @@ describe("dispensing (CLIN-017, CLIN-018, CD-19)", () => {
     await as(PH, (db) => prepareDispensing(db, key(), d.id));
     const a0 = await stockQty(SERUM_A, APT); const b0 = await stockQty(SERUM_B, APT);
     const k = key();
+    const k2 = key();
     const results = await Promise.allSettled([
       as(PH, (db) => handOver(db, k, d.id, { checks: ALL })),
       as(PH, (db) => handOver(db, k, d.id, { checks: ALL })),
-      as(PH2, (db) => handOver(db, key(), d.id, { checks: ALL })),
+      as(PH2, (db) => handOver(db, k2, d.id, { checks: ALL })),
     ]);
-    expect(results.filter((x) => x.status === "fulfilled").length).toBeGreaterThanOrEqual(1);
+    const phWon = results[0].status === "fulfilled" || results[1].status === "fulfilled";
+    if (phWon) {
+      expect(results[0].status === "fulfilled" && results[1].status === "fulfilled").toBe(true);
+      expect([results[0], results[1]].map((r) => (r as PromiseFulfilledResult<{ replayed: boolean }>).value.replayed).sort()).toEqual([false, true]);
+      expect(results[2]).toMatchObject({ status: "rejected", reason: { code: "ERR_VERSION_CONFLICT" } });
+    } else {
+      expect(results[2]).toMatchObject({ status: "fulfilled", value: { replayed: false } });
+      for (const r of [results[0], results[1]]) expect(r).toMatchObject({ status: "rejected", reason: { code: "ERR_VERSION_CONFLICT" } });
+    }
     expect(await code(as(PH, (db) => handOver(db, key(), d.id, { checks: ALL })))).toBe("ERR_VERSION_CONFLICT");
-    expect((await as(PH, (db) => handOver(db, k, d.id, { checks: ALL }))).replayed).toBe(true);
+    expect((await as(phWon ? PH : PH2, (db) => handOver(db, phWon ? k : k2, d.id, { checks: ALL }))).replayed).toBe(true);
     expect(await code(as(PH, (db) => cancelDispensing(db, key(), d.id, "Terlambat dibatalkan")))).toBe("ERR_VERSION_CONFLICT"); // handed is final
     expect(await code(h.admin.query(`update dispensing_lines set quantity = quantity + 1 where dispensing_id = $1`, [d.id]))).toBe("raw:42501");
     expect(await code(h.admin.query(`delete from dispensing_lines where dispensing_id = $1`, [d.id]))).toBe("raw:42501");

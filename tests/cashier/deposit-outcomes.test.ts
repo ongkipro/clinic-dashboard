@@ -31,6 +31,7 @@ import { unusual } from "../../src/modules/reporting/review/review";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { checkIn, closeVisit } from "../../src/modules/visits/visits";
 import { runOutboxBatch } from "../../src/workers/outbox";
+import { agoToday } from "../support/dates";
 import { addDays, code, dayAt, key, type P, packageWorld, type PackageWorld, why } from "../packages/package-world";
 import { resolveContext } from "../../src/modules/org/identity";
 
@@ -464,7 +465,7 @@ describe("the clinic is the cause, whoever presses the button (P28, question 52;
   it("closed as came and not served, by front office or by the manager as a no-show: the patient chooses here too, and the figures count the clinic (0390)", async () => {
     for (const [p, out] of [[w.FO, "balance"], [w.MGR, "forfeit"]] as const) {
       const b = await lost("left");
-      await guardOff("appointments", () => q(`update appointments set starts_at = now() - interval '1 minute', ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
+      await guardOff("appointments", () => q(`update appointments set starts_at = ${agoToday("1 minute")}, ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
       await seen(await w.visit(b.pid, w.A.b1), w.A.b1);
       const k = key();
       for (let i = 0; i < 2; i++) expect(await w.as(p, (db) => closeVisited(db, k, b.apt, out, "Pasien dilayani dokter lain")), p.role).toEqual({ appointment_id: b.apt, deposit: "waiting" });
@@ -475,7 +476,7 @@ describe("the clinic is the cause, whoever presses the button (P28, question 52;
   });
   it("late, and no time left because the performer is not there: it is not closed as her lateness (0390)", async () => {
     const b = await lost("left");
-    await guardOff("appointments", () => q(`update appointments set starts_at = now() - interval '1 minute', ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
+    await guardOff("appointments", () => q(`update appointments set starts_at = ${agoToday("1 minute")}, ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
     expect(await why(w.as(w.FO, (db) => noRoomToday(db, key(), b.apt)))).toBe("ERR_VERSION_CONFLICT:clinic_cause");
     expect([(await dep(b.d)).state, await apState(b.apt), await w.balance(b.pid)]).toMatchObject(["held", { state: "booked" }, 0]);
   });
@@ -498,7 +499,7 @@ describe("she was here on another visit that day (rulebook 5 and 7)", () => {
   async function sameDay(branch: string, care = true) {
     const pid = await w.patient(w.A, w.A.b1, "Pasien Walk-in");
     const b = await booking(pid, 0);
-    await guardOff("appointments", () => w.h.admin.query(`update appointments set starts_at = now() - interval '1 minute', ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
+    await guardOff("appointments", () => w.h.admin.query(`update appointments set starts_at = ${agoToday("1 minute")}, ends_at = now() + interval '1 day' where id = $1`, [b.apt]));
     const v = await w.visit(pid, branch);
     if (care) await seen(v, branch);
     return { ...b, pid, v };

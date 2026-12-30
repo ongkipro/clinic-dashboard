@@ -1,8 +1,9 @@
 // "Daftar buka klinik" on the Owner home of a clinic that is not live yet (N07): the points the database itself still refuses to go live on
 // (clinic_go_live_points → tenant_go_live_blockers, the source of the vendor's list), in the order to work through them, each with who acts
-// and a link. The setup facts of setup.ts stand under the point they belong to. No wizard: nothing here blocks a page.
+// and a link; and what real_patient_gate still wants before the first real patient, which in production also holds a clinic that is live. The setup facts of setup.ts stand under the point they belong to. No wizard: nothing here blocks a page.
 import type pg from "pg";
 import { agreementText, type EvidenceStatus, register } from "../../../../modules/compliance/compliance";
+import { envOf, realPatientGateStatus } from "../../../../modules/platform/residency";
 import { handlers } from "../../kepatuhan/wording";
 import { guarded } from "./guard";
 import type { SetupItem } from "./setup";
@@ -17,10 +18,19 @@ export type GoLiveRow = {
 /** A paper of the list as Kepatuhan has it: who handles its area, and whether this reader decides the newest file. */
 export type GoLivePapers = Record<string, { status: EvidenceStatus; area: string; mayDecide: boolean; text?: boolean }>; // text: KlinikMu's own text can be taken there
 
-export async function readGoLive(db: pg.ClientBase): Promise<{ codes: string[]; branches: GoLiveBranch[]; papers: GoLivePapers } | null> {
+export async function readGoLive(db: pg.ClientBase, env: Partial<Record<string, string>> = process.env): Promise<{ codes: string[]; branches: GoLiveBranch[]; papers: GoLivePapers } | null> {
   return guarded(db, "go-live", async () => {
-    const codes = (await db.query(`select clinic_go_live_points() as p`)).rows[0]?.p as string[] | null | undefined;
-    if (!codes) return null; // live already
+    const points = (await db.query(`select clinic_go_live_points() as p`)).rows[0]?.p as string[] | null | undefined;
+    const live = !points;
+    const production = envOf(env.DEPLOY_ENV) === "production";
+    if (live && !production) return null; // live already, outside production
+    if (live && production && !(await db.query<{ ok: boolean }>(`select tenant_capability('new_booking') as ok`)).rows[0]?.ok) return null;
+    const gate = await guarded(db, "go-live:gate", () => realPatientGateStatus(db, env));
+    if (live && (!gate || gate.length === 0)) return null;
+    const gateCodes = gate === null
+      ? ["gate:unread"]
+      : production ? gate : gate.filter((c) => c.startsWith("obligation:") && !c.startsWith("obligation:vendor_"));
+    const codes = [...new Set([...(points ?? []), ...gateCodes])];
     const text = await guarded(db, "go-live:agreement", () => agreementText(db));
     const papers = await guarded(db, "go-live:papers", async () =>
       Object.fromEntries((await register(db)).filter((r) => r.scope === "tenant").map((r) => [r.obligationKey, { status: r.status, area: r.area, mayDecide: r.mayDecide, text: r.obligationKey === "processor_agreement_signed" && !!text }])) as GoLivePapers);
@@ -32,9 +42,13 @@ const CLINICAL: Record<string, string> = {
   appointment_responsible_person: "Surat penunjukan Penanggung Jawab Klinik", appointment_pharmacist: "Surat penunjukan apoteker penanggung jawab",
   clinical_authority_matrix: "Daftar kewenangan klinis", sop_incident: "SOP insiden", sop_waste: "SOP limbah medis", sop_downtime: "SOP saat sistem terganggu",
 };
+export const PRIVACY: Record<string, string> = {
+  appointment_dpo: "Penunjukan pejabat pelindungan data",
+  dpia: "Penilaian dampak pelindungan data",
+};
 // Clinic-wide checklist points: which setup facts (by key) belong to each. "KlinikMu" ones have no page of the clinic.
 const POINT: Record<string, { title: string; href?: string; vendor?: string; facts?: (key: string) => boolean }> = {
-  staff_credentials: { title: "Staf dan izin praktiknya", href: "/staf?segmen=kredensial", facts: (k) => /-(staf|kredensial)$/.test(k) },
+  staff_credentials: { title: "Staf dan izin praktiknya", href: "/staf?segmen=kredensial", facts: (k) => /-(staf|kredensial|peran)$/.test(k) },
   entity_tax: { title: "Badan usaha dan pajak", href: "/pengaturan/pajak", facts: (k) => k === "pajak" },
   money_settings: { title: "Uang dan kasir", href: "/pengaturan/uang", facts: (k) => k === "metode-bayar" },
   // What a branch offers and holds can only be chosen once services and items exist, so those facts wait here and not under the branch.
@@ -46,23 +60,32 @@ const POINT: Record<string, { title: string; href?: string; vendor?: string; fac
 // Needed for the first patient but no reason to stay closed: own rows, after the clinic's points and before KlinikMu's.
 const FIRST_PATIENT: Record<string, { title: string; note: string }> = {
   "teks-persetujuan": { title: "Teks persetujuan pasien", note: "Dibaca dan disetujui pasien saat mendaftar. Tidak menahan pembukaan klinik." },
+  "teks-foto": { title: "Teks persetujuan foto klinis", note: "Tanpa teks ini foto sebelum dan sesudah belum bisa diambil. Tidak menahan pembukaan klinik." },
   jadwal: { title: "Jadwal kerja staf", note: "Tanpa jadwal, janji pasien belum bisa dibuat. Tidak menahan pembukaan klinik." },
 };
 // The order in which it can really be done: rooms before services, staff before the services they may do, services before tax and prices are checked.
 // The papers come last of the clinic's own work: they name the staff, and each waits for a second person.
-const ORDER = ["agreement", "start", "branch", "staff_credentials", "catalog", "entity_tax", "money_settings", "clinical", "first_patient", "payment_port", "waba", "satusehat", "other", "vendor"];
+const ORDER = ["agreement", "start", "branch", "staff_credentials", "catalog", "entity_tax", "money_settings", "clinical", "privacy", "first_patient", "payment_port", "waba", "satusehat", "other", "gate", "vendor"];
 const CLINICAL_ORDER = Object.keys(CLINICAL);
+const PRIVACY_ORDER = Object.keys(PRIVACY);
 
 // What the reader does next with a paper. An uploaded one no longer asks for an upload.
 const AGREEMENT = "Minta naskahnya ke KlinikMu, tanda tangani, unggah, lalu setujui.";
-function paperNote(key: string, papers: GoLivePapers): string {
+function paperNote(key: string, papers: GoLivePapers, fallbackArea = "clinical"): string {
   const p = papers[key];
-  const who = handlers(p?.area ?? "clinical");
+  const who = handlers(p?.area ?? fallbackArea);
   if (p?.status === "submitted") return p.mayDecide ? "Sudah diunggah. Periksa isinya, lalu setujui." : `Sudah diunggah. Tinggal disetujui orang lain: ${who}.`;
   if (p?.status === "rejected" || p?.status === "revoked") return "Ditolak atau dicabut; alasannya ada di halamannya. Unggah yang sudah diperbaiki.";
   if (p?.status === "expired") return "Masa berlakunya habis. Unggah yang baru.";
   if (key === "processor_agreement_signed") return p?.text ? "Unduh naskahnya, tanda tangani, unggah, lalu setujui." : AGREEMENT;
   return `Cetak contohnya, lengkapi, tanda tangani, lalu unggah. Setelah itu disetujui ${who}.`;
+}
+
+/** True when only the real-patient gate holds the clinic back (no go-live agreement, checklist or clinical point open). */
+export function heldOnly(rows: readonly GoLiveRow[]): boolean {
+  const codes = rows.flatMap((r) => r.codes);
+  return codes.some((c) => c.startsWith("obligation:") || c.startsWith("residency:") || c.startsWith("gate:"))
+    && !codes.some((c) => c.startsWith("agreement:") || c.startsWith("checklist:") || c.startsWith("clinical:"));
 }
 
 /** The rows in working order, and the setup facts no open point covers (they stay on the setup card; none before the preparation starts). Every code is on exactly one row. */
@@ -93,11 +116,21 @@ export function goLiveRows(codes: readonly string[], branches: readonly GoLiveBr
     const [kind, ...tail] = code.split(":");
     const rest = tail.join(":");
     const [item, branchCode] = rest.split("@");
-    if (kind === "agreement") {
-      add(0, { key: code, title: "Perjanjian Pengolahan Data", who: "Klinik", note: paperNote(rest, papers), href: `/kepatuhan/${rest}`, codes: [code], items: [] });
+    if (kind === "agreement" || (kind === "obligation" && rest === "processor_agreement_signed")) {
+      const key = `agreement:${rest}`;
+      const r = rows.find((x) => x.key === key);
+      if (r) r.codes.push(code);
+      else add(ORDER.indexOf("agreement"), { key, title: "Perjanjian Pengolahan Data", who: "Klinik", note: paperNote(rest, papers, "privacy"), href: `/kepatuhan/${rest}`, codes: [code], items: [] });
     } else if (kind === "clinical") {
       const n = CLINICAL_ORDER.indexOf(rest);
       add(ORDER.indexOf("clinical") + (n < 0 ? 0.9 : n / 10), { key: code, title: CLINICAL[rest] ?? "Dokumen klinis", who: "Klinik", note: paperNote(rest, papers), href: `/kepatuhan/${rest}`, codes: [code], items: [] });
+    } else if (kind === "vendor" || kind === "residency" || (kind === "obligation" && rest.startsWith("vendor_"))) {
+      shared("vendor", "Kesiapan KlinikMu", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
+    } else if (kind === "obligation") {
+      const n = PRIVACY_ORDER.indexOf(rest);
+      add(ORDER.indexOf("privacy") + (n < 0 ? 0.9 : n / 10), { key: code, title: PRIVACY[rest] ?? "Dokumen wajib klinik", who: "Klinik", note: `Tanpa ini pasien asli belum bisa didaftarkan. ${paperNote(rest, papers, "privacy")}`, href: `/kepatuhan/${rest}`, codes: [code], items: [] });
+    } else if (code === "gate:unread") {
+      shared("gate", "Syarat pasien pertama", "Belum bisa dibaca saat ini. Muat ulang halaman ini sebentar lagi.", code);
     } else if (kind === "checklist" && item === "branch_setup") {
       const i = branches.findIndex((x) => x.code === branchCode);
       const b = branches[i];
@@ -108,13 +141,12 @@ export function goLiveRows(codes: readonly string[], branches: readonly GoLiveBr
       if (p.vendor) add(ORDER.indexOf(item), { key: code, title: p.title, who: "KlinikMu", note: p.vendor, codes: [code], items: [] });
       else {
         const items = take((x) => p.facts!(x.key));
-        // "Belum ada staf": the list of permits is empty then; the way on is Undang, on Staf.
-        clinicPoint(ORDER.indexOf(item), code, p.title, items.some((i) => i.key.endsWith("-staf")) ? "/staf" : p.href!, code, items);
+        // "Belum ada staf" or missing roles: the list of permits is empty or roles must be invited on Staf.
+        clinicPoint(ORDER.indexOf(item), code, p.title, items.some((i) => i.key.endsWith("-staf") || i.key.endsWith("-peran")) ? "/staf" : p.href!, code, items);
       }
     } else if (early && code === "checklist:not_seeded") {
-      add(ORDER.indexOf("start"), { key: code, title: "KlinikMu memulai penyiapan", who: "KlinikMu", note: `${codes.some((c) => c.startsWith("agreement:")) ? "Setelah perjanjian disetujui." : "Perjanjian sudah disetujui; kabari KlinikMu bila belum dimulai."} Lalu data cabang, staf, layanan, stok, dan pajak muncul di daftar ini.`, codes: [code], items: [] });
-    } else if (kind === "vendor") shared("vendor", "Kesiapan KlinikMu", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
-    else shared("other", "Pemeriksaan akhir", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
+      add(ORDER.indexOf("start"), { key: code, title: "KlinikMu memulai penyiapan", who: "KlinikMu", note: `${codes.some((c) => c.startsWith("agreement:") || c === "obligation:processor_agreement_signed") ? "Setelah perjanjian disetujui." : "Perjanjian sudah disetujui; kabari KlinikMu bila belum dimulai."} Lalu data cabang, staf, layanan, stok, dan pajak muncul di daftar ini.`, codes: [code], items: [] });
+    } else shared("other", "Pemeriksaan akhir", "Diurus KlinikMu, tidak ada yang perlu Anda isi.", code);
   }
   // Every point ticked, and the clinic still closed: the list says who acts now instead of leaving the page (the line above every page points here).
   if (codes.length === 0) add(ORDER.length, { key: "open", title: "KlinikMu membuka klinik", who: "KlinikMu", note: "Semua syarat sudah lengkap. Setelah dibuka, pasien bisa dilayani. Kabari KlinikMu bila belum juga dibuka.", codes: [], items: [] });

@@ -3,7 +3,7 @@ import { CATEGORY_LABEL } from "../../../../modules/catalog/service/labels";
 import type { Activity, Count, WasteRow } from "../../../../modules/safety/recap";
 import { weighed } from "../../../../modules/safety/recap";
 import { CLASS_LABEL } from "../../keluhan/insiden/labels";
-import { WASTE } from "../../logbook/labels";
+import { READERS as LOGBOOK_READERS, WASTE } from "../../logbook/labels";
 import { ICD10 } from "../../pemeriksaan/labels";
 import { monthName } from "../periods";
 
@@ -28,6 +28,8 @@ export function activityParts(a: Activity): Part[] {
 }
 export const kg = (g: number) => `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(g / 1000)} kg`;
 export const wasteName = (c: string) => WASTE[c] ?? c;
+export const logbookHref = (role: string, branchId: string | null): string | null =>
+  LOGBOOK_READERS.has(role) ? `/logbook?tab=b3_waste${branchId ? `&cabang=${branchId}` : ""}` : null;
 const plain = (g: number) => String(g / 1000); // a spreadsheet reads a point; the head says kg
 export const WASTE_HEAD = ["Bulan", "Jenis limbah", "Sisa awal (kg)", "Masuk (kg)", "Diserahkan (kg)", "Selisih timbang (kg)", "Sisa akhir (kg)"];
 export const activityLines = (a: Activity) => [["Bagian", "Rincian", "Jumlah"], ...activityParts(a).flatMap((p) => p.rows.map((r) => [p.title, r.name, r.n === null ? HIDDEN : String(r.n)]))];

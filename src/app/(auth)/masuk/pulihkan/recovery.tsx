@@ -36,7 +36,7 @@ export function Recovery() {
   if (!token || !info) return <GoneNotice what={GONE_WHAT} ask={answer?.sent && answer.token === token ? GONE_SENT_ASK : GONE_ASK} />;
   return (
     <>
-      <RecoverText name={info.displayName} place={info.clinic ?? "KlinikMu"} />
+      <RecoverText name={info.displayName} place={info.clinic ?? "KlinikMu"} email={info.email} />
       <RecoverForm token={token} email={info.email} onGone={() => setAnswer((a) => (a?.token === token ? { token, info: null, sent: true } : a))} />
     </>
   );

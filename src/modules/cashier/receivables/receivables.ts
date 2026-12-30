@@ -13,7 +13,7 @@ const KNOWN = new Set([
   "ERR_APPROVER_IS_REQUESTER", "ERR_BALANCE_INSUFFICIENT", "ERR_GATE_CLOSED", // the last: VAT on a consultation fee that comes back
 ]);
 const { call, command } = refusals(ReceivableError, KNOWN);
-export { call };
+export { call, command };
 
 // ── Refunds ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -54,28 +54,52 @@ export async function payRefund(db: pg.ClientBase, key: string, refundId: string
 
 // ── Receivables ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export async function convertToReceivable(db: pg.ClientBase, key: string, visitId: string) {
+export async function convertToReceivable(db: pg.ClientBase, key: string, visitId: string, seen?: number) {
   const out = await command<{ receivable_id: string; amount: number }>(db, "receivable_convert", key, { visit_id: visitId },
-    `select receivable_convert($1, $2) as r`, [key, visitId]);
+    `select receivable_convert($1, $2) as r`, async (c) => {
+      if (seen !== undefined) {
+        await lockClinic(c);
+        // Against what the page reads, not the converted sum: a line that waits for its discount is in the first and not in the second (0096).
+        const shown = (await piutang(c, null)).convertible.find((v) => v.visit_id === visitId);
+        if (shown && shown.amount !== seen) throw new ReceivableError("ERR_VERSION_CONFLICT", "conversion_moved");
+      }
+      return [key, visitId];
+    });
   return out.result;
 }
 export type Collection = { method: "cash" | "edc" | "transfer" | "balance" | "qris_manual" | "paylater"; amount: number; cashTendered?: number; details?: Record<string, string> };
-export async function collectReceivable(db: pg.ClientBase, key: string, receivableId: string, c: Collection) {
+export async function collectReceivable(db: pg.ClientBase, key: string, receivableId: string, c: Collection, seen?: number) {
   const p: Record<string, Json> = { method: c.method, amount: c.amount };
   if (c.cashTendered !== undefined) p.cash_tendered = c.cashTendered;
   if (c.details) p.details = c.details;
   const out = await command<{ receipt_id: string; number: string; open: number; change: number }>(db, "receivable_collect", key,
     { receivable_id: receivableId, collect: p }, `select receivable_collect($1, $2, $3::jsonb) as r`, [key, receivableId, JSON.stringify(p)]);
+  // As for receivePayment, the locked result gives the exact remainder before this payment. Throwing rolls back the receipt too.
+  if (seen !== undefined && !out.replayed && out.result.open + c.amount !== seen) throw new ReceivableError("ERR_VERSION_CONFLICT", "receivable_moved");
   return out.result;
 }
-export async function requestWriteOff(db: pg.ClientBase, key: string, receivableId: string, reason: string) {
+// Check the amount in the dialog under the writer lock, only on a new command. A replay must still find its original approval.
+// Missing or RLS-hidden rows fall through so the database definer returns the authoritative ERR_FORBIDDEN / ERR_NOT_FOUND.
+async function checkWriteOff(db: pg.ClientBase, id: string, seen?: number) {
+  if (seen === undefined) return;
+  await lockClinic(db);
+  const r = (await db.query(`select amount - collected_amount - written_off_amount as remaining from receivables where id = $1`, [id])).rows[0];
+  if (r && Number(r.remaining) !== seen) throw new ReceivableError("ERR_VERSION_CONFLICT", "receivable_moved");
+}
+export async function requestWriteOff(db: pg.ClientBase, key: string, receivableId: string, reason: string, seen?: number) {
   const out = await command<string>(db, "receivable_write_off_request", key, { receivable_id: receivableId, reason },
-    `select receivable_write_off_request($1, $2) as r`, [receivableId, reason]);
+    `select receivable_write_off_request($1, $2) as r`, async (c) => {
+      await checkWriteOff(c, receivableId, seen);
+      return [receivableId, reason];
+    });
   return { approvalId: out.result };
 }
-export async function writeOffAsOwner(db: pg.ClientBase, key: string, receivableId: string, reason: string) {
+export async function writeOffAsOwner(db: pg.ClientBase, key: string, receivableId: string, reason: string, seen?: number) {
   const out = await command<{ write_off_id: string; approval_id: string }>(db, "receivable_write_off_owner", key, { receivable_id: receivableId, reason },
-    `select receivable_write_off_owner($1, $2, $3) as r`, [key, receivableId, reason]);
+    `select receivable_write_off_owner($1, $2, $3) as r`, async (c) => {
+      await checkWriteOff(c, receivableId, seen);
+      return [key, receivableId, reason];
+    });
   return out.result;
 }
 

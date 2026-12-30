@@ -6,20 +6,51 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const link = vi.hoisted(() => ({ now: {} as Record<string, unknown> }));
 const at = vi.hoisted(() => ({ published: true, branches: true, whatsapp: ["+6281298765432", "+6281298765433"] as (string | null)[] }));
+const runtime = vi.hoisted(() => ({
+  session: undefined as string | undefined,
+  online: null as Record<string, unknown> | null,
+  onSite: undefined as (() => Promise<void>) | undefined,
+  onCatalog: undefined as (() => Promise<void>) | undefined,
+  onPayments: undefined as (() => Promise<void>) | undefined,
+  onOnline: undefined as (() => Promise<void>) | undefined,
+  buttonLoaded: false,
+  photoEncoderLoaded: false,
+}));
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (runtime.session ? { value: runtime.session } : undefined) }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<object>()), connection: async () => {} }));
+vi.mock("../../src/components/ui/button-element", async (orig) => {
+  runtime.buttonLoaded = true;
+  return orig<typeof import("../../src/components/ui/button-element")>();
+});
+vi.mock("../../src/app/(app)/pemeriksaan/_media/encode", async (orig) => {
+  runtime.photoEncoderLoaded = true;
+  return orig<typeof import("../../src/app/(app)/pemeriksaan/_media/encode")>();
+});
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: vi.fn(async () => (await import("./clinic-host")).hostDb(["klinik-alpha"])) }));
 vi.mock("../../src/modules/crm/aftercare/aftercare", async (orig) => ({ ...(await orig<object>()), aftercarePage: async () => link.now }));
-vi.mock("../../src/modules/clinical/online/checks", async (orig) => ({ ...(await orig<object>()), onlineState: async () => null }));
-vi.mock("../../src/modules/public-site/booking/db", async (orig) => ({ ...(await orig<object>()), getPublicBookingCatalog: async () => ({ state: "open", treatments: [{ slug: "facial" }] }) }));
+vi.mock("../../src/modules/crm/patient-page/page", async (orig) => ({
+  ...(await orig<object>()),
+  payments: async () => { await runtime.onPayments?.(); return []; },
+}));
+vi.mock("../../src/modules/clinical/online/checks", async (orig) => ({
+  ...(await orig<object>()),
+  onlineState: async () => { await runtime.onOnline?.(); return runtime.online; },
+}));
+vi.mock("../../src/modules/public-site/booking/db", async (orig) => ({
+  ...(await orig<object>()),
+  getPublicBookingCatalog: async () => { await runtime.onCatalog?.(); return { state: "open", treatments: [{ slug: "facial" }] }; },
+}));
 vi.mock("../../src/modules/public-site/db", async (orig) => ({
   ...(await orig<object>()),
-  resolvePublicSiteBySlug: async () => (at.published ? {
-    state: "published", look: { mood: "tenang", accent: "#0A6E86" },
-    dto: { oneLine: "Perawatan berbasis evaluasi dokter.", logo: null, sections: { branches: at.branches }, branches: at.whatsapp.map((whatsapp, i) => ({ name: ["Kemang", "Dago"][i], address: ["Jl. Kemang Raya 1", "Jl. Dago 2"][i], whatsapp })) },
-  } : { state: "not_found" }),
+  resolvePublicSiteBySlug: async () => {
+    await runtime.onSite?.();
+    return at.published ? {
+      state: "published", look: { mood: "tenang", accent: "#0A6E86" },
+      dto: { oneLine: "Perawatan berbasis evaluasi dokter.", logo: null, sections: { branches: at.branches }, branches: at.whatsapp.map((whatsapp, i) => ({ name: ["Kemang", "Dago"][i], address: ["Jl. Kemang Raya 1", "Jl. Dago 2"][i], whatsapp })) },
+    } : { state: "not_found" };
+  },
 }));
 const { default: Page } = await import("../../src/app/(public)/aftercare/[token]/page");
 
@@ -31,9 +62,19 @@ const show = async (now: Record<string, unknown>) => {
   return renderToStaticMarkup(await (content.type as (p: object) => Promise<ReactElement>)(content.props));
 };
 const text = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-beforeEach(() => { Object.assign(at, { published: true, branches: true, whatsapp: ["+6281298765432", "+6281298765433"] }); vi.stubEnv("DEPLOY_ENV", "local"); });
+beforeEach(() => {
+  Object.assign(at, { published: true, branches: true, whatsapp: ["+6281298765432", "+6281298765433"] });
+  Object.assign(runtime, { session: undefined, online: null, onSite: undefined, onCatalog: undefined, onPayments: undefined, onOnline: undefined });
+  vi.stubEnv("DEPLOY_ENV", "local");
+});
 
 describe("the frame of the clinic's site (BA-04)", () => {
+  it("before the code it loads neither the client button guard nor the photo encoder", async () => {
+    const html = await show({ ...head, state: "ready" });
+    expect(html).toContain("Kirim Kode");
+    expect(runtime.buttonLoaded).toBe(false);
+    expect(runtime.photoEncoderLoaded).toBe(false);
+  });
   it("name, line and policies of the clinic, all on its own address; no menu, booking or measuring", async () => {
     const html = await show({ ...head, state: "ready" });
     expect(html).toContain(`href="${HOME}/"`);
@@ -113,5 +154,65 @@ describe("the open page", () => {
     const closed = await show({ ...head, state: "verified", page });
     expect(closed).not.toContain("/booking");
     expect(text(closed)).toContain("Tulis ke klinik untuk membuat jadwal.");
+  });
+  it("each upcoming appointment offers Simpan ke Kalender pointing to its checked .ics route; unverified never does (10)", async () => {
+    const apptId = "0193a000-0000-7000-8000-000000000099";
+    const tok = "A".repeat(43);
+    const open = await show({
+      ...head,
+      state: "verified",
+      page: {
+        ...page,
+        appointments: [{
+          id: apptId,
+          starts_at: "2027-01-05T03:00:00Z",
+          timezone: "Asia/Jakarta",
+          service: "Facial Rahasia",
+          branch: "Dago",
+          address: "Jl. Dago 2",
+          map_url: "https://maps.example.test/dago",
+          state: "booked",
+          hold_until: null,
+          can: "self",
+          limit_hours: 24,
+          deposit: null,
+          asked: null,
+          before: { text: null, days: null },
+        }],
+      },
+    });
+    expect(open).toContain(`href="/aftercare/${tok}/kalender/${apptId}"`);
+    expect(open).toContain("Simpan ke Kalender");
+    expect(await show({ ...head, state: "ready" })).not.toContain("Simpan ke Kalender");
+  });
+  it("reads site, booking status, payments, and online checks concurrently on an open patient page", async () => {
+    runtime.session = "sess-parallel";
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const mark = (name: string) => () => { started.push(name); return gate; };
+    runtime.onSite = mark("site");
+    runtime.onCatalog = mark("catalog");
+    runtime.onPayments = mark("payments");
+    runtime.onOnline = mark("online");
+
+    const pending = show({ ...head, state: "verified", page });
+    await new Promise((r) => setTimeout(r, 20));
+    const concurrent = [...started];
+    release();
+    await pending;
+
+    expect(concurrent).toEqual(expect.arrayContaining(["site", "catalog", "payments", "online"]));
+  });
+  it("draws the urgent phone banner and closed online-check disclosure without loading the photo encoder", async () => {
+    runtime.online = {
+      why: null, hours: 24,
+      sent: [{ id: "c1", complaint: "Bengkak", at: "2026-12-28T03:00:00Z", timezone: "Asia/Jakarta", photos: 1, red: true, called: false, answers: [] }],
+    };
+    const html = await show({ ...head, state: "verified", page });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(html).toContain("Telepon Klinik");
+    expect(html).toContain("Kirim Cek Baru");
+    expect(runtime.photoEncoderLoaded).toBe(false);
   });
 });

@@ -8,7 +8,14 @@ export type ItemState = {
   ready: boolean; // the treatment room would start it today as far as the money goes
   sessions: number; // free sessions of the patient's packages for this service
 };
-type Row = { id: string; stage: number; kind: string; qty: number; refused?: true; held?: true; rx?: true; once?: true; state?: ItemState };
+export type OffReason = "service_not_here" | "item_stopped" | "package_not_sold_now";
+export const OFF_LABEL: Record<OffReason, string> = {
+  service_not_here: "Belum tersedia di cabang ini",
+  item_stopped: "Dihentikan di Stok",
+  package_not_sold_now: "Tidak dijual",
+};
+export const OFF_HINT = "Layanan yang belum tersedia di cabang ini, produk yang dihentikan, dan paket yang tidak dijual lagi tidak ditampilkan.";
+type Row = { id: string; stage: number; kind: string; qty: number; refused?: true; held?: true; rx?: true; once?: true; off?: OffReason; state?: ItemState };
 
 export const restOf = (i: Pick<Row, "qty" | "state">) => (i.state ? i.state.rest : i.qty);
 /** Every session or piece of it was given: it is history of the plan, not something to do, to advise on or to take out. */
@@ -21,7 +28,7 @@ export const stageNow = (items: Row[]) => Math.min(...items.filter((i) => sellab
 /** The quantity the choice form starts with: the rest, but one time of a course (0641) and when a package session can pay it, since a visit gives one time (0638). */
 export const offeredNow = (i: Pick<Row, "kind" | "qty" | "state" | "once">, session = false) => (i.kind === "service" && (i.once || session || !!i.state?.sessions) ? 1 : restOf(i) || 1);
 /** Ticked when the form opens: the rest of the present stage, unless a session of a package the patient has can pay it. */
-export const tickedAtFirst = (i: Row, items: Row[]) => sellable(i) && restOf(i) > 0 && i.stage === stageNow(items) && !(i.state?.sessions && i.kind === "service");
+export const tickedAtFirst = (i: Row, items: Row[]) => sellable(i) && !i.off && restOf(i) > 0 && i.stage === stageNow(items) && !(i.state?.sessions && i.kind === "service");
 
 /** What is still to be sold first; the lines that could only be bought again stand under them. */
 export const openFirst = <T extends Pick<Row, "qty" | "state">>(items: T[]) => [...items.filter((i) => restOf(i) > 0), ...items.filter((i) => restOf(i) <= 0)];

@@ -16,6 +16,7 @@ import { batchWatch, receiveStock, saveItem, holdBatch, stockContext } from "../
 import { setServices } from "../../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { packageContents, setPackageContents } from "../../../src/modules/packages/packages";
+import { setPackageSale } from "../../../src/modules/packages/on-sale";
 import { packageSharing, setPackageSharing } from "../../../src/modules/packages/sharing/sharing";
 import { enableMockPort } from "../../../src/modules/payments/payments";
 import { mergeCheck, mergePatients, mergesOf, mergeView, unmergePatients, unmergeWithMoney } from "../../../src/modules/patients/merge/merge";
@@ -256,7 +257,10 @@ export default defineCases(
       // flip B's current switch each run so the positive control always records a change
       const now = (await env.owner.query(`select enabled from package_sharing where tenant_id = $1 and item_id = $2 order by version desc limit 1`, [env.victim.tenantId, v.pkg])).rows[0]?.enabled === true;
       const sharing = await outcome(mine(env, "owner", (db) => setPackageSharing(db, k(), v.pkg, !now, "Uji isolasi berbagi")));
-      return { attempts: { sharing }, body: { sharing, pkg: sharing === "done" ? v.pkg : null } };
+      const onSale = (await env.owner.query(`select on_sale from package_sale_switches where tenant_id = $1 and item_id = $2 order by version desc limit 1`, [env.victim.tenantId, v.pkg])).rows[0]?.on_sale !== false;
+      const sale = await outcome(mine(env, "owner", (db) => setPackageSale(db, k(), v.pkg, !onSale, "Uji isolasi penjualan")));
+      if (sale === "done" && onSale) await mine(env, "owner", (db) => setPackageSale(db, k(), v.pkg, true, "Uji isolasi jual lagi"));
+      return { attempts: { sharing, sale }, body: { sharing, sale, pkg: sharing === "done" && sale === "done" ? v.pkg : null } };
     } },
   { kind: "action", id: "app/(app)/stok/depot/actions", marker: (env) => seeded.get(env.victim.tenantId)?.depot ?? "",
     async run(env) {

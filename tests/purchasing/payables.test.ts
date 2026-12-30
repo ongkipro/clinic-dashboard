@@ -380,7 +380,6 @@ describe("authority, readers, guards", () => {
     expect((await as(FIN, (db) => db.query(`select id from supplier_invoices where id = $1`, [invoiceId]))).rows.length).toBe(1);
     expect((await as(BFIN, (db) => db.query(`select id from supplier_invoices where id = $1`, [invoiceId]))).rows.length).toBe(0);
     expect(await code(as(PH, (db) => db.query(`select unit_price from purchase_order_lines limit 1`)))).toBe("raw:42501");
-    expect((await as(PH, (db) => db.query(`select ordered_qty from purchase_order_lines limit 1`))).rows.length).toBeGreaterThanOrEqual(0);
     expect(await code(as(BFIN, (db) => recordPayment(db, key(), B.b1, { supplierId: SUP, amount: 1, method: "cash", paidOn: day(0), allocations: [{ invoiceId }] })))).toBe("ERR_NOT_FOUND");
     expect(await code(as(PHB2, (db) => listReceipts(db, A.b1)))).toBe("ERR_NOT_FOUND");
     const ctx = await as(PH, purchasingContext);
@@ -398,6 +397,12 @@ describe("authority, readers, guards", () => {
     // Review 2665ab81 P3: a non-positive or over-precise receipt quantity is an input error before any PO line counts.
     const { poId: pq } = await as(PUR, (db) => savePurchaseOrder(db, key(), null, { supplierId: SUP, branchId: A.b1, lines: [{ itemId: item, quantity: "5", unitPrice: 1 }] }));
     await as(PUR, (db) => sendPurchaseOrder(db, key(), pq));
+    const quantities = async (p: P) => (await as(p, (db) => db.query(
+      `select po_id, ordered_qty::int as qty from purchase_order_lines where po_id in ($1, $2)`, [pq, otherPo],
+    ))).rows;
+    expect(await quantities(PH)).toEqual([{ po_id: pq, qty: 5 }]);
+    expect(await quantities(PHB2)).toEqual([{ po_id: otherPo, qty: 1 }]);
+    expect(await quantities(BFIN)).toEqual([]);
     for (const q of ["0", "-1", "1.00001"]) {
       const raw = (await as(PH, (db) => db.query(`select goods_receipt_record($1, null, $2::jsonb)`,
         [`k-q-${crypto.randomUUID()}`, JSON.stringify({ supplier_id: SUP, po_id: pq, lines: [{ item_id: item, batch_no: "Q-1", expiry: day(100), quantity: q }] })]).then(() => "ok", (e) => e.code)));

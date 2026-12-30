@@ -23,7 +23,7 @@ import { listTargets } from "../../../../modules/commission/targets/targets";
 import { listItems } from "../../../../modules/inventory/stock";
 import { listPurchaseOrders } from "../../../../modules/purchasing/payables/payables";
 import { listComplaints } from "../../../../modules/clinical/complaints/complaints";
-import { calendar } from "../../../../modules/scheduling/appointments/appointments";
+import { type Calendar, calendar } from "../../../../modules/scheduling/appointments/appointments";
 import { settingValue } from "../../../../modules/settings/settings";
 import { localDate } from "../../../../modules/tax/policy";
 import { STEP_COLUMNS, today as visitsToday, unpaid, type Visit } from "../../../../modules/visits/visits";
@@ -43,15 +43,16 @@ const ON_BOOK = new Set(["booked", "confirmed", "arrived", "no_show"]); // held,
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 // `role`: the acting role, for readers that need it (the approvals inbox decides by role); omitted → that widget stays "Belum tersedia".
-export async function readBranchSummary(db: pg.ClientBase, branchId: string, role?: Role): Promise<Raw> {
+// `prefetched`: today + timezone + 7-day calendar already read by readBranchToday in the same transaction (avoids reading branches + appointments_window twice).
+export async function readBranchSummary(db: pg.ClientBase, branchId: string, role?: Role, prefetched?: { tz: string; today: string; win: Calendar }): Promise<Raw> {
   // the branch's local day (branches is readable to every tenant member; an id of another tenant reads nothing → not found)
-  const b = (await db.query<{ tz: string; today: string }>(
+  const b = prefetched ?? (await db.query<{ tz: string; today: string }>(
     `select timezone tz, to_char((clock_timestamp() at time zone timezone)::date, 'YYYY-MM-DD') today from branches where id = $1`, [branchId])).rows[0];
   if (!b) throw new CommandError("ERR_NOT_FOUND");
   const today = b.today, tomorrow = addDay(today, 1), monthFrom = `${today.slice(0, 7)}-01`;
   const hourOf = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: b.tz });
 
-  const win = await part(db, () => calendar(db, branchId, today, tomorrow));
+  const win = prefetched ? prefetched.win : await part(db, () => calendar(db, branchId, today, tomorrow));
   const k15 = await part(db, () => kpi(db, { kpi: "k15", from: tomorrow, to: tomorrow, branchId, detail: true }));
   const k18 = await part(db, () => kpi(db, { kpi: "k18", from: monthFrom, to: today, branchId }));
   const board = await part(db, () => visitsToday(db, branchId));

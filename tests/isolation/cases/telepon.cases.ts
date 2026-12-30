@@ -84,6 +84,7 @@ async function victim(env: IsolationEnv): Promise<V> {
     } as never, "Layanan uji isolasi"));
     if (p.approvalId) await of("facility_head", (db) => (db as never as { query: (q: string, v: unknown[]) => Promise<unknown> }).query(`select approval_decide($1, true, null)`, [p.approvalId]));
     const item = (await env.owner.query(`select item_id from catalog_versions where id = $1`, [p.versionId])).rows[0].item_id as string;
+    await env.owner.query(`insert into branch_services (tenant_id, branch_id, item_id) select $1, $2, $3 where exists (select 1 from branch_services where tenant_id = $1 and branch_id = $2) on conflict do nothing`, [t, b, item]);
     const source = `Sumber Rahasia ${t.slice(0, 8)}`;
     await of("facility_head", (db) => setIntervalRule(db, k(), item, { minDays: 28, moments: [{ day: 1, by: "telepon" }, { day: 14, by: "kontrol" }], source, from: day(0), seen: null }));
     s = { version: p.versionId, item, source };

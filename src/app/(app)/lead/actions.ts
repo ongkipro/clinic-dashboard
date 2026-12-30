@@ -227,9 +227,13 @@ export async function followupAction(p: LeadState, f: FormData): Promise<LeadSta
     if (!OUTCOMES.includes(outcome) || (outcome === "lainnya" && note.length < 3)) return stay(p, { error: REASON.outcome, values: keep(f) });
     const again = outcome === "tidak_merespons" ? str(f, "next_on") : "";
     if (again && !DATE.test(again)) return stay(p, { error: REASON.due_on, values: keep(f) });
+    const also = f.getAll("also").filter((x): x is string => typeof x === "string" && UUID.test(x));
+    if (!again && also.length > 20) return stay(p, { error: "Pilih paling banyak 20 tugas lain untuk ditutup sekaligus.", values: keep(f) });
+    const retryNote = ["Tidak merespons", note].filter(Boolean).join(". ");
+    if (again && [...retryNote].length > 500) return stay(p, { error: "Untuk menghubungi lagi, tulis catatan maksimal 483 karakter.", values: keep(f) });
     // Nobody answered: with a day the task stays and comes back then, as Catat Kontak of a lead does. Without one it is closed.
-    u = again ? { action: "snooze", dueOn: again, note: ["Tidak merespons", note].filter(Boolean).join(". ") }
-      : { action: "done", outcome: outcome as DoneOutcome, note: note || undefined, also: f.getAll("also").filter((x): x is string => typeof x === "string" && UUID.test(x)).slice(0, 20) };
+    u = again ? { action: "snooze", dueOn: again, note: retryNote }
+      : { action: "done", outcome: outcome as DoneOutcome, note: note || undefined, also };
   } else if (action === "dismiss") {
     if (note.length < 3) return stay(p, { error: REASON.note, values: keep(f) });
     u = { action: "dismiss", note };
@@ -287,12 +291,11 @@ export async function campaignAction(p: LeadState, f: FormData): Promise<LeadSta
 }
 
 // Survei Kepuasan (19:170, PR-78; HYG-AUDIT-22): Catat Survei records one score 1–5 for a closed visit (survey_record: owner, central CS,
-// manager at its branches). Keyed; a score ≤ 2 opens the branch manager's follow-up in the same transaction, ≥ 4 marks it review-eligible.
+// manager at its branches). Keyed; a score ≤ 2 opens the branch manager's follow-up in the same transaction; review invitations never depend on a score (DEC-237).
 export async function surveyAction(p: LeadState, f: FormData): Promise<LeadState> {
   const visit = str(f, "visit");
   const score = Number(str(f, "score"));
   if (!UUID.test(visit) || !Number.isInteger(score) || score < 1 || score > 5) return stay(p, { error: REASON.survey, values: keep(f) });
-  const ok = score <= 2 ? "Survei dicatat. Skor rendah: tindak lanjut dibuat untuk manajer cabang."
-    : score >= 4 ? "Survei dicatat. Pasien layak diminta ulasan." : "Survei dicatat.";
+  const ok = score <= 2 ? "Survei dicatat. Skor rendah: tindak lanjut dibuat untuk manajer cabang." : "Survei dicatat.";
   return run(p, f, (db, key) => recordSurvey(db, key, { visitId: visit, score: score as SurveyScore }), ok, true, "/lead/survei");
 }

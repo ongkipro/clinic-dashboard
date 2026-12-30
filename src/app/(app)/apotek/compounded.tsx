@@ -3,8 +3,8 @@ import type { Compounding } from "../../../modules/pharmacy/pharmacy";
 import { amount, when } from "../ruang/sisa/labels";
 import { date, FORM_LABEL, STORE_LABEL } from "./labels";
 
-export function Compounded({ c, unit }: { c: Compounding; unit: string }) {
-  const rows: [string, string][] = [["Dibuat", `${when(c.at)}${c.by ? `, ${c.by}` : ""}`], ["Jumlah", amount(Number(c.quantity), unit)], ...(c.form ? [["Bentuk sediaan", FORM_LABEL[c.form] ?? c.form] as [string, string]] : []), ["Nomor racikan", c.batch_no], ["Batas pakai", date(c.use_by)],
+export function Compounded({ c, unit, tz }: { c: Compounding; unit: string; tz: string }) {
+  const rows: [string, string][] = [["Dibuat", `${when(c.at, tz)}${c.by ? `, ${c.by}` : ""}`], ["Jumlah", amount(Number(c.quantity), unit)], ...(c.form ? [["Bentuk sediaan", FORM_LABEL[c.form] ?? c.form] as [string, string]] : []), ["Nomor racikan", c.batch_no], ["Batas pakai", date(c.use_by)],
     ...(c.use_by_reason ? [["Alasan batas pakai", c.use_by_reason] as [string, string]] : []), ["Simpan", STORE_LABEL[c.storage]], ["Diserahkan paling lambat", date(c.hand_by)]];
   return (
     <div className="grid min-w-0 gap-3 text-sm">

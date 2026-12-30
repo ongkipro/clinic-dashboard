@@ -29,11 +29,11 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
         <DrawerHeader>
           <DrawerTitle>Pulihkan Akses</DrawerTitle>
           <DrawerDescription>
-            Untuk {name} yang lupa kata sandi atau kehilangan aplikasi autentikator. Tautan pemulihan mengganti kata sandi, menghapus
+            Untuk {name} yang lupa kata sandi, kehilangan aplikasi autentikator, atau perlu email masuk baru. Tautan pemulihan mengganti kata sandi, menghapus
             autentikator lama dan kode cadangan, lalu mengakhiri semua sesinya.
           </DrawerDescription>
         </DrawerHeader>
-        <form action={action} className="grid min-h-0 gap-4 overflow-y-auto px-4">
+        <form action={action} onReset={(e) => e.preventDefault()} className="grid min-h-0 gap-4 overflow-y-auto px-4">
           <input type="hidden" name="staff" value={staffId} />
           <ContextFields ctx={ctx} />
           <Key key={`k${state.n ?? 0}`} />
@@ -58,8 +58,13 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
                   placeholder="Contoh: bertemu langsung di cabang, KTP dicocokkan" />
               </label>
               <label className={field}>
+                <span className={FIELD_LABEL}>Email masuk baru (opsional)</span>
+                <input type="email" name="new_email" maxLength={254} autoComplete="off" className={FIELD_INPUT} placeholder="Contoh: staf@klinik.id" />
+                <span className="text-sm text-muted-foreground">Isi hanya kalau emailnya diganti. KlinikMu tidak mengirim email: berikan tautannya langsung kepada orangnya.</span>
+              </label>
+              <label className={field}>
                 <span className={FIELD_LABEL}>Kode autentikator Anda</span>
-                <FormInput name="totp_code" lock="digitCode" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" placeholder="6 digit"
+                <FormInput key={`c${state.n ?? 0}`} name="totp_code" lock="digitCode" maxLength={6} autoComplete="one-time-code" pattern="[0-9]{6}" placeholder="6 digit"
                   className="max-w-48 tabular-nums" />
                 <span className="text-sm text-muted-foreground">Dari aplikasi autentikator di ponsel Anda (verifikasi ulang).</span>
               </label>
@@ -78,7 +83,7 @@ export function IssueRecovery({ staffId, name, ctx }: { staffId: string; name: s
   );
 }
 
-export function CancelRecovery({ grantId, staffId, until, ctx }: { grantId: string; staffId: string; until: string; ctx: RenderedContext }) {
+export function CancelRecovery({ grantId, staffId, until, newEmail, ctx }: { grantId: string; staffId: string; until: string; newEmail?: string | null; ctx: RenderedContext }) {
   const [state, action, pending] = useActionState<RecoveryState, FormData>(cancelRecoveryAction, {});
   return (
     <form action={action} className="grid gap-2">
@@ -87,6 +92,7 @@ export function CancelRecovery({ grantId, staffId, until, ctx }: { grantId: stri
       <ContextFields ctx={ctx} />
       <Key key={`k${state.n ?? 0}`} />
       <p className="m-0 text-sm">Ada tautan pemulihan yang berlaku sampai {until}.</p>
+      {newEmail && <p className="m-0 text-sm [overflow-wrap:anywhere]">Setelah dipakai, email masuknya menjadi {newEmail}.</p>}
       <ConfirmSubmit key={state.n ?? 0} label="Batalkan Tautan" variant="outline" pending={pending}
         ask="Batalkan tautan pemulihan? Tautan itu tidak bisa dipakai lagi; untuk memulihkan akses perlu tautan baru." />
       <FormNotice answer={state} />

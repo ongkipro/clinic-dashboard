@@ -59,7 +59,7 @@ export function waitsOf(w: Waits): Record<string, Wait> {
     const rest = busy.map((x) => x.from + x.minutes! * MIN - now).map((ms) => Math.max(ms, 5 * MIN)); // over time already: five minutes more
     const own = v.startsAt ? v.startsAt.getTime() + p.late * MIN : 0; // nobody is called before the hour she booked
     const ahead = first.reduce((n, x) => n + minutesFor(x, p.id)! * MIN, 0);
-    const from = Math.max(begins + Math.max(0, ...rest) * 0.8 + ahead * 0.8, busy.length + first.length === 0 ? own : 0);
+    const from = Math.max(begins + Math.max(0, ...rest) * 0.8 + ahead * 0.8, own);
     const to = Math.max(begins + Math.max(0, ...rest) * 1.2 + ahead * 1.2 + later.reduce((n, c) => n + c.minutes! * MIN, 0), own) + 10 * MIN;
     const range = { from: Math.max(0, Math.floor((from - now) / MIN / 5) * 5), to: Math.ceil((to - now) / MIN / 5) * 5 };
     out[v.id] = { ...base, waiting: true, what, estimated: true, ahead: first.length, range: range.to > FAR ? null : range };

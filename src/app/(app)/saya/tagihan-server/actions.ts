@@ -26,6 +26,7 @@ const COPY: Record<string, string> = {
   attempt_open: "Masih ada pembayaran yang menunggu kepastian. Gunakan instruksi yang sudah ada. Bila batas bayarnya sudah lewat, bayar lewat transfer bank atau hubungi KlinikMu.",
   invoice_closed: "Tagihan ini sudah selesai. Muat ulang halaman.",
   nothing_payable: "Tidak ada sisa yang perlu dibayar.",
+  payable_changed: "Jumlah yang harus dibayar berubah. Muat ulang halaman untuk melihat nominal terbaru, lalu coba lagi.",
   channel_unavailable: "Metode bayar ini sedang tidak tersedia. Pilih metode lain.",
 };
 const CODE: Record<string, string> = {
@@ -46,6 +47,9 @@ export async function bayarAction(p: BayarState, f: FormData): Promise<BayarStat
   const channel = str(f, "channel");
   if (!UUID.test(key)) return next(p, { channel, error: CODE.ERR_VERSION_CONFLICT });
   if (!UUID.test(invoice) || !/^[A-Z0-9_]{2,20}$/.test(channel)) return stay(p, { channel, error: "Pilih metode bayar." });
+  const seenRaw = str(f, "seen");
+  const seen = f.has("seen") ? (/^\d{1,13}$/.test(seenRaw) ? Number(seenRaw) : NaN) : undefined;
+  if (seen !== undefined && !Number.isSafeInteger(seen)) return stay(p, { channel, error: CODE.ERR_VERSION_CONFLICT });
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return stay(p, { channel, error: CODE.ERR_FORBIDDEN });
@@ -59,11 +63,12 @@ export async function bayarAction(p: BayarState, f: FormData): Promise<BayarStat
       const t = (await db.query<{ n: string }>(`select legal_name n from tenants`)).rows[0]?.n ?? "Klinik";
       return { id: rc.active.context.tenantId.replace(/-/g, "").slice(0, 20), name: t.slice(0, 80), phone: "", email: "" };
     });
-    const r = await bayar(await appPool(), await workerPool(), rc.active.context, port, { key, invoiceId: invoice, channel, payer });
+    const r = await bayar(await appPool(), await workerPool(), rc.active.context, port, { key, invoiceId: invoice, channel, payer, seen });
     state = r.state;
   } catch (e) {
     if (e instanceof CommandError) {
       const reason = (e as { reason?: string }).reason;
+      if (reason === "payable_changed") revalidatePath("/saya/tagihan-server");
       return { channel, error: (reason && COPY[reason]) || CODE[e.code] || CODE.ERR_FORBIDDEN, n: nAfter(p, e) };
     }
     return { channel, error: unsure("tagihan-server bayar", e, "Pembayaran belum pasti dibuat. Tekan sekali lagi, atau muat ulang untuk melihat statusnya."), n: nAfter(p, e) }; // the same key asks for the same payment
@@ -82,7 +87,7 @@ const POTONG: Record<string, string> = {
   slip_number_used: "Nomor bukti potong ini sudah dipakai untuk tagihan lain.",
   invoice_closed: "Tagihan ini sudah selesai. Muat ulang halaman.",
   slip_date: "Tanggal bukti potong tidak boleh sebelum tagihan terbit atau sesudah hari ini.",
-  slip_amount: "Nominal bukti potong tidak boleh lebih besar dari PPh 23 tagihan ini.",
+  slip_amount: "Nominal bukti potong harus lebih dari Rp0 dan tidak melebihi PPh 23 tagihan ini.",
 };
 const POTONG_CODE: Record<string, string> = {
   ERR_FORBIDDEN: CODE.ERR_FORBIDDEN, ERR_NOT_FOUND: "Potongan atau tagihan ini tidak ditemukan. Muat ulang halaman.", ERR_INVALID_INPUT: "Periksa kembali isian bukti potong.",

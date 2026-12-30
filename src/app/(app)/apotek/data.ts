@@ -11,13 +11,14 @@ import { openRefills, type Refill } from "../../../modules/inventory/rooms";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type PrescriptionCopy, prescriptionCopy } from "../../../modules/pharmacy/copy";
-import { type Blocker, type CallList, type DispensingDetail, type DispensingRow, getDispensing, handoverList, type HandoverList, type PatientRef, pharmacyCallList, prepList, type PrepList, unsignedNames } from "../../../modules/pharmacy/pharmacy";
+import { type Blocker, type CallList, type DispensingDetail, type DispensingRow, getDispensing, handoverList, type HandoverList, pharmacyCallList, prepList, type PrepList, type Receiver, unsignedNames } from "../../../modules/pharmacy/pharmacy";
 import { releaseOptions, type ReleaseOptions } from "../../../modules/pharmacy/product-bill";
 import { amount } from "../ruang/sisa/labels";
 import { orderedText } from "../stok/labels";
 import { keepOpen } from "../../../modules/inventory/samples";
 import { type LabelHead, type LabelText, labelText } from "./label-text";
 import { READERS } from "./labels";
+import { byLockOrder, samePatient, waitsFor } from "./together";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Base = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" };
@@ -63,7 +64,6 @@ type Storage = "ruang" | "sejuk" | "dingin";
 const labelHead = async (db: Db, c: { activeBranchId?: string; staffId: string }) => (await db.query<LabelHead>(`select (select n.brand from clinic_names() n) as clinic, b.name as branch, b.address, b.timezone, (select s.display_name from staff s where s.id = $2) as pharmacist
   from branches b where b.id = $1`, [c.activeBranchId, c.staffId])).rows[0];
 const storageOf = async (db: Db, items: string[]) => new Map((await db.query<{ id: string; storage: Storage | null }>(`select id, storage from stock_items where id = any($1::uuid[])`, [items])).rows.map((x) => [x.id, x.storage]));
-const samePatient = (d: { patient: PatientRef }) => (o: DispensingRow) => (d.patient.patient_id ? o.patient.patient_id === d.patient.patient_id : o.patient.visit_id === d.patient.visit_id);
 // `others`: what else waits for the same patient, so one hand-over leads to the next. `depots`: only while it waits to be prepared, for Siapkan on the page itself.
 export type DetailData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; d: DispensingDetail; release: ReleaseOptions | null; depots: PrepList["depots"];
   others: DispensingRow[]; label: LabelHead; storage: Storage | null; /** months it keeps once opened */ opened: number | null };
@@ -104,6 +104,53 @@ export async function loadLabels(id: string): Promise<LabelData> {
       const ids = all.map((d) => d.item.stock_item_id), [head, storage, opened] = [await labelHead(db, x.c), await storageOf(db, ids), await keepOpen(db, ids)];
       return { kind: "ok" as const, ctx: renderedContext(x.c), patient: first.patient.name, items: all.map((d) => ({
         text: labelText(d, head, storage.get(d.item.stock_item_id), opened.get(d.item.stock_item_id)), name: `${d.item.name} · ${amount(Number(d.quantity), d.item.unit)}`, printed: d.label?.print_count ?? 0, blocker: d.blocker, asks: !!d.use_open })) };
+    });
+  } catch (e) {
+    if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };
+    throw e;
+  }
+}
+
+// Serahkan Semua: every open item of the same patient, split into those ready to hand over together (sorted by stock item and id
+// so concurrent pharmacists lock in the same order) and those that still wait for something. Each item is read with getDispensing
+// (audited). If `id` is already handed or cancelled, the page stays mounted with what is left so Announcement can report what left.
+export type TogetherReady = { d: DispensingDetail; storage: Storage | null; opened: number | null };
+export type TogetherRest = { d: DispensingDetail; reason: string };
+export type TogetherData = Base | { kind: "not-found" } | {
+  kind: "ok"; ctx: RenderedContext; first: DispensingDetail; hasVisit: boolean; ready: TogetherReady[]; rest: TogetherRest[]; parcel: Receiver | null;
+};
+export async function loadTogether(id: string): Promise<TogetherData> {
+  const x = await context();
+  if (x.kind !== "ok") return x;
+  if (!UUID.test(id)) return { kind: "not-found" };
+  try {
+    return await withTenantContext(await appPool(), x.c, async (db) => {
+      const first = await getDispensing(db, id);
+      const seen = new Set<string>([id]);
+      const others = [...(await handoverList(db)).prepared, ...(await prepList(db)).products].filter((o) => {
+        if (seen.has(o.id) || !samePatient(first)(o)) return false;
+        seen.add(o.id);
+        return true;
+      });
+      const open = first.state === "handed" || first.state === "cancelled" ? [] : [first];
+      for (const o of others) open.push(await getDispensing(db, o.id));
+      const readyDetails: DispensingDetail[] = [];
+      const rest: TogetherRest[] = [];
+      for (const d of open) {
+        const reason = waitsFor(d);
+        if (reason === null) readyDetails.push(d);
+        else rest.push({ d, reason });
+      }
+      readyDetails.sort(byLockOrder);
+      const ids = readyDetails.map((d) => d.item.stock_item_id);
+      const [storage, opened] = ids.length > 0 ? [await storageOf(db, ids), await keepOpen(db, ids)] : [new Map<string, Storage | null>(), new Map<string, number | null>()];
+      const ready: TogetherReady[] = readyDetails.map((d) => ({
+        d, storage: storage.get(d.item.stock_item_id) ?? null, opened: opened.get(d.item.stock_item_id) ?? null,
+      }));
+      return {
+        kind: "ok" as const, ctx: renderedContext(x.c), first, hasVisit: first.has_visit ?? first.source !== "counter",
+        ready, rest, parcel: readyDetails[0]?.parcel ?? null,
+      };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return { kind: "not-found" };

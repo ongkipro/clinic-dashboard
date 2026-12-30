@@ -13,7 +13,7 @@ import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { Key } from "../../../components/ui/form-key";
 import type { RefundCause, RefundLine } from "../../../modules/cashier/receivables/receivables";
-import { takeOffValue } from "../../../modules/cashier/refunds/value";
+import { takeOffSplit } from "../../../modules/cashier/refunds/value";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { useKept } from "../kasir/kept";
@@ -132,8 +132,8 @@ export function RefundForm({ ctx, invoice, lines, complaints, cashApprover, owne
 }
 
 /** Batalkan Item: what is not paid yet is cancelled, what is paid covers the other items first, and only the rest needs a choice. */
-export function TakeOffForm({ ctx, invoice, lines, outstanding, approver, owner }: {
-  ctx: RenderedContext; invoice: string; lines: RefundLine[]; outstanding: number; approver: string; owner: boolean;
+export function TakeOffForm({ ctx, invoice, lines, owed, approver, owner }: {
+  ctx: RenderedContext; invoice: string; lines: RefundLine[]; /** takeOffOwed */ owed: number; approver: string; owner: boolean;
 }) {
   const [s, act, pending] = useActionState<PiutangState, FormData>(takeOffAction, {});
   const kept = useKept(s);
@@ -149,14 +149,15 @@ export function TakeOffForm({ ctx, invoice, lines, outstanding, approver, owner 
   if (!sel) return <FormSection title="Tidak ada item yang bisa dibatalkan" stacked foot={<FormFoot>{back}</FormFoot>}><p className={hint}>Alasannya ada di setiap item tagihan.</p></FormSection>;
   const q = kept(`qty:${sel.id}`, String(sel.units_left));
   const quantity = Math.min(Math.max(1, typedAmount(q.value) || 1), Math.max(1, sel.units_left));
-  const v = takeOffValue(sel, quantity);
-  const cover = Math.min(v.paid, Math.max(0, outstanding - v.cancelled));
-  const rest = v.paid - cover;
-  const told = [v.cancelled > 0 && `${rp(v.cancelled)} tidak ditagih lagi.`, cover > 0 && `${rp(cover)} yang sudah dibayar pindah ke item lain di tagihan ini.`,
+  const { cancelled, covered: cover, rest } = takeOffSplit(sel, quantity, owed);
+  const told = [cancelled > 0 && `${rp(cancelled)} tidak ditagih lagi.`, cover > 0 && `${rp(cover)} yang sudah dibayar pindah ke item lain di tagihan ini.`,
     rest > 0 && `${rp(rest)} dikembalikan ke pasien.`].filter(Boolean).join(" ");
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label="Batalkan item" className="min-w-0">
       <ContextFields ctx={ctx} /><Key />
+      <input type="hidden" name="invoice" value={invoice} /><input type="hidden" name="units" value={sel.units_left} />
+      <input type="hidden" name="paid" value={sel.paid} /><input type="hidden" name="cancelled" value={sel.cancelled} />
+      <input type="hidden" name="moved" value={sel.moved} /><input type="hidden" name="total" value={sel.line_total} /><input type="hidden" name="owed" value={owed} />
       <FormSection title="Item yang dibatalkan" foot={(
         <FormFoot>
           {back}
@@ -205,6 +206,7 @@ export function PayoutForm({ ctx, patient, branch, room: all, cash, paylater = 0
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Cairkan saldo" className="min-w-0">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="patient" value={patient} />{branch && <input type="hidden" name="branch" value={branch} />}
+      <input type="hidden" name="seen" value={all} />
       <FormSection title="Pencairan" description={`Disetujui ${approver}, lalu dibayar paling lambat hari ketujuh.`} foot={(
         <FormFoot>
           <Link href={`/kasir/paket-saldo/${patient}`} className={`${buttonVariants({ variant: "ghost" })} no-underline`}>Batal</Link>

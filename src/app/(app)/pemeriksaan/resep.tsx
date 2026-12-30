@@ -48,7 +48,7 @@ export function ResepPanel({ ctx, visit, tz, prescriptions, catalog, planVersion
   prescriptions: SheetRx[]; catalog: CatalogOption[]; planVersions: string[]; canWrite: boolean; allergies: string[]; /** Paket Resep and the last prescription; null: not the examining doctor, or not readable */ presets?: RxPresets | null; /** cosmetics, and the last answer per product (0557); null: not readable, then every product is asked */ uses?: RxUses | null;
 }) {
   // Products only (prescription_item_add takes an active product version); the plan's products first (19:91 "dari rencana").
-  const products = catalog.filter((c) => c.kind === "product")
+  const products = catalog.filter((c) => c.kind === "product" && !c.off)
     .map((c) => ({ ...c, planned: planVersions.includes(c.versionId) }))
     .sort((a, b) => Number(b.planned) - Number(a.planned));
   const ownDraft = prescriptions.some((r) => r.mine && r.state === "draft");

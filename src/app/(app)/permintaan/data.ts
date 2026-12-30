@@ -4,6 +4,8 @@ import "server-only";
 import { cache } from "react";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
+import { commercialCatalog } from "../../../modules/catalog/catalog";
+import { catalogOff } from "../../../modules/clinical/exam/exam";
 import { type Caution, patientCautions } from "../../../modules/clinical/intake/intake";
 import { getRequest, listRequests, requestOptions, type RequestOptions, type RequestRow } from "../../../modules/clinical/requests/requests";
 import { type PendingSubstitution, pendingSubstitutions } from "../../../modules/packages/packages";
@@ -71,10 +73,16 @@ export async function loadDetail(id: string): Promise<DetailData> {
   }
 }
 
-export type NewData = Base | { kind: "ok"; ctx: RenderedContext; options: RequestOptions };
+export type NewData = Base | { kind: "ok"; ctx: RenderedContext; options: RequestOptions; /** items left out of the catalogue: approval would refuse them (catalogOff) */ away: boolean };
 export async function loadNew(visit: string | null): Promise<NewData> {
   const x = await context(PROPOSERS);
   if (x.kind !== "ok") return x;
   const v = visit && UUID.test(visit) ? visit : null;
-  return withTenantContext(await appPool(), x.c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(x.c), options: await requestOptions(db, v) }));
+  return withTenantContext(await appPool(), x.c, async (db) => {
+    const options = await requestOptions(db, v);
+    const off = await catalogOff(db);
+    const offVersions = new Set(off.size === 0 ? [] : (await commercialCatalog(db)).filter((r) => off.has(r.itemId)).map((r) => r.versionId));
+    const catalog = options.catalog.filter((c) => !offVersions.has(c.catalog_version_id));
+    return { kind: "ok" as const, ctx: renderedContext(x.c), options: { ...options, catalog }, away: catalog.length < options.catalog.length };
+  });
 }

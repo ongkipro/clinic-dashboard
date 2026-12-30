@@ -22,6 +22,8 @@ import { ThankFriend } from "../pasien/[id]/thank-friend";
 import { complaintWay, type LowSurvey } from "./complaint-link";
 import { InviterField } from "../../../components/patients/inviter-field";
 import { campaignAction, createLeadAction, followupAction, followupPhoneAction, leadContactAction, leadCorrectAction, leadReferralAction, type LeadState, leadUpdateAction, type MatchFindState, matchSearchAction, type PhoneState, stageAction, surveyAction } from "./actions";
+import { searchSurveyVisitsAction } from "./survei/search-action";
+import { surveyVisitLine } from "./survei/model";
 import { CHANNEL, CONTACT_RESULT, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
@@ -337,7 +339,7 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
         </div>
       )}
       {open === "done" && (
-        <form action={act} key={`d${s.n ?? 0}`} aria-label={`Selesai ${name}`} className={sheet}>
+        <form action={act} onReset={(e) => e.preventDefault()} key={`d${s.n ?? 0}`} aria-label={`Selesai ${name}`} className={sheet}>
           {hidden("done")}
           <Field label="Hasil">{(c) => (
             <FormSelect {...c} name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
@@ -351,7 +353,7 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
           )}
           {outcome !== "tidak_merespons" && others.length > 0 && (
             <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
-              <legend className={`mb-1 ${FIELD_LABEL}`}>Tugas lain pasien ini, ditutup sekalian</legend>
+              <legend className={`mb-1 ${FIELD_LABEL}`}>{others.length > 20 ? "Tugas lain pasien ini, maksimal 20 ditutup sekalian" : "Tugas lain pasien ini, ditutup sekalian"}</legend>
               {others.map((o) => <label key={o.id} className="flex min-h-[var(--target)] min-w-0 items-center gap-2 text-sm"><input type="checkbox" name="also" value={o.id} className="size-4 shrink-0 accent-primary" /><span className="min-w-0 [overflow-wrap:anywhere]">{o.label}</span></label>)}
             </fieldset>
           )}
@@ -493,21 +495,74 @@ export function CampaignForm({ ctx }: { ctx: RenderedContext }) {
 // Survei Kepuasan › Catat Survei (19:170; HYG-AUDIT-22): a closed visit without a survey and its score 1–5. The key moves with n (every
 // known answer); an unknown outcome keeps it so the retry replays.
 export type SurveyVisit = { id: string; label: string };
-export function RecordSurveyForm({ ctx, visits }: { ctx: RenderedContext; visits: SurveyVisit[] }) {
+const SURVEY_NOT_READ = "Data belum bisa dibaca. Coba lagi.";
+export function RecordSurveyForm({ ctx, visits, total = visits.length }: { ctx: RenderedContext; visits: SurveyVisit[]; total?: number }) {
   const [s, act] = useActionState<LeadState, FormData>(surveyAction, {});
   const key = useKey(s.n);
   const id = useId();
-  const none = visits.length === 0;
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<{ visits: SurveyVisit[]; total: number; searched: boolean; gen: number; fresh: boolean } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [last, setLast] = useState(s);
+  if (s !== last) {
+    setLast(s);
+    if (s.ok) {
+      setQ("");
+      setFound(null);
+      setSearchErr(null);
+    } else setFound((f) => f && { ...f, fresh: false }); // a refusal: the found visit that was chosen stays chosen
+  }
+  async function search(form: HTMLFormElement | null) {
+    if (searching || !form) return;
+    setSearching(true);
+    setSearchErr(null);
+    try {
+      const fd = new FormData(form);
+      fd.set("q", q);
+      const r = await searchSurveyVisitsAction(fd);
+      if (r.error) {
+        setSearchErr(r.error);
+      } else if (r.visits !== undefined) {
+        setFound((prev) => ({ visits: r.visits!, total: r.total ?? r.visits!.length, searched: Boolean(r.searched), gen: (prev?.gen ?? 0) + 1, fresh: true }));
+      }
+    } catch {
+      setSearchErr(SURVEY_NOT_READ);
+    } finally {
+      setSearching(false);
+    }
+  }
+  const none = total === 0 && visits.length === 0;
+  const shown = found ? found.visits : visits;
+  const shownTotal = found ? found.total : total;
+  const searched = found ? found.searched : false;
   return (
     <HeaderSheet label="Catat Survei" formLabel="Catat survei" about="Kunjungan selesai 14 hari terakhir yang belum punya survei." submit={none ? undefined : "Simpan Survei"} action={act}>
       {none ? <p className={hint}>Tidak ada kunjungan selesai 14 hari terakhir yang belum disurvei di cabang Anda.</p> : (
         <Fragment key={s.n ?? 0}>
           <ContextFields ctx={ctx} /><input type="hidden" name="key" value={key} />
-          <Field label="Kunjungan">{(c) => (
-            <FormCombobox {...c} name="visit" defaultValue={s.values?.visit ?? ""} required searchPlaceholder="Cari pasien atau No. RM…"
-              // the empty option, not the placeholder prop: only that keeps the first patient's visit from being chosen unseen
-              options={[{ value: "", label: "Pilih kunjungan", disabled: true }, ...visits.map((v) => ({ value: v.id, label: v.label }))]} />
-          )}</Field>
+          {total > 50 && (
+            <div className="grid min-w-0 gap-2">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+                <Field label="Cari pasien atau No. RM">{(c) => (
+                  <input {...c} className={input} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Nama pasien atau No. RM"
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void search(e.currentTarget.form); } }} />
+                )}</Field>
+                <Button type="button" variant="outline" aria-disabled={searching} onClick={(e) => void search(e.currentTarget.form)}>
+                  <Search aria-hidden="true" />{searching ? "Mencari…" : "Cari"}
+                </Button>
+              </div>
+              {searchErr && <p role="alert" className="m-0 text-xs text-destructive [overflow-wrap:anywhere]">{searchErr}</p>}
+            </div>
+          )}
+          <div className="grid min-w-0 gap-1.5">
+            <Field label="Kunjungan">{(c) => (
+              <FormCombobox {...c} key={found ? `sv-${found.gen}` : "sv-init"} name="visit" defaultValue={found?.fresh ? "" : (s.values?.visit ?? "")} required searchPlaceholder="Cari pasien atau No. RM…"
+                // the empty option, not the placeholder prop: only that keeps the first patient's visit from being chosen unseen
+                options={[{ value: "", label: "Pilih kunjungan", disabled: true }, ...shown.map((v) => ({ value: v.id, label: v.label }))]} />
+            )}</Field>
+            <p role="status" className={hint}>{surveyVisitLine(shownTotal, searched)}</p>
+          </div>
           <div className="grid min-w-0 gap-1">
             <span id={`${id}-s`} className={FIELD_LABEL}>Skor kepuasan</span>
             <FormSegmented name="score" defaultValue={s.values?.score} allowEmpty required className="grid grid-cols-5" aria-labelledby={`${id}-s`} aria-describedby={`${id}-sh`}

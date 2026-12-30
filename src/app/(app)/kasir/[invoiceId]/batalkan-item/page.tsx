@@ -42,7 +42,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
           </ul>
         </FormSection>
       )}>
-        <TakeOffForm ctx={d.ctx} invoice={invoiceId} lines={o.lines} outstanding={d.outstanding} approver={d.approver} owner={d.role === "owner"} />
+        <TakeOffForm ctx={d.ctx} invoice={invoiceId} lines={o.lines} owed={d.owed} approver={d.approver} owner={d.role === "owner"} />
       </FormColumns>
     </>
   );

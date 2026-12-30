@@ -2,15 +2,21 @@
 // Covers: /[slug]/booking, /api/v1/public/booking/otp#route, /api/v1/public/booking/verify#route.
 // Proves both negative isolation (Tenant A slug cannot request OTP for Tenant B's service/branch or
 // redeem Tenant B's live OTP intent) AND live positive control (Tenant B succeeds on its own slug).
+import { NextRequest } from "next/server";
 import type { Json } from "../../../src/lib/command";
+import { handleBookingCalendarGet } from "../../../src/app/api/v1/public/booking/kalender/handler";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import {
+  BOOKING_COOKIES,
+  bookingReference,
   getPublicBookingCatalog,
   getPublicBookingConfirmation,
   getPublicBookingSlots,
+  publicBookingIntentRef,
   requestPublicBookingOtp,
   sha256Hex,
+  signBookingCookiePayload,
   verifyPublicBookingOtpAndBook,
 } from "../../../src/modules/public-site/booking/db";
 import { runPublicBookingPurge } from "../../../src/workers/public-booking-purge";
@@ -287,6 +293,45 @@ export default defineCases(
       }
       const cat = await getPublicBookingCatalog(env.app, a.slug);
       return { status: 200, body: asJson({ booking: res, brand: cat.state === "open" ? cat.brand : null }) };
+    },
+  },
+  {
+    kind: "route",
+    id: "/api/v1/public/booking/kalender#route",
+    expect: "not-found",
+    marker: (env) => `SITUS-BRAND-${env.victim.tenantId.replace(/-/g, "").slice(-10).toUpperCase()}`,
+    async run(env) {
+      const v = await ensureBookableSeed(env, env.victim.tenantId, env.victim.branchId);
+      const a = await ensureBookableSeed(env, env.actor.tenantId, env.actor.branchId);
+      env.victimSecret(v.brandMarker);
+      const seq = ++caseSeq;
+      const tok = `iso-cal-victim-${seq}-${env.victim.tenantId}`;
+      const ref = publicBookingIntentRef(tok);
+      const code = bookingReference(v.slug, v.slots[0].startsAt, `iso-cal-cmd-${seq}`);
+      const cookie = signBookingCookiePayload(
+        {
+          slug: v.slug,
+          intent: ref,
+          code,
+          status: "confirmed",
+          layanan: v.treatmentSlug,
+          cabang: v.branchSlug,
+          mulai: v.slots[0].startsAt,
+          akhir: new Date(Date.parse(v.slots[0].startsAt) + 30 * 60_000).toISOString(),
+          exp: Math.floor(Date.now() / 1000) + 300,
+        },
+        LOCAL_ENV,
+      );
+      const host = `${a.slug}.klinik.localhost:3000`;
+      const req = new NextRequest(`http://${host}/api/v1/public/booking/kalender?intent=${ref}`, {
+        headers: { host, cookie: `${BOOKING_COOKIES.confirm}=${cookie}` },
+      });
+      const res = await handleBookingCalendarGet(req, env.app, { env: LOCAL_ENV });
+      const text = (await res.text()).replace(/\r\n /g, "");
+      if (res.status === 200 && text.includes(v.treatmentSlug)) {
+        throw new Error("booking calendar .ics leaked treatment slug");
+      }
+      return { status: res.status, body: text };
     },
   },
   {

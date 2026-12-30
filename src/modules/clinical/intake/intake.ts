@@ -33,15 +33,26 @@ export async function openIntake(db: pg.ClientBase, key: string, visitId: string
 
 // What the BC sends: the complaint, facts (a new value, or "same as" the history fact of that kind) and the
 // skin observation. The payload is passed as given: the database refuses unknown, score and diagnosis keys.
-export type FactInput = { kind: FactKind; value: string } | { kind: FactKind; same_as: string };
+export type FactInput = { kind: FactKind; value: string | null } | { kind: FactKind; same_as: string };
 export type IntakePayload = { complaint?: string | null; facts?: FactInput[]; observation?: { chips: SkinChip[]; note?: string | null } | null };
-export type SaveOutcome = { ok: true; replayed: boolean } | { ok: false; code: SaveRefusal; replayed: boolean };
+export type SaveOutcome = { ok: true; replayed: boolean; version?: string } | { ok: false; code: SaveRefusal; replayed: boolean };
 
-export async function saveIntake(db: pg.ClientBase, key: string, intakeId: string, payload: IntakePayload | Record<string, unknown>, beside?: Json): Promise<SaveOutcome> {
-  // beside: what the caller stores together with this save (the goals), so other goals under the same key are refused, not dropped
-  const out = await command<{ ok: boolean; code?: string }>(db, "intake_save", key, { intake_id: intakeId, payload: payload as Json, ...(beside !== undefined && { beside }) },
-    `select intake_save($1, $2::jsonb) as r`, [intakeId, JSON.stringify(payload)]);
-  return out.result.ok ? { ok: true, replayed: out.replayed } : { ok: false, code: out.result.code as SaveRefusal, replayed: out.replayed };
+export async function saveIntake(
+  db: pg.ClientBase,
+  key: string,
+  intakeId: string,
+  payload: IntakePayload | Record<string, unknown>,
+  beside?: { goals: Json; shown: string | null },
+): Promise<SaveOutcome> {
+  const out = beside === undefined
+    ? await command<{ ok: boolean; code?: string; version?: string }>(db, "intake_save", key, { intake_id: intakeId, payload: payload as Json },
+        `select intake_save($1, $2::jsonb) as r`, [intakeId, JSON.stringify(payload)])
+    : await command<{ ok: boolean; code?: string; version?: string }>(db, "intake_save", key,
+        { intake_id: intakeId, payload: payload as Json, goals: beside.goals, shown: beside.shown },
+        `select intake_save($1, $2::jsonb, $3::jsonb, $4::timestamptz) as r`, [intakeId, JSON.stringify(payload), JSON.stringify(beside.goals), beside.shown]);
+  return out.result.ok
+    ? { ok: true, replayed: out.replayed, ...(out.result.version ? { version: out.result.version } : {}) }
+    : { ok: false, code: out.result.code as SaveRefusal, replayed: out.replayed };
 }
 
 // "Kirim ke Dokter": final; visits.intake → done; the doctor role at the branch is alerted.
@@ -81,7 +92,7 @@ export type VisitIntake = {
     serviceCategory: string | null }; // the booked service's (0218); null: a walk-in
   patient: { id: string; name: string; mrn: string; birthDate: string | null; sex: string };
   intake: null | {
-    id: string; state: IntakeState; complaint: string | null; authorId: string; authorName: string; sentAt: Date | null; reviewedPrior: string[];
+    id: string; state: IntakeState; complaint: string | null; authorId: string; authorName: string; sentAt: Date | null; version: string; saved: boolean; reviewedPrior: string[];
     facts: Fact[]; observation: { chips: SkinChip[]; note: string | null } | null;
   };
   history: Fact[];
@@ -107,7 +118,7 @@ export async function visitIntake(db: pg.ClientBase, visitId: string): Promise<V
     patient: { id: p.id as string, name: p.name as string, mrn: p.mrn as string, birthDate: (p.birth_date as string | null) ?? null, sex: p.sex as string },
     intake: i ? {
       id: i.id as string, state: i.state as IntakeState, complaint: (i.complaint as string | null) ?? null, authorId: i.author_id as string,
-      authorName: i.author_name as string, sentAt: i.sent_at ? new Date(i.sent_at as string) : null, reviewedPrior: (i.reviewed_prior as string[]) ?? [],
+      authorName: i.author_name as string, sentAt: i.sent_at ? new Date(i.sent_at as string) : null, version: i.version as string, saved: Boolean(i.saved), reviewedPrior: (i.reviewed_prior as string[]) ?? [],
       facts: ((i.facts as Record<string, unknown>[]) ?? []).map(fact),
       observation: i.observation ? { chips: (i.observation as Record<string, unknown>).chips as SkinChip[], note: ((i.observation as Record<string, unknown>).note as string | null) ?? null } : null,
     } : null,

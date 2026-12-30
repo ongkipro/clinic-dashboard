@@ -144,10 +144,13 @@ export default defineCases(
       const v = await victim(env);
       const open = await outcome(asBc(env, (db) => openIntake(db as never, crypto.randomUUID(), v.visit)));
       const save = await outcome(asBc(env, (db) => saveIntake(db as never, crypto.randomUUID(), v.intake, { complaint: "Keluhan uji isolasi" })));
+      // 0662: with B's true version, as saveAction
+      const at = (await env.owner.query(`select to_jsonb(updated_at) #>> '{}' as at from intakes where id = $1`, [v.intake])).rows[0].at as string;
+      const saveShown = await outcome(asBc(env, (db) => saveIntake(db as never, crypto.randomUUID(), v.intake, { complaint: "Keluhan uji isolasi" }, { goals: {}, shown: at })));
       const send = await outcome(asBc(env, (db) => sendIntake(db as never, crypto.randomUUID(), v.intake)));
       const confirm = await outcome(asBc(env, (db) => confirmSelection(db as never, crypto.randomUUID(), v.visit, { items: [{ planItemId: v.item }] })));
       const read = await asBc(env, (db) => visitIntake(db as never, v.visit).then((x) => x.patient.name, () => null));
-      return { attempts: { open, save, send, confirm }, body: { open, save, send, confirm, read } };
+      return { attempts: { open, save, saveShown, send, confirm }, body: { open, save, saveShown, send, confirm, read } };
     },
   },
   {

@@ -22,11 +22,15 @@ export const period = (from: string, to: string, tz: string) => {
 export const materialText = (m: UsedMaterial) => `${m.name}, ${formatQtyId(m.amount)} ${m.unit}${m.estimated ? " (perkiraan)" : ` · batch ${m.batch_no} · kedaluwarsa ${day(m.expiry)}`}`;
 // What a line of the finish form was issued from: batch and expiry of each batch, "" when nothing is issued.
 export const batchText = (batches: { batch_no: string; expiry: string; issued: number }[]) => batches.filter((b) => b.issued > 0).map((b) => `batch ${b.batch_no}, kedaluwarsa ${day(b.expiry)}`).join("; ");
+// Open vial in the treatment room: remaining quantity and full branch date + clock for use_by (24 h toxins and multi-day jars cross midnight).
+export const openVialLine = (o: { item_name: string | null; batch_no: string; remaining: number; unit: string; use_by: string; disposal_pending?: boolean; lapsed: boolean }, tz: string) =>
+  `${o.item_name ?? "Vial"}${o.batch_no ? ` · batch ${o.batch_no}` : ""} · ${o.remaining}${o.unit ? ` ${o.unit}` : ""} tersisa · pakai sebelum ${moment(o.use_by, tz)}${o.disposal_pending ? " · dibuang, menunggu persetujuan" : o.lapsed ? " · lewat batas pakai" : ""}`;
 // The note that counts now: the newest correction, else the first one.
 export const currentNote = (notes: TreatmentNote[]) => [...notes].reverse().find((n) => n.kind !== "addendum");
-// A bill of this visit is paid in full and this treatment was not on it: the patient did not take it, so no cashier has anything to finish.
+// A bill of this visit is paid in full and this treatment was not on it: the patient did not take it, so no cashier has anything to finish,
+// unless it is an approved mid-visit addition (which waits for its own bill or release while the initial bill is already paid).
 // The bill waits because the choice was never sent: nothing is billed yet and Pendampingan has not confirmed it. Then the cashier cannot help.
-export const withChoice = (codes: string[], steps: Pick<Steps, "selection" | "payment">): string[] =>
+export const withChoice = (codes: string[], steps: Pick<Steps, "selection" | "payment">, addition = false): string[] =>
   codes.map((c) => (c !== "payment_unpaid" ? c
-    : steps.payment === "done" && steps.selection === "done" ? "not_chosen"
+    : !addition && steps.payment === "done" && steps.selection === "done" ? "not_chosen"
     : steps.payment === "not_started" && (steps.selection === "not_started" || steps.selection === "in_progress") ? "selection_missing" : c));

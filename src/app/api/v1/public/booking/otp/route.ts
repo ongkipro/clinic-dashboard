@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
       // that one. The cookie of another person's booking on this device never gets a code from this form.
       const done = verifyBookingCookiePayload<{ slug?: string; intent?: string }>(request.cookies.get(CONFIRM_COOKIE)?.value);
       if (INTENT_REF_RE.test(ref) && done?.slug === slug && done.intent === ref) return redirectTo(`selesai=1&intent=${ref}`);
-      return redirectTo(intentToken ? `langkah=2&galat=sesi_berakhir&${choices4}` : "langkah=1&galat=tidak_tersedia");
+      return redirectTo(`langkah=2&galat=sesi_berakhir&${choices4}`);
     }
     const newOtpCode = String(randomInt(100000, 1000000));
     try {
@@ -96,10 +96,10 @@ export async function POST(request: NextRequest) {
         return clearBookingCookies(redirectTo("langkah=1&galat=tidak_tersedia"));
       }
       if (res.state === "otp_locked") {
-        return clearBookingCookies(redirectTo("langkah=1&galat=otp_terkunci"));
+        return clearBookingCookies(redirectTo(`langkah=2&galat=otp_terkunci&${choices4}`));
       }
       if (res.state === "otp_expired") {
-        return clearBookingCookies(redirectTo("langkah=1&galat=otp_kedaluwarsa"));
+        return clearBookingCookies(redirectTo(`langkah=2&galat=otp_kedaluwarsa&${choices4}`));
       }
       if (res.state === "send_failed") {
         return redirectTo(`langkah=4&galat=kirim_gagal&intent=${ref}&${choices4}`);

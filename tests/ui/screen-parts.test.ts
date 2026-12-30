@@ -61,6 +61,8 @@ describe("a table", () => {
   it("keeps a name and the words of a button on one line", () => {
     expect(out).toContain("has-data-[slot=avatar]:min-w-[14rem]");
     expect(out).toContain("[&amp;_:is(button,a)]:whitespace-nowrap");
+    // not a button that is sending or says its result: that one keeps the width it had (--held-w)
+    expect(out).toContain("[&amp;_:is(button,a):not([aria-busy=true],[data-variant=said])]:max-w-none");
   });
   it("calls the column of buttons Aksi: Tindakan is a treatment", () => {
     expect(files("src/app").filter((f) => f.endsWith(".tsx") && /id: "aksi", label: "Tindakan"/.test(readFileSync(f, "utf8")))).toEqual([]);

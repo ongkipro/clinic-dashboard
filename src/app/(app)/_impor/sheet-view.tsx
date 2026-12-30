@@ -136,8 +136,8 @@ export function SheetImportView({ kind, ctx, template, templateName, columns, dr
               </thead>
               <tbody className="divide-y divide-border">
                 {issues.slice(0, 100).map((i, idx) => (
-                  <tr key={`${i.rowNo}-${i.code}-${idx}`}>
-                    <td className="px-3 py-2 tabular-nums">{i.rowNo > 0 ? i.rowNo : "Berkas"}</td>
+                  <tr key={`${i.rowNo}-${i.column ?? 0}-${i.code}-${idx}`}>
+                    <td className="px-3 py-2 tabular-nums">{i.column ? `Kolom ${i.column}` : i.rowNo > 0 ? i.rowNo : "Berkas"}</td>
                     <td className="px-3 py-2 text-foreground [overflow-wrap:anywhere]">{SHEET_ISSUE_LABEL[i.code] ?? i.code}</td>
                   </tr>
                 ))}

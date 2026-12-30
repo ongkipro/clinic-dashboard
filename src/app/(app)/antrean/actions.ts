@@ -29,7 +29,7 @@ export type Arrived = { patient: string; missing: string[]; complaint?: string |
 export type PlacesState = { asked?: string; places?: Places; error?: string };
 // `given`: the last answer (`n`) of a walk-in that gave a number; it stays through later refusals (purposeNow, labels.ts).
 export type QueueState = { arrived?: Arrived; given?: number; error?: string; ok?: string; n?: number; number?: string; starts?: string; link?: string; booking?: Booking };
-export type FindState = { error?: string; matches?: Found[]; q?: string; n?: number };
+export type FindState = { error?: string; matches?: Found[]; more?: boolean; q?: string; n?: number };
 
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta front office atau manajer cabang.",
@@ -94,7 +94,8 @@ export async function findPatientAction(prev: FindState, f: FormData): Promise<F
   const q = str(f, "q");
   if (q.length < 2) return done(prev, { error: COPY.query, q });
   try {
-    return done(prev, { matches: await withTenantContext(await appPool(), c.ctx, (db) => searchPatients(db, q)), q });
+    const found = await withTenantContext(await appPool(), c.ctx, (db) => searchPatients(db, q));
+    return done(prev, { matches: found.slice(0, 20), more: found.length > 20, q });
   } catch (e) {
     return done(prev, { error: message(e), q });
   }

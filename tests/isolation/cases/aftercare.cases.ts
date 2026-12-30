@@ -11,6 +11,7 @@ import { publish } from "../../../src/modules/catalog/catalog";
 import { NextRequest } from "next/server";
 import { handleAftercarePost } from "../../../src/app/api/v1/public/aftercare/handler";
 import { handleScorePost } from "../../../src/app/api/v1/public/aftercare/nilai/handler";
+import { handlePatientCalendarGet } from "../../../src/app/(public)/aftercare/[token]/kalender/[id]/handler";
 import { surveyPage } from "../../../src/modules/crm/surveys/surveys";
 import { aftercarePage, sendAftercareOtp, sessionCookie, verifyAftercareOtp } from "../../../src/modules/crm/aftercare/aftercare";
 import { RECORDED_TEMPLATES } from "../../../src/modules/messaging/inbox/fixtures";
@@ -74,15 +75,18 @@ async function waba(env: IsolationEnv, tenantId: string, branchId: string) {
 }
 
 // A fresh sent aftercare link for a tenant: a closed visit with one counted treatment whose aftercare text is the marker.
-type Link = { token: string; secret: string; name: string };
+type Link = { token: string; secret: string; name: string; appointmentId: string; calendarMarker: string };
 let runs = 0;
 async function link(env: IsolationEnv, tenantId: string, branchId: string): Promise<Link> {
   await waba(env, tenantId, branchId);
   const tag = `${tenantId.slice(0, 8)}-${++runs}`;
   const name = `Perawatan Rahasia ${tag}`;
   const secret = `Panduan rahasia ${tag}`;
+  const calendarMarker = `KLDR-${tenantId.replace(/-/g, "").slice(-10).toUpperCase()}`;
   const fo = await member(env, tenantId, branchId, "fo_cashier");
   const doc = await member(env, tenantId, branchId, "doctor");
+  const calBranch = (await env.owner.query(`insert into branches (tenant_id, code, name, timezone, address) values ($1, $2, $3, 'Asia/Jakarta', $4) returning id`,
+    [tenantId, `CL${String(++seq).padStart(4, "0")}`, `Cabang Kalender ${seq}`, `Jl. ${calendarMarker}`])).rows[0].id as string;
   const ver = (await as(env, tenantId, branchId, "owner", (db) => publish(db as never, { kind: "service", code: `AF-${tag}` }, { name, tax_category: "exempt_medical",
     tax_basis: "Jasa medis", normal_price: 1, category: "facial", prep_min: 0, treatment_min: 30, buffer_min: 0, indications: "Indikasi", consent_template: "Templat.",
     delegation: "Dokter", aftercare_text: secret, eligibility: [{ role: "doctor", mode: "performs" }] } as never, "Layanan uji isolasi aftercare"))).versionId;
@@ -91,6 +95,9 @@ async function link(env: IsolationEnv, tenantId: string, branchId: string): Prom
      values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, 'Pasien Aftercare Isolasi', '1990-01-01', 'female', 'newborn_via_guardian',
        'Fixture sintetis', 'islam', 'Karyawan', 's1', 'kawin', $2, $3, 'fo_cashier') returning id`, [tenantId, branchId, fo.staffId])).rows[0].id as string;
   await env.owner.query(`insert into contact_points (tenant_id, patient_id, kind, value) values ($1, $2, 'phone', $3)`, [tenantId, pt, `+62859${String(10000000 + ++seq)}`]);
+  const appointmentId = (await env.owner.query(`insert into appointments (tenant_id, branch_id, patient_id, catalog_version_id, performer_staff_id, starts_at, ends_at, state, channel, created_by, created_as)
+     values ($1, $2, $3, $4, $5, now() + interval '2 days', now() + interval '2 days 30 minutes', 'booked', 'phone', $6, 'fo_cashier') returning id`,
+    [tenantId, calBranch, pt, ver, doc.staffId, fo.staffId])).rows[0].id as string;
   const v = (await env.owner.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`,
     [tenantId, branchId, pt, fo.staffId])).rows[0].id as string;
   const exam = (await env.owner.query(`insert into examinations (tenant_id, branch_id, visit_id, patient_id, author_id) values ($1, $2, $3, $4, $5) returning id`,
@@ -113,7 +120,7 @@ async function link(env: IsolationEnv, tenantId: string, branchId: string): Prom
   } } });
   const token = params.at(-1)![2].replace("/aftercare/", "");
   await expectLive(env, "the tenant's sent aftercare link", `exists (select 1 from aftercare_notices where tenant_id = $1 and token_hash is not null and visit_id = $2)`, [tenantId, v]);
-  return { token, secret, name };
+  return { token, secret, name, appointmentId, calendarMarker };
 }
 // The OTP of a link, read from the mock port's send.
 async function verified(env: IsolationEnv, l: Link) {
@@ -253,6 +260,36 @@ export default defineCases(
       const crossed = await aftercarePage(env.app, b.token, as_.session);
       if (crossed.state === "verified") throw new Error("aftercare isolation: attacker session opened victim link");
       return { status: guessRes.status, body: { verify: guessBody.step, state: crossed.state } as never };
+    } },
+  // Patient page .ics download (10, PRIV-15): checked by link token + session cookie + patient_page_view.
+  // B's own token & session download B's appointment without its treatment name; A's token or session never opens B's appointment.
+  { kind: "route", id: "/aftercare/[token]/kalender/[id]#route", expect: "not-found", marker: (env) => `KLDR-${env.victim.tenantId.replace(/-/g, "").slice(-10).toUpperCase()}`,
+    async run(env) {
+      const b = await victim(env);
+      const localEnv = { DEPLOY_ENV: "local", BOOKING_HOST: "booking.localhost:3000" };
+      const l = own(env) ? b : await link(env, env.actor.tenantId, env.actor.branchId);
+      const s = await verified(env, l);
+      const ask = (token: string, cookie: string | null) =>
+        handlePatientCalendarGet(
+          new NextRequest(`http://booking.localhost:3000/aftercare/${token}/kalender/${b.appointmentId}`, {
+            headers: { host: "booking.localhost:3000", ...(cookie ? { cookie } : {}) },
+          }),
+          env.app,
+          { token, id: b.appointmentId },
+          { env: localEnv },
+        );
+      if (!own(env)) {
+        const cross = await ask(b.token, s.session ? `${sessionCookie(b.token)}=${s.session}` : null);
+        if (cross.status !== 404) throw new Error(`aftercare calendar allowed another notice's session: ${cross.status}`);
+        const noCookie = await ask(b.token, null);
+        if (noCookie.status !== 404) throw new Error(`aftercare calendar allowed unauthenticated request: ${noCookie.status}`);
+      }
+      const res = await ask(l.token, s.session ? `${sessionCookie(l.token)}=${s.session}` : null);
+      const body = (await res.text()).replace(/\r\n /g, "");
+      if (res.status === 200 && (body.includes(b.name) || body.includes(b.secret))) {
+        throw new Error("aftercare calendar .ics leaked treatment name or aftercare text");
+      }
+      return { status: res.status, body };
     } },
   // The one question on the receipt (0597): the word of the address is the credential. As B its page names B's clinic; A holds only its own word, and an answer
   // sent with a word nobody made writes nothing. The page never names a patient.

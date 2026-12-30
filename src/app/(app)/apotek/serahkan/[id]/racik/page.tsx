@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { DetailPage, ListPage, PageTitle } from "../../../../../../components/templates/templates";
 import { BlockedState, LoadingList } from "../../../../../../components/ui/states";
 import { buttonVariants } from "../../../../../../components/ui/button";
+import { activeZone } from "../../../../active-zone";
 import { NoBranch } from "../../../../ruang/no-branch";
 import { amount } from "../../../../ruang/sisa/labels";
 import { AllergyPanel } from "../../../allergy";
@@ -29,6 +30,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (r.kind === "no-branch") return <NoBranch title={TITLE} />;
   if (r.kind === "not-found") return <ListPage as="section" title={TITLE} back={{ label: "Serahkan", href: "/apotek/serahkan" }} state={{ kind: "empty", message: "Obat ini tidak perlu diracik, atau tidak ada di cabang ini.", action: "Buka Serahkan", actionHref: "/apotek/serahkan" }} />;
   const { d, o } = r;
+  const tz = await activeZone();
   const making = !d.compounding && d.blocker === "not_compounded";
   return (
     <DetailPage as="section" title={TITLE} subtitle={`${d.item.name}, ${amount(Number(d.quantity), d.item.unit)}, untuk ${d.patient.name}`} back={back}
@@ -41,7 +43,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 <Link href={`/apotek/serahkan/${id}`} className={cn(buttonVariants({ variant: "default" }), "no-underline")}>{d.state === "queued" ? "Siapkan Obat" : "Serahkan"}</Link>
               </div>
             )}
-            <Compounded c={d.compounding} unit={d.item.unit} />
+            <Compounded tz={tz} c={d.compounding} unit={d.item.unit} />
           </div>
         )
         : d.blocker !== "not_compounded" ? <BlockedState reason={d.blocker ? BLOCKER_LABEL[d.blocker] : "Racikan ini tidak perlu dibuat sekarang"} unblock="Racikan dibuat setelah resep ditandatangani dan tagihannya dibayar" />

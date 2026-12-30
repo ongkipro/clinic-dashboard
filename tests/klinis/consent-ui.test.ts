@@ -123,6 +123,12 @@ describe("what an examination still waits for", () => {
     const alone = d({ selection: "not_started", payment: "not_started" }, ["payment_unpaid"]) as unknown as { items: { plan_item_id: string }[] };
     expect(openPoints(alone as never, withChoice, [alone.items[0].plan_item_id])).toMatchObject({ ready: false, choice: false, items: [], held: ["Peeling"] });
   });
+  it("an approved mid-visit addition on an already paid visit is never dropped as not chosen", () => {
+    const added = d({ selection: "done", payment: "done" }, [], ["consent_mismatch", "payment_unpaid"]) as unknown as { items: { plan_item_id: string }[] };
+    expect(openPoints(added as never, withChoice, [], new Set([added.items[1].plan_item_id]))).toMatchObject({
+      ready: false, consent: true, payment: true, items: [{ codes: [] }, { codes: ["consent_mismatch", "payment_unpaid"] }],
+    });
+  });
 });
 
 describe("Ruang: a patient who refuses", () => {

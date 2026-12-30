@@ -8,6 +8,7 @@
 # Variables and host preparation: deploy/production/README.md. `${NAME:?}` = required: Coolify and compose refuse to start without it.
 #
 # Order: migrate (migrations, login roles, platform_environment = production; exits 0) -> app and worker.
+# `logging` on every service: at most 100 MB per container; Docker keeps logs only as long as the container lives.
 services:
   # One-shot: migrations (owner role) then the five login roles and the environment marker (deploy/staging/roles.sh, shared with
   # staging; it accepts DEPLOY_ENV staging or production and never overwrites another environment's marker). The scripts are baked
@@ -37,6 +38,7 @@ services:
       EXECUTOR_DB_PASSWORD: ${EXECUTOR_DB_PASSWORD:?}
       DEPLOY_ENV: production
     restart: "no"
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # Coolify: do not count this one-shot service in the application's health.
     labels:
       - coolify.exclude_from_hc=true
@@ -87,7 +89,8 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       # Public site key: with it booking step 3 renders the Turnstile widget (DEC-138 (5)); set it together with the secret key.
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
-      APP_RELEASE_DIGEST: ${APP_RELEASE_DIGEST:-}
+      # Full commit hash of this release, confirmed by storage:confirm (README "After every release").
+      APP_RELEASE_DIGEST: ${APP_RELEASE_DIGEST:?}
       RESIDENCY_DATABASE_PROVIDER: ${RESIDENCY_DATABASE_PROVIDER:?}
       RESIDENCY_DATABASE_REGION: ${RESIDENCY_DATABASE_REGION:?}
       RESIDENCY_DATABASE_COUNTRY: ${RESIDENCY_DATABASE_COUNTRY:?}
@@ -206,6 +209,7 @@ services:
       resources:
         limits:
           memory: 2g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
   # Background worker scheduler (DEL-4, OBS-3, T-122, T-126): reuses the exact built app image,
@@ -272,6 +276,7 @@ services:
       resources:
         limits:
           memory: 512m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
 networks:

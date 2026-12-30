@@ -6,6 +6,7 @@ import { AlertTriangle, Ban, Minus, Plus, ReceiptText, Search, Send, Tag, Trash2
 import Link from "next/link";
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { MORE_PATIENTS } from "../../../components/patients/label";
 import { FormSection } from "../../../components/templates/form-page";
 import { PersonCell } from "../../../components/templates/person";
 import { Button, buttonVariants } from "../../../components/ui/button";
@@ -15,12 +16,12 @@ import type { FormerPrice } from "../../../modules/cashier/kasir/listed-price";
 import type { CounterItem, TenderMethod, TenderOption } from "../../../modules/cashier/kasir/kasir";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import {
-  attributeAction, billAction, cancelChargeAction, chargeAction, chargeConsultationAction, exemptConsultationAction, findPatientAction, type FindState, issueAction,
+  attributeAction, billAction, cancelChargeAction, chargeAction, findPatientAction, type FindState, issueAction,
   type KasirFormState, pollAction, receiveAction, receiveDepositAction, refundDepositAction, releaseAdditionAction, takeOffPromoAction, voidAction,
 } from "./actions";
 import { BILL } from "../jadwal/permintaan-pasien/labels";
 import { listable, ListedPriceFields } from "./listed-price-fields";
-import { day, dpBack, DP_NOT_IN_DRAWER, rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
+import { dpBack, DP_NOT_IN_DRAWER, rp, thousands, TENDER, TENDER_BLOCKED, when } from "./labels";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FIELD_ERROR, FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
@@ -103,6 +104,7 @@ function CounterPatient({ ctx, picked, onPick }: { ctx: RenderedContext; picked:
           ))}
         </ul>
       ))}
+      {s.more && <p className={hint}>{MORE_PATIENTS}</p>}
     </div>
   );
 }
@@ -705,54 +707,7 @@ export function ReleaseAdditionForm({ ctx, plan, name, collectors }: { ctx: Rend
   );
 }
 
-// E1-08 Biaya Konsultasi: Tagih Konsultasi (then the ordinary Terima on the returned tagihan) or Bebaskan with a valid free control or an
-// unused kontrol_gratis complaint (PR-43, B-02; waiver=complaint with the complaint id — HYG-AUDIT-39 W7).
-export function ConsultationForms({ ctx, visit, controls, complaints = [], tz }: {
-  tz: string;
-  ctx: RenderedContext; visit: string; controls: { id: string; item: string; control_date: string }[]; complaints?: { id: string; resolved_at: string }[];
-}) {
-  const [s, act, pending] = useActionState<KasirFormState, FormData>(chargeConsultationAction, {});
-  const announce = useAnnounce(); // the row leaves the list with a waiver, so the answer is said above the lists
-  const [es, eact, epending] = useActionState<KasirFormState, FormData>(async (prev, f) => {
-    const r = await exemptConsultationAction(prev, f);
-    if (r.ok) announce(r.ok);
-    return r;
-  }, {});
-  const options = [
-    ...controls.map((c) => ({ value: `control:${c.id}`, label: `Kontrol gratis · ${c.item} · ${c.control_date}` })),
-    ...complaints.map((c) => ({ value: `complaint:${c.id}`, label: `Keluhan kontrol gratis · selesai ${day(c.resolved_at, tz)}` })),
-  ];
-  const [picked, setBasis] = useState("");
-  const basis = options.some((o) => o.value === picked) ? picked : options[0]?.value ?? ""; // a reason that left the list is not sent
-  const [waiver, ref] = basis.split(":");
-  const id = useId();
-  if (es.ok) return <FormNotice answer={es} />;
-  return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
-        {options.length === 0 && <p className={`${hint} flex-[1_1_16rem] self-center`}>Tidak ada kontrol gratis atau keluhan kontrol gratis yang berlaku untuk pasien ini.</p>}
-        <form action={act} key={`q${s.n ?? 0}`} aria-label="Tagih biaya konsultasi">
-          <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-          <Button type="submit" variant="outline" aria-disabled={pending}>Tagih Konsultasi</Button>
-        </form>
-        {options.length > 0 && (
-          <form action={eact} key={`e${es.n ?? 0}`} aria-label="Bebaskan biaya konsultasi" className="flex min-w-0 flex-wrap items-end gap-2">
-            <ContextFields ctx={ctx} /><Key /><input type="hidden" name="visit" value={visit} />
-            <input type="hidden" name="waiver" value={waiver ?? ""} /><input type="hidden" name="ref" value={ref ?? ""} />
-            <label htmlFor={`${id}-k`} className={field}>
-              <span className="text-xs text-muted-foreground">Alasan dibebaskan</span>
-              <FormCombobox id={`${id}-k`} value={basis} onChange={(e) => setBasis(e.target.value)} searchPlaceholder="Cari kontrol atau keluhan…">
-                {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </FormCombobox>
-            </label>
-            <Button type="submit" variant="ghost" aria-disabled={epending}>Bebaskan</Button>
-          </form>
-        )}
-      </div>
-      <FormNotice answer={s} /><FormNotice answer={es} />
-    </div>
-  );
-}
+export { ConsultationForms } from "./consultation-forms";
 
 type DepositMethod = "cash" | "edc" | "transfer" | "qris_manual" | "balance";
 // E1-10 Terima DP: the service's DP amount (fixed by the catalogue), Tunai/EDC/Transfer/QRIS with its reference (0277); a KW receipt.

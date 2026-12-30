@@ -10,6 +10,8 @@
 import { randomBytes } from "node:crypto";
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
+import { flagComplaint } from "../../../src/modules/clinical/complaints/complaints";
+import { openComplaintHandler } from "../../../src/modules/clinical/complaints/followed";
 import { requestRecordCopy } from "../../../src/modules/clinical/records/records";
 import { updatePatient } from "../../../src/modules/patients/patients";
 import { currentText, grantConsent, publishConsentText } from "../../../src/modules/patients/consents/consents";
@@ -165,12 +167,19 @@ export default defineCases(
     marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
     async run(env) {
       const v = await victimPatient(env);
+      const { taskId: complaintId } = await as(env, env.victim.tenantId, (db) =>
+        flagComplaint(db, crypto.randomUUID(), { patientId: v.id, kind: "klinis", triage: "kuning", source: "staff_flag", summary: "Keluhan profil" }), "doctor");
+      env.victimSecret(complaintId);
       const p = await as(env, env.actor.tenantId, (db) => loadProfile(db, "fo_cashier", v.id));
+      // 0596: patient_open_complaint returns null for another clinic's patient and the complaint id for B's own doctor.
+      const openComplaint = await as(env, env.actor.tenantId, (db) => openComplaintHandler(db, v.id), "doctor");
+      if (!p && openComplaint !== null) throw new Error(`open complaint leaked: ${JSON.stringify(openComplaint)}`);
+      if (p && openComplaint?.id !== complaintId) throw new Error(`open complaint missing in positive control: ${JSON.stringify(openComplaint)}`);
       // Riwayat Akses (0580): the owner of another clinic finds no patient
       const { patientAccessLog } = await import("../../../src/modules/audit/access-check");
       const log = await outcome(as(env, env.actor.tenantId, (db) => patientAccessLog(db, v.id), "owner"));
       if (!p && log !== "ERR_NOT_FOUND") throw new Error(`access log: ${log}`);
-      return p ? { status: 200, body: { name: p.patient.fullName, log, consents: p.consents.map((c) => c.id) } } : { status: 404, body: null };
+      return p ? { status: 200, body: { name: p.patient.fullName, log, openComplaint, consents: p.consents.map((c) => c.id) } } : { status: 404, body: null };
     },
   },
   {

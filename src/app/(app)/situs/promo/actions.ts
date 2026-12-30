@@ -30,12 +30,13 @@ const REASON: Record<string, string> = {
   promo_terms: "Syarat kode promo belum benar. Periksa tanggal, potongan, item, cabang, dan syarat pemakaian.",
   promo_package_alone: "Paket selalu punya tagihan sendiri, jadi kode untuk paket tidak bisa memakai syarat item lain atau jumlah tindakan. Kosongkan syarat itu, atau pilih item yang bukan paket.",
   promo_medicine: "Obat tidak boleh dipromosikan. Hapus obat dari item kode ini.",
+  package_not_sold_now: "Salah satu paket yang dipilih sudah tidak dijual. Muat ulang halaman, lalu pilih item lain.",
   promo: "Kode promo harus 3 sampai 32 huruf kapital, angka atau tanda hubung, dengan kuota minimal 1.",
   quota_below_used: "Kuota tidak boleh di bawah jumlah yang sudah terpakai.",
   quota: "Kuota harus 1 sampai 1.000.000.",
 };
 // the field a refusal of the database is about
-const FIELD_OF: Record<string, string> = { promo_code_reserved: "code", promo_code_taken: "code", promo_medicine: "itemIds", quota_below_used: "quota", quota: "quota" };
+const FIELD_OF: Record<string, string> = { promo_code_reserved: "code", promo_code_taken: "code", promo_medicine: "itemIds", package_not_sold_now: "itemIds", quota_below_used: "quota", quota: "quota" };
 const CODE_COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk mengelola kode promo.",
   ERR_NOT_FOUND: "Item atau cabang yang dipilih tidak ditemukan.",

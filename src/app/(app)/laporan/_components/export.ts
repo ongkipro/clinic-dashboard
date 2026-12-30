@@ -6,6 +6,7 @@
 import type pg from "pg";
 import type { Role } from "../../../../auth/policy";
 import { record } from "../../../../modules/audit/audit";
+import { needsCsvPrefix } from "../../../../modules/export/csv";
 import { BY_ID, REPORTS, type ReportId } from "../../../../modules/reporting/reports/dictionary";
 import { type Metric, show } from "../../../../modules/reporting/reports/metrics";
 import { EXPORTERS, type Query, readersOf, reportIn } from "./load";
@@ -13,10 +14,10 @@ import type { Cell, ReportProps, ReportTableData } from "./report-view";
 
 export const isReportId = (s: string): s is ReportId => Object.hasOwn(REPORTS, s);
 
-// A cell a spreadsheet would read as a formula gets a leading apostrophe: one starting with =, +, -, @, tab, CR or LF, or with = + - @ after
-// leading whitespace (an importer may trim it; review L2). A plain integer (a negative rupiah amount) stays a number. Every cell is quoted.
+// A cell a spreadsheet would read as a formula gets a leading apostrophe (needsCsvPrefix: a leading control character, or = + - @ at the start or
+// after whitespace an importer may trim; review L2). A plain integer (a negative rupiah amount) stays a number. Every cell is quoted.
 export function csvCell(v: string): string {
-  const safe = (/^[=+\-@\t\r\n]/.test(v) || /^\s+[=+\-@]/.test(v)) && !/^-?\d+$/.test(v) ? `'${v}` : v;
+  const safe = needsCsvPrefix(v) && !/^-?\d+$/.test(v) ? `'${v}` : v;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 const line = (cells: string[]) => cells.map(csvCell).join(",");

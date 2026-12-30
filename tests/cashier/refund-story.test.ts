@@ -8,6 +8,7 @@ import { payRefund, refundPicks, requestRefund } from "../../src/modules/cashier
 import { refundDetail, refundList, refundsToPay, type RefundListState, takeOffLine, withdrawRefund } from "../../src/modules/cashier/refunds/refunds";
 import { hasProof, refundProofLines } from "../../src/app/(app)/piutang/refund-proof";
 import { refundState } from "../../src/app/(app)/piutang/refund-model";
+import { receiptZone } from "../../src/app/(app)/kasir/data";
 import { code, key, type P, type PackageWorld, packageWorld, why } from "../packages/package-world";
 
 vi.mock("server-only", () => ({}));
@@ -144,5 +145,22 @@ describe("a payment without a shift (AU-money-12)", () => {
     expect((await rows(`select cashier_id, auto_opened from cash_shifts where id = $1`, [first.opened!.shift]))[0]).toEqual({ cashier_id: w.MGR.staffId, auto_opened: true });
     expect((await pay(w.MGR)).opened).toBeNull();
     expect((await pay(w.FO)).opened).toBeNull(); // the front office already has a drawer open
+  });
+});
+
+describe("branches in different zones", () => {
+  it("a refund and a receipt say the zone of their own branch, to the front office as to the Owner", async () => {
+    const b = await bill(await w.patient(w.A, w.A.b1, "Citra Zona"), 600_000);
+    const open = await ask(b.line[w.facial]);
+    const [{ id: receipt }] = await rows(`select id from receipts where invoice_id = $1`, [b.invoiceId]);
+    const [{ timezone: was }] = await rows(`select timezone from branches where id = $1`, [w.A.b1]);
+    await rows(`update branches set timezone = 'Asia/Jayapura' where id = $1`, [w.A.b1]);
+    try {
+      for (const by of [w.FO, w.OWN, w.AU]) {
+        expect((await list(by, { state: "requested" })).rows.find((x) => x.id === open.refund_id)?.timezone, by.role).toBe("Asia/Jayapura");
+        expect(await w.as(by, (db) => receiptZone(db, receipt)), by.role).toBe("Asia/Jayapura");
+      }
+      expect(await w.as(BFO, (db) => receiptZone(db, receipt))).toBe("Asia/Jakarta"); // another clinic: nothing found
+    } finally { await rows(`update branches set timezone = $2 where id = $1`, [w.A.b1, was]); }
   });
 });

@@ -137,6 +137,7 @@ export const guardians = pgTable(
     phone: text("phone"),
     guardianPatientId: uuid("guardian_patient_id"),
     documentSeen: text("document_seen", { enum: GUARDIAN_DOCUMENTS }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

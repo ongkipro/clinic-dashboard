@@ -23,7 +23,7 @@ import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { RecordSurveyForm, type SurveyVisit } from "../forms";
 import { surveyComplaints } from "../../keluhan/lapor/survey";
 import { ComplaintLink } from "../complaint-link";
-import { unsurveyed } from "./visits";
+import { unsurveyed, unsurveyedTotal } from "./visits";
 import { avgText, FOLLOWUP, lowText, totals, who } from "./model";
 
 export const metadata: Metadata = { title: "Survei Kepuasan & Ulasan" };
@@ -64,13 +64,16 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   let sum: SurveySummary[];
   let list: { role: string; rows: SurveyRow[] };
   let open: SurveyVisit[] = [];
+  let openTotal = 0;
   let reported = new Map<string, string>();
   const records = RECORDERS.includes(rc.active.context.actingRole);
   try {
-    [sum, list, open, reported] = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+    [sum, list, open, openTotal, reported] = await withTenantContext(await appPool(), rc.active.context, async (db) => {
       const summary = await surveySummary(db, { from, to });
       const rows = await surveyList(db, { from, to });
-      return [summary, rows, records ? await unsurveyed(db) : [], await surveyComplaints(db, records ? rows.rows.filter((r) => r.score <= 2).map((r) => r.id) : [])] as const;
+      const visits = records ? await unsurveyed(db) : [];
+      const total = records ? await unsurveyedTotal(db) : 0;
+      return [summary, rows, visits, total, await surveyComplaints(db, records ? rows.rows.filter((r) => r.score <= 2).map((r) => r.id) : [])] as const;
     });
   } catch (e) {
     if (e instanceof CommandError && e.code === "ERR_FORBIDDEN") return refused;
@@ -83,7 +86,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     { label: "30 hari", href: "/lead/survei", active: from === ago(29) },
     { label: "90 hari", href: `/lead/survei?dari=${ago(89)}`, active: from === ago(89) },
   ];
-  const record = records && <RecordSurveyForm ctx={renderedContext(rc.active.context)} visits={open} />;
+  const record = records && <RecordSurveyForm ctx={renderedContext(rc.active.context)} visits={open} total={openTotal} />;
   const head = { as: "section", title: TITLE, subtitle: ABOUT, actionSlot: record, tabs: periods, tabsLabel: "Periode",
     // the manager only: marketing reads the "Lama tidak datang" tasks, never these (followup_list, 0108)
     secondary: records && t.low > 0 ? [{ label: "Tindak Lanjut Skor Rendah", href: "/lead?segmen=tindak-lanjut&alasan=survey_low", icon: <ListChecks aria-hidden="true" /> }] : undefined } as const;

@@ -172,7 +172,8 @@ export function resolveLabelForInput(el: HTMLElement | null): string | null {
 
 // What a person types into a picker (date, month, date and time, time). Text it cannot read stays in the field, says so once the field is
 // left, and stops the send: the value it replaced is never sent in its place. A required field left empty stops the send too.
-export function useTypedText({ parse, commit, filled, required = false, disabled, says, onBack }: {
+export function useTypedText({ parse, commit, filled, required = false, disabled, says, onBack, validateWith }: {
+  validateWith?: string;
   parse: (raw: string) => string | null;
   commit: (value: string) => void;
   filled: boolean;
@@ -201,7 +202,7 @@ export function useTypedText({ parse, commit, filled, required = false, disabled
   });
   const check = React.useEffectEvent(() => { if (!disabled && (unreadable || (required && !filled))) setProblem(unreadable ? "unreadable" : "missing"); });
   React.useEffect(() => {
-    const form = inputRef.current?.closest("form");
+    const form = validateWith ? document.forms.namedItem(validateWith) : inputRef.current?.closest("form");
     if (!form) return;
     const onSubmit = (e: SubmitEvent) => stop(e);
     const onCheck = () => check();
@@ -213,7 +214,7 @@ export function useTypedText({ parse, commit, filled, required = false, disabled
       form.removeEventListener("submit", onSubmit, true);
       form.removeEventListener(CHECK_FIELDS, onCheck);
     };
-  }, []);
+  }, [validateWith]);
   return {
     inputRef,
     text,
@@ -282,6 +283,8 @@ export const nearest = (today: string, min?: string, max?: string) => (min && to
 // ---------------------------------------------------------------------------
 // Shared Calendar Grid (Apple iOS / macOS inline Month-Year switcher + 7-col)
 // ---------------------------------------------------------------------------
+/** A step arrow with nothing further that way (aria-disabled). */
+export const ARROW_OFF = "aria-disabled:cursor-default aria-disabled:bg-transparent aria-disabled:text-muted-foreground";
 export function CalendarPanel({
   viewY,
   viewM,
@@ -345,7 +348,21 @@ export function CalendarPanel({
   const minY = min ? Number(min.slice(0, 4)) : birth ? 1900 : 1920;
   const maxY = max ? Number(max.slice(0, 4)) : 2040;
   const [yearPageStart, setYearPageStart] = React.useState(() => Math.floor(viewY / 12) * 12);
+  // Tab moves between the lists, arrows within them (including the long list of birth years).
+  const [focusYear, setFocusYear] = React.useState(viewY);
+  const [focusMonth, setFocusMonth] = React.useState(viewM);
+  const [focusDay, setFocusDay] = React.useState<string>();
+  const firstYear = birth ? minY : Math.max(minY, yearPageStart);
+  const lastYear = birth ? maxY : Math.min(maxY, yearPageStart + 11);
+  const yearStop = Math.max(firstYear, Math.min(lastYear, focusYear));
+  const monthStop = [focusMonth, viewM, ...MONTHS_SHORT.map((_, i) => i + 1)].find((m) => !isMonthDisabled(toIsoMonth(viewY, m), min, max));
+  const available = cells.filter((c) => !isDateDisabled(c.iso, min, max));
+  const dayStop = [focusDay, selected, rangeTo, rangeFrom, todayIso].find((iso) => available.some((c) => c.iso === iso))
+    ?? available.find((c) => !c.outside)?.iso ?? available[0]?.iso;
 
+  // An arrow at its end is off for the pointer and the ear but keeps the keyboard's place: `disabled` would drop the focus out of the calendar.
+  const atStart = mode === "days" ? !!min && toIsoMonth(viewY, viewM) <= min.slice(0, 7) : firstYear <= minY;
+  const atEnd = mode === "days" ? !!max && toIsoMonth(viewY, viewM) >= max.slice(0, 7) : lastYear >= maxY;
   const prevMonth = () => {
     if (viewM === 1) onViewChange(viewY - 1, 12);
     else onViewChange(viewY, viewM - 1);
@@ -365,12 +382,14 @@ export function CalendarPanel({
       <div className="flex items-center justify-between gap-1">
         <button
           type="button"
-          onClick={() => (mode === "days" ? prevMonth() : setYearPageStart((y) => Math.max(minY, y - 12)))}
+          onClick={() => (atStart ? undefined : mode === "days" ? prevMonth() : setYearPageStart((y) => Math.max(minY, y - 12)))}
+          aria-disabled={atStart || undefined}
           aria-label={mode === "days" ? "Bulan sebelumnya" : "12 tahun sebelumnya"}
           className={cn(
-            touchLarge ? "size-11" : "size-8",
+            touchLarge ? "size-[44px]" : "size-8",
             birth && mode === "monthYear" && "invisible",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring outline-none",
+            ARROW_OFF,
           )}
         >
           <ChevronLeftIcon aria-hidden="true" className="size-4" />
@@ -387,25 +406,27 @@ export function CalendarPanel({
             });
           }}
           className={cn(
-            touchLarge ? "min-h-11 px-3 text-base" : "min-h-8 px-2.5 text-sm",
+            touchLarge ? "min-h-11 min-w-0 px-1 text-base [overflow-wrap:anywhere]" : "min-h-8 px-2.5 text-sm",
             "inline-flex cursor-pointer items-center gap-1 rounded-md font-medium text-foreground transition-colors hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring outline-none",
           )}
         >
-          <span>{`${MONTHS_FULL[viewM - 1]} ${viewY}`}</span>
+          <span aria-live="polite" aria-atomic="true">{`${MONTHS_FULL[viewM - 1]} ${viewY}`}</span>
           <ChevronDownIcon
             aria-hidden="true"
-            className={cn("size-3.5 text-muted-foreground transition-transform", mode === "monthYear" && "rotate-180")}
+            className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", mode === "monthYear" && "rotate-180")}
           />
         </button>
 
         <button
           type="button"
-          onClick={() => (mode === "days" ? nextMonth() : setYearPageStart((y) => Math.min(maxY - 11, y + 12)))}
+          onClick={() => (atEnd ? undefined : mode === "days" ? nextMonth() : setYearPageStart((y) => Math.min(maxY - 11, y + 12)))}
+          aria-disabled={atEnd || undefined}
           aria-label={mode === "days" ? "Bulan berikutnya" : "12 tahun berikutnya"}
           className={cn(
-            touchLarge ? "size-11" : "size-8",
+            touchLarge ? "size-[44px]" : "size-8",
             birth && mode === "monthYear" && "invisible",
             "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent active:bg-pressed focus-visible:ring-2 focus-visible:ring-ring outline-none",
+            ARROW_OFF,
           )}
         >
           <ChevronRightIcon aria-hidden="true" className="size-4" />
@@ -426,6 +447,8 @@ export function CalendarPanel({
                     key={yr}
                     type="button"
                     data-year={yr}
+                    tabIndex={yr === yearStop ? 0 : -1}
+                    onFocus={() => setFocusYear(yr)}
                     aria-pressed={active}
                     disabled={disabledYr}
                     onClick={() => onViewChange(yr, viewM)}
@@ -457,6 +480,8 @@ export function CalendarPanel({
                     key={lbl}
                     type="button"
                     disabled={disabledMo}
+                    tabIndex={mNum === monthStop ? 0 : -1}
+                    onFocus={() => setFocusMonth(mNum)}
                     aria-label={MONTHS_FULL[idx]}
                     aria-pressed={active}
                     onClick={() => {
@@ -491,7 +516,7 @@ export function CalendarPanel({
           </div>
 
           {/* Day cells */}
-          <div ref={days} onKeyDown={onDayKey} className="grid grid-cols-7 gap-y-0.5" role="grid" aria-label={`${MONTHS_FULL[viewM - 1]} ${viewY}`}>
+          <div ref={days} onKeyDown={onDayKey} className="grid grid-cols-7 gap-y-0.5" role="group" aria-label={`${MONTHS_FULL[viewM - 1]} ${viewY}`}>
             {cells.map((c) => {
               const disabledDay = isDateDisabled(c.iso, min, max);
               const isSelected = Boolean(selected && c.iso === selected);
@@ -518,8 +543,11 @@ export function CalendarPanel({
                     type="button"
                     disabled={disabledDay}
                     data-date={c.iso}
+                    tabIndex={c.iso === dayStop ? 0 : -1}
+                    onFocus={() => setFocusDay(c.iso)}
                     aria-label={formatDateId(c.iso)}
-                    aria-pressed={isEndpoint || undefined}
+                    aria-current={isToday ? "date" : undefined}
+                    aria-pressed={isEndpoint}
                     onClick={() => onSelectDate(c.iso)}
                     className={cn(
                       // F-coarse: on a touch pointer a day is 44 x 44 px at any width; the popovers below widen to fit 7 of them.
@@ -577,6 +605,8 @@ export function CalendarPanel({
 // ---------------------------------------------------------------------------
 export type FormDatePickerProps = {
   id?: string;
+  /** Check a slot filter outside the booking form without making Enter in the filter submit the booking. */
+  validateWith?: string;
   name?: string;
   value?: string;
   defaultValue?: string;
@@ -600,6 +630,7 @@ export type FormDatePickerProps = {
 
 export function FormDatePicker({
   id,
+  validateWith,
   name,
   value,
   defaultValue,
@@ -655,6 +686,7 @@ export function FormDatePicker({
   );
 
   const typed = useTypedText({
+    validateWith,
     parse: parseUserDateInput,
     commit: commitIso,
     filled: parseIsoDate(resolvedIso) !== null,

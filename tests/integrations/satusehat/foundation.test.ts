@@ -225,9 +225,8 @@ describe("T-102 Scenario PR-35 (outage) and the reporting context", () => {
     expect(enc.diagnosis ?? port.store.get(enc.id!)!.diagnosis).toBeDefined();
     expect((port.store.get(enc.id!)!.diagnosis as { condition: { reference: string } }[])[0].condition.reference).toBe(`Condition/${cond.id}`);
     expect(await outbox(v)).toEqual([{ state: "done", hold_reason: null, revision: 1, kind: "revision" }]);
-    // nothing clinical or identifying in events
-    const ev = (await h.admin.query(`select payload::text p from domain_events where tenant_id = $1 and type like 'Satusehat%'`, [A.tenantId])).rows.map((r) => r.p).join();
-    expect(ev).not.toMatch(/L70|Akne|Siti|3174/);
+    // A successful sync emits no hold event. Check the payload on an actual hold below.
+    expect((await h.admin.query(`select type from domain_events where tenant_id = $1 and type like 'Satusehat%'`, [A.tenantId])).rows).toEqual([]);
   });
 
   it("the room is the one called at signing; a later re-call does not change it; no called room → held no_room until a records officer sets one", async () => {
@@ -302,7 +301,10 @@ describe("T-102 facility context, credentials and the token cache", () => {
     await sync(port, 2);
     expect(await outbox(s4.v)).toEqual([expect.objectContaining({ state: "held", hold_reason: "location_conflict" })]);
     expect(port.count("create")).toBe(creates);
-    expect((await h.admin.query(`select count(*)::int c from domain_events where type = 'SatusehatHeld' and aggregate_id in (select id from satusehat_outbox where visit_id = $1)`, [s4.v])).rows[0].c).toBe(1);
+    const held = (await h.admin.query(`select tenant_id, branch_id, payload from domain_events where type = 'SatusehatHeld'
+      and aggregate_id in (select id from satusehat_outbox where visit_id = $1)`, [s4.v])).rows;
+    const { id } = (await h.admin.query(`select id from satusehat_outbox where visit_id = $1`, [s4.v])).rows[0];
+    expect(held).toEqual([{ tenant_id: A.tenantId, branch_id: A.b1, payload: { outbox_id: id, visit_id: s4.v, reason: "location_conflict" } }]);
     // no credentials for the environment → held credentials_missing
     const st = await as(OWN, (db) => credentialStatus(db));
     await as(OWN, (db) => revokeCredentials(db, st.find((c) => c.branch_id === A.b2 && !c.revoked_at)!.id));

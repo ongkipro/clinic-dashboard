@@ -19,6 +19,7 @@ type Column = (typeof STEP_COLUMNS)[number];
 export type Step = "not_started" | "in_progress" | "done" | "not_needed" | "blocked";
 
 export type LeftReason = "long_wait" | "changed_mind" | "other";
+export type CancelReason = "wrong_patient" | "not_here" | "other";
 export type Visit = {
   id: string; kind: "booked" | "walk_in"; checkedInAt: Date; appointmentId: string | null; startsAt: Date | null;
   patientId: string; patientName: string; patientMrn: string; blocker: string | null; closedAt: Date | null;
@@ -63,6 +64,9 @@ export const closeVisit = (db: pg.ClientBase, key: string, visitId: string) =>
 // Pulang sebelum dilayani (0574): the closing of a visit nobody started, with why. Refused `already_started` once a step was.
 export const leaveVisit = (db: pg.ClientBase, key: string, visitId: string, reason: LeftReason) =>
   command<null>(db, "visit.leave", key, { visit: visitId, reason }, `select visit_leave($1, $2) as r`, [visitId, reason]);
+// Batalkan Kedatangan (0667): undo an arrival made for the wrong patient or before she arrived; closes the visit with its reason and returns any appointment.
+export const cancelArrival = (db: pg.ClientBase, key: string, visitId: string, reason: CancelReason) =>
+  command<null>(db, "visit.arrival_cancel", key, { visit: visitId, reason }, `select visit_arrival_cancel($1, $2) as r`, [visitId, reason]);
 export const untouched = (v: Pick<Visit, Column | "closedAt">) => v.closedAt === null && STEP_COLUMNS.every((c) => v[c] === "not_started" || v[c] === "not_needed");
 // Keperluan of a walk-in, also after its number (0574): until somebody serves her.
 export const setPurpose = (db: pg.ClientBase, key: string, visitId: string, purpose: string | null) =>

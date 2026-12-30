@@ -26,7 +26,7 @@ export function CopyText({ text, name, label = "Salin Teks", size }: { text: str
       <Button type="button" variant={icon ? "ghost" : "outline"} size={icon ? "icon-sm" : size === "sm" ? "sm" : undefined} title={icon ? label : undefined} aria-label={icon ? `${label} ${name}` : undefined} onClick={copy} className="justify-self-start">
         <Icon aria-hidden="true" />
         {/* both words share one place, so the button keeps its width */}
-        {!icon && <span className="grid"><span className={state === "done" ? "invisible [grid-area:1/1]" : "[grid-area:1/1]"}>{label}<span className="sr-only">{` ${name}`}</span></span>{state === "done" && <span aria-hidden="true" className="[grid-area:1/1]">Tersalin</span>}</span>}
+        {!icon && <span className="grid"><span className={state === "done" ? "invisible [grid-area:1/1]" : "[grid-area:1/1]"}>{label}</span>{state === "done" && <span className="[grid-area:1/1]">Tersalin</span>}<span className="sr-only">{` ${name}`}</span></span>}
       </Button>
       <p role="status" className="m-0 text-xs text-muted-foreground empty:hidden data-[done]:sr-only" data-done={state === "done" || undefined}>
         {state === "done" ? `${name} tersalin.` : state === "failed" ? "Tidak bisa menyalin sendiri di perangkat ini. Pilih teks di bawah, lalu salin." : ""}

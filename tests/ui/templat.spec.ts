@@ -10,7 +10,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
-import { loaded } from "./support/loaded.ts";
+import { hydrated, loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -154,6 +154,7 @@ try {
   flow.push(["template: preview from samples, used notice, history", tp.includes("Pasien Contoh (RM-CONTOH)") && tp.includes("Versi ini sudah dipakai. Perubahan Anda disimpan sebagai versi baru") && tp.includes("Versi 1")]);
   await layouts(ap.p, `/templat/dokumen/${seed.templates.letter}`, "templat");
   const body = ap.p.getByLabel("Isi templat");
+  await hydrated(ap.p, 'textarea[name="body"]');
   await body.fill(`${await body.inputValue()}\nBerlaku sejak {{tanggal}}.`);
   await ap.p.getByRole("button", { name: "Simpan Versi" }).click();
   await ap.p.getByText("Versi baru tersimpan dan kini berlaku.").waitFor();
@@ -161,6 +162,7 @@ try {
   await ap.p.getByRole("heading", { name: "Surat Keterangan Istirahat", level: 1 }).waitFor();
   flow.push(["Simpan Versi: version 2 active, version 1 kept", /Versi 2 · berlaku sekarang[\s\S]*Versi 1 · lama · sudah dipakai/.test(await main(ap.p))]);
   const b2 = ap.p.getByLabel("Isi templat");
+  await hydrated(ap.p, 'textarea[name="body"]');
   await b2.fill(`${await b2.inputValue()} Pasien RM-000777`);
   await ap.p.getByRole("button", { name: "Simpan Versi" }).click();
   await ap.p.getByText(/Templat tidak boleh memuat data pasien/).waitFor();
@@ -171,6 +173,7 @@ try {
   // P17: a template is made with the buttons alone. A refusal names what is missing and keeps what was typed; the last field completes it.
   await ap.p.getByLabel("Nama templat").fill("Surat Uji");
   const nb = ap.p.getByLabel("Isi templat");
+  await hydrated(ap.p, 'textarea[name="body"]');
   await nb.fill("Surat");
   for (const name of ["Nama badan usaha klinik", "Tanggal dokumen", "Nama pasien", "Nomor rekam medis", "Nama dokter"]) await ap.p.getByRole("button", { name, exact: true }).click();
   await ap.p.getByRole("button", { name: "Simpan Templat" }).click();
@@ -215,6 +218,7 @@ try {
   flow.push(["draft: filled from the patient and the doctor's SIP; signing uses the TOTP step-up form", (await doc.p.getByLabel("Isi surat", { exact: true }).inputValue()).includes("SIP SIP-AYU-2026")
     && (await doc.p.getByRole("form", { name: "Tanda tangani surat" }).getByLabel("Kode autentikator").count()) === 1]);
   const lb = doc.p.getByLabel("Isi surat", { exact: true });
+  await hydrated(doc.p, 'textarea[name="body"]');
   await lb.fill(`${await lb.inputValue()}\nIstirahat dua hari.`);
   // HYG-AUDIT-86 (UIB-05): the letter's stored draft is what is signed, so typed text holds Tanda Tangani until it is saved; the
   // Simpan Draf beside the sign saves the draft and releases it.
@@ -231,6 +235,7 @@ try {
   const tab = await doc.c.newPage();
   await tab.goto(doc.p.url());
   const tb = tab.getByLabel("Isi surat", { exact: true });
+  await hydrated(tab, 'textarea[name="body"]');
   await tb.fill(`${await tb.inputValue()}\nKontrol dua minggu, dari tab lain.`);
   await tab.getByRole("form", { name: "Tanda tangani surat" }).getByRole("button", { name: "Simpan Draf" }).click();
   await tab.getByText("Draf tersimpan.").waitFor();
@@ -252,6 +257,7 @@ try {
   flow.push(["signed: locked badge, version 1, PDF link", sg.includes("Ditandatangani · versi 1") && sg.includes("Versi 1 · asli") && (await doc.p.getByRole("link", { name: "Unduh PDF" }).count()) === 1]);
   await layouts(doc.p, `/templat/surat/${seed.letters.signed}`, "tertanda");
   const cb = doc.p.getByLabel("Isi surat yang dikoreksi");
+  await hydrated(doc.p, 'textarea[name="body"]');
   await cb.fill((await cb.inputValue()).replace("memerlukan istirahat", "memerlukan istirahat tiga hari"));
   await doc.p.getByLabel("Alasan koreksi").fill("Lama istirahat belum ditulis");
   // HYG-AUDIT-86 review R2 (BTN-09): a refused correction (a wrong code) keeps the typed body and reason in the remounted form.
@@ -266,7 +272,14 @@ try {
   await doc.p.getByText("Koreksi tersimpan sebagai versi baru.").waitFor();
   await doc.p.goto(`${BASE}/templat/surat/${seed.letters.signed}`);
   await doc.p.getByRole("heading", { name: "Dewi Tertanda", level: 1 }).waitFor();
-  flow.push(["correction: version 2 with its reason, version 1 kept", /Versi 2 · koreksi[\s\S]*Alasan: Lama istirahat belum ditulis[\s\S]*Versi 1 · asli/.test(await main(doc.p))]);
+  const afterCorrection = await main(doc.p);
+  const currentBody = await doc.p.locator("main:visible #isi pre").innerText();
+  const threeDays = currentBody.match(/memerlukan istirahat tiga hari/g)?.length ?? 0;
+  const oldSentence = /memerlukan istirahat\./.test(currentBody);
+  flow.push(["correction: version 2 with its reason, version 1 kept", /Versi 2 · koreksi[\s\S]*Alasan: Lama istirahat belum ditulis[\s\S]*Versi 1 · asli/.test(afterCorrection)]);
+  check("correction: version 2 holds the new sentence once without the old sentence beside it",
+    threeDays === 1 && !oldSentence,
+    { threeDays, oldSentence, currentBody: currentBody.slice(0, 300) });
   await doc.p.screenshot({ path: `${OUT}/koreksi-1440.png`, fullPage: true });
   const pdf = await doc.p.evaluate(async () => {
     const r = await fetch(location.pathname + "/pdf");

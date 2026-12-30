@@ -63,7 +63,7 @@ export function LeadBookForm(p: Props) {
               {p.performers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </FormSelect>
           )}</Field>
-          <Field label="Tanggal">{(c) => <FormDatePicker {...c} min={p.today} value={day} onChange={(e) => change(setDay)(e.target.value)} />}</Field>
+          <Field label="Tanggal">{(c) => <FormDatePicker validateWith={form} {...c} min={p.today} value={day} onChange={(e) => change(setDay)(e.target.value)} />}</Field>
         </div>
       </div>
       <Slots form={form} ctx={p.ctx} branch={p.branch} tz={p.tz} version={version} staff={staff} date={day} value={start} wanted={hour}

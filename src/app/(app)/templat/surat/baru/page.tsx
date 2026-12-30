@@ -1,6 +1,6 @@
-// Buat Surat (19:92, PR-74; T-058): a draft from a letter template for one of today's visits at the branch (`?visit=`
-// preselects it; the "Buat Surat" entries on UX-8 and UX-29 link here later). When a visit has an examination, only
-// its doctor writes the letter. Lists the letters already written for the preselected visit.
+// Buat Surat (19:92, PR-74; T-058): a draft from a letter template for one of today's visits at the branch or an earlier visit
+// examined by this doctor (`?visit=` preselects it, of any age). When a visit has an examination, only its doctor writes the
+// letter; after the day of the visit, only the examining doctor writes. Lists the letters already written for the preselected visit.
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -8,6 +8,7 @@ import { FormColumns } from "../../../../../components/templates/form-page";
 import { ListPage, PageTitle, Row, RowList } from "../../../../../components/templates/templates";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
 import { LoadingList, PermissionState } from "../../../../../components/ui/states";
+import { dayAt } from "../../../branch-time";
 import { time } from "../../../hari-ini/labels";
 import { NO_BRANCH } from "../../../ruang/labels";
 import { loadNewLetter } from "../../data";
@@ -26,10 +27,18 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // The menu names the readers of letters, not who writes them, so the line under the title does.
   if (d.kind === "forbidden") return <><PageTitle title="Buat Surat" subtitle="Surat dibuat oleh Dokter." back={LETTER_READERS.has(d.role ?? "") ? LIST : undefined} /><PermissionState object="pembuatan surat" roles={["doctor"]} role={d.role} /></>;
   if (d.kind === "no-branch") return <ListPage as="section" title="Buat Surat" back={LIST} state={NO_BRANCH} />;
-  const visits = d.options.visits.map((v) => ({ visit_id: v.visit_id, disabled: v.examined_by_other,
-    label: `${v.patient_name} · ${v.patient_mrn} · datang ${time(new Date(v.checked_in_at), d.timezone)}${v.examined_by_other ? " · diperiksa dokter lain" : ""}` }));
+  const visits = [
+    ...d.options.visits.map((v) => ({
+      visit_id: v.visit_id, disabled: v.examined_by_other,
+      label: `${v.patient_name} · ${v.patient_mrn} · datang ${time(new Date(v.checked_in_at), d.timezone)}${v.examined_by_other ? " · diperiksa dokter lain" : ""}`,
+    })),
+    ...d.options.earlier.map((v) => ({
+      visit_id: v.visit_id, disabled: false,
+      label: `${v.patient_name} · ${v.patient_mrn} · kunjungan ${dayAt(v.checked_in_at, d.timezone)}`,
+    })),
+  ];
   const templates = d.options.templates.map((t) => ({ version_id: t.version_id, label: `${t.name} (${LETTER_TYPE_LABEL[t.letter_type]})` }));
-  const head = { title: "Buat Surat", back: LIST, subtitle: `Untuk pasien yang datang hari ini di ${d.options.branch_name}.` };
+  const head = { title: "Buat Surat", back: LIST, subtitle: `Untuk pasien hari ini di ${d.options.branch_name}, atau pasien yang Anda periksa dalam 30 hari terakhir.` };
   // The letters this visit already has: beside the form, so the same letter is not written twice; alone when there is no form.
   const letters = d.letters.length > 0 && (
     <section aria-label="Surat kunjungan ini" className="grid min-w-0 gap-2">
@@ -43,7 +52,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     </section>
   );
   const formless = templates.length === 0 || visits.length === 0;
-  const form = <NewLetterForm ctx={d.ctx} visits={visits} templates={templates} preset={visit && visits.some((v) => v.visit_id === visit) ? visit : null} />;
+  const form = <NewLetterForm ctx={d.ctx} visits={visits} templates={templates} preset={visit && visits.some((v) => v.visit_id === visit) ? visit : null} hasEarlier={d.options.earlier.length > 0} />;
   return (
     <>
       {/* No active letter template, or nobody to write for: the reason replaces the form, whose button could do nothing. */}
@@ -51,8 +60,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <ListPage as="section" {...head} state={{ kind: "blocked", reason: "Belum bisa membuat surat: belum ada templat surat yang siap dipakai", unblock: "Admin Pusat atau Penanggung Jawab Klinik membuat atau memeriksa drafnya di Pengaturan › Dokumen › Templat Dokumen" }} />
       ) : visits.length === 0 ? (
         <ListPage as="section" {...head} state={visit
-          ? { kind: "empty", message: "Kunjungan ini tidak ada di daftar pasien hari ini di cabang ini, jadi surat baru tidak dapat dibuat.", action: "Pilih Pasien Hari Ini", actionHref: "/templat/surat/baru" }
-          : { kind: "empty", message: "Belum ada pasien yang datang hari ini di cabang ini." }} />
+          ? { kind: "empty", message: "Surat untuk kunjungan ini tidak dapat dibuat di sini. Setelah hari kunjungan, surat hanya dibuat oleh dokter yang memeriksa, di cabang tempat pasien datang.", action: "Pilih Pasien Lain", actionHref: "/templat/surat/baru" }
+          : { kind: "empty", message: "Belum ada pasien hari ini di cabang ini, dan belum ada pasien yang Anda periksa dalam 30 hari terakhir." }} />
       ) : (
         <>
           <PageTitle {...head} />

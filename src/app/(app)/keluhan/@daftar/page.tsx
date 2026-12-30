@@ -27,7 +27,7 @@ const two = (first: React.ReactNode, second: React.ReactNode) => (
 const what = (t: ComplaintRow) => [`Keluhan ${KIND_LABEL[t.kind].toLowerCase()}`, t.kind === "layanan" && CATEGORY_LABEL[t.category!]].filter(Boolean).join(" · ");
 const state = (t: ComplaintRow) => <StatusBadge tone={STATE[t.state].tone}>{STATE[t.state].label}</StatusBadge>;
 // `mine`: Laporan Saya, the reports of the reader, without their content.
-const columns = (mine: boolean, now: number, triage: boolean, branches: boolean): [DataColumn<ComplaintRow>, ...DataColumn<ComplaintRow>[]] => [
+const columns = (mine: boolean, now: number, triage: boolean, branches: boolean, zoneOf: (branchId: string | null) => string): [DataColumn<ComplaintRow>, ...DataColumn<ComplaintRow>[]] => [
   { id: "pasien", label: "Pasien", cell: (t) => <PersonCell name={t.patient_name} href={`/keluhan/${t.id}`} detail={<>{[t.patient_mrn, branches && t.branch_name].filter(Boolean).join(" · ")}<UntilTier at="t3"><span className="flex flex-wrap gap-1">{t.triage && <StatusBadge tone={TRIAGE[t.triage].tone}>{`Triase ${TRIAGE[t.triage].label}`}</StatusBadge>}{state(t)}</span></UntilTier></>} /> },
   { id: "keluhan", label: "Keluhan", cell: (t) => two(
     t.content && t.summary ? <span className="line-clamp-3">{t.summary}</span> : what(t),
@@ -35,7 +35,7 @@ const columns = (mine: boolean, now: number, triage: boolean, branches: boolean)
   ) },
   ...(triage ? [{ id: "triase", label: "Triase", at: "t3" as const, off: (t: ComplaintRow) => !t.triage, cell: (t: ComplaintRow) => (t.triage ? <StatusBadge tone={TRIAGE[t.triage].tone}>{TRIAGE[t.triage].label}</StatusBadge> : "Tidak perlu") }] : []),
   { id: "target", label: "Target respons", cell: (t) => (t.overdue ? <StatusBadge tone="danger">{overdueBy(t.due_at, now)}</StatusBadge>
-    : t.state === "resolved" ? two("Selesai", when(t.resolved_at!)) : two(left(t.due_at, now), when(t.due_at))) },
+    : t.state === "resolved" ? two("Selesai", when(t.resolved_at!, zoneOf(t.branch_id))) : two(left(t.due_at, now), when(t.due_at, zoneOf(t.branch_id)))) },
   { id: "status", label: "Status", at: "t3", cell: (t) => two(state(t), t.assigned_to_name && `oleh ${t.assigned_to_name}`) },
   ...(mine ? [] : [{ id: "aksi", label: "Aksi", cell: (t: ComplaintRow) => (
     <Link href={`/keluhan/${t.id}`} prefetch={false} aria-label={`Tinjau keluhan ${t.patient_name}`} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Tinjau</Link>
@@ -70,10 +70,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       secondary={RECAP_READERS.has(rc.role) ? [{ label: "Rekap Bulanan", href: "/keluhan/rekap", icon: <BarChart3 /> }] : undefined} filters={filters} sortLabel="Status" sort={views}
       state={rows.length === 0 && late ? { kind: "filtered-empty", message: "Tidak ada keluhan yang lewat target.", clearHref: all } : rows.length === 0 ? { kind: "empty", message: done ? "Belum ada keluhan yang selesai." : seg === "saya" ? (rc.list.tasks.length > 0 ? "Semua keluhan yang Anda laporkan sudah selesai." : "Belum ada keluhan yang Anda laporkan.") : `Tidak ada keluhan ${KIND_LABEL[seg].toLowerCase()} yang terbuka.` } : { kind: "rows" }}>
       {late && <p className="m-0 text-sm text-muted-foreground">Hanya keluhan yang lewat target. <Link href={all} className="inline-flex min-h-[var(--target)] items-center font-medium text-foreground underline underline-offset-2">Tampilkan semua</Link></p>}
-      <TableOrRows label={seg === "saya" ? "Laporan saya" : `Keluhan ${KIND_LABEL[seg]}`} columns={columns(seg === "saya", now, rows.some((t) => t.triage), rc.role === "owner")} rows={rows} rowKey={(t) => t.id}
+      <TableOrRows label={seg === "saya" ? "Laporan saya" : `Keluhan ${KIND_LABEL[seg]}`} columns={columns(seg === "saya", now, rows.some((t) => t.triage), rc.role === "owner", rc.zoneOf)} rows={rows} rowKey={(t) => t.id}
         row={(t) => {
           const st = STATE[t.state];
           const done = t.state === "resolved";
+          const tz = rc.zoneOf(t.branch_id);
           // From t4 the row stands in the narrow list beside the complaint, which says who reported it, the target and who handles it.
           const meta = [
             t.patient_mrn,
@@ -85,7 +86,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           ];
           const more = [
             seg !== "saya" && `oleh ${splitName(t.flagged_by_name, roleLabel(t.flagged_as))[0]}`,
-            done ? `selesai ${when(t.resolved_at!)}` : `target respons ${when(t.due_at)}`,
+            done ? `selesai ${when(t.resolved_at!, tz)}` : `target respons ${when(t.due_at, tz)}`,
             t.assigned_to_name && `ditangani ${t.assigned_to_name}`,
           ];
           return (

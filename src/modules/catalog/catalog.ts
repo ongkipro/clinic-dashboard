@@ -100,8 +100,13 @@ export type CommercialRow = {
 };
 
 // Active versions without clinical content, for every member (DEC-046 (2)).
-export async function commercialCatalog(db: pg.ClientBase): Promise<CommercialRow[]> {
-  return (await db.query(`select * from catalog_commercial()`)).rows.map((r) => ({
+// catalog_commercial() already orders by name, code; filtering via InitPlan preserves that order without an extra Sort.
+export async function commercialCatalog(db: pg.ClientBase, filter?: { servicesAt: string }): Promise<CommercialRow[]> {
+  const result = filter
+    ? await db.query(`select c.* from catalog_commercial() c
+        where c.kind = 'service' and c.item_id = any(array(select item_id from branch_services where branch_id = $1))`, [filter.servicesAt])
+    : await db.query(`select * from catalog_commercial()`);
+  return result.rows.map((r) => ({
     itemId: r.item_id, versionId: r.version_id, version: r.version, kind: r.kind, code: r.code, name: r.name, taxCategory: r.tax_category,
     taxBasis: r.tax_basis, normalPrice: Number(r.normal_price), controlCount: r.control_count, controlValidityDays: r.control_validity_days,
     bookingDpEnabled: r.booking_dp_enabled, bookingDpAmount: r.booking_dp_amount === null ? null : Number(r.booking_dp_amount), bookingDpNewOnly: r.booking_dp_new_only,

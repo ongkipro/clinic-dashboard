@@ -25,7 +25,7 @@ async function reader() {
 }
 
 type Named = { id: string; name: string };
-export async function loadDevices(cabang?: string): Promise<NotOk | { kind: "choose"; branches: Named[] } | { kind: "ok"; ctx: RenderedContext; wide: boolean; branch: Named; branches: Named[]; d: DeviceList; life: Record<string, LifeRow> }> {
+export async function loadDevices(cabang?: string): Promise<NotOk | { kind: "choose"; branches: Named[] } | { kind: "ok"; ctx: RenderedContext; wide: boolean; branch: Named; zone: string; branches: Named[]; d: DeviceList; life: Record<string, LifeRow> }> {
   const r = await reader();
   if (r.kind !== "ok") return r;
   return withTenantContext(await appPool(), r.c, async (db) => {
@@ -34,7 +34,7 @@ export async function loadDevices(cabang?: string): Promise<NotOk | { kind: "cho
     const branch = branchOf(branches, cabang, r.c.activeBranchId);
     if (branches.length > 1 && !branch) return { kind: "choose" as const, branches };
     if (!branch) return { kind: "no-branch" as const };
-    return { kind: "ok" as const, ctx: renderedContext(r.c), wide: r.wide, branch, branches, d: await deviceCards(db, branch.id), life: await deviceLives(db, branch.id) };
+    return { kind: "ok" as const, ctx: renderedContext(r.c), wide: r.wide, branch, zone: (await branchZones(db))(branch.id), branches, d: await deviceCards(db, branch.id), life: await deviceLives(db, branch.id) };
   });
 }
 

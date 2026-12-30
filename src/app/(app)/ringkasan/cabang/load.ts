@@ -10,6 +10,7 @@ import type { Role } from "../../../../auth/policy";
 import { NAV } from "../../../../components/shell/nav";
 import { CommandError } from "../../../../lib/command";
 import { branchTargets } from "../../../../modules/commission/targets/targets";
+import type { Calendar } from "../../../../modules/scheduling/appointments/appointments";
 import { resolveView, type ViewState } from "./model";
 import { readBranchSummary } from "./reader";
 import { attendanceAt } from "../../staf/kehadiran/today";
@@ -45,11 +46,12 @@ export async function cabangIn(db: pg.ClientBase, role: Role, activeBranchId: st
     }
     if (!branches.some((b) => b.id === activeBranchId)) throw new CommandError("ERR_NOT_FOUND"); // another tenant's branch (TEN-1)
     // first the counts that take no staff_access lock, then the summary, whose last four reads take it (DEC-220)
-    const now = await readBranchToday(db, activeBranchId);
+    let weekCalendar: Calendar | undefined;
+    const now = await readBranchToday(db, activeBranchId, (cal) => { weekCalendar = cal; });
     const target = await part(db, () => branchTargets(db, { branchId: activeBranchId })); // takes no staff_access lock
     const attendance = await part(db, () => attendanceAt(db, activeBranchId, now.today)); // no staff_access lock either
     const requests = await openRequestsAt(db, activeBranchId); // nor these
-    const raw = await readBranchSummary(db, activeBranchId, role);
+    const raw = await readBranchSummary(db, activeBranchId, role, weekCalendar ? { tz: now.tz, today: now.today, win: weekCalendar } : undefined);
     const transferDifferences = await part(db, () => transferDifferencesAt(db, activeBranchId));
     const leftWork = await part(db, () => leftWorkAt(db, activeBranchId));
     const outages = await part(db, () => outagesAt(db, activeBranchId, now.tz));

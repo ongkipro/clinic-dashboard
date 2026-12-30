@@ -57,6 +57,17 @@ describe("Ruang Tindakan list", () => {
     expect(out).not.toMatch(/Siap dimulai|Belum siap/);
     expect(out).toContain("Belum dimulai");
   });
+  it("the additions could not be read: the page says so, and an unpaid treatment is not called left out", async () => {
+    const half = visit("Tambah", "1", { items: [{ plan_item_id: "a", name: "Laser", stage: 1, execution: { state: "finished", stage: "finish" } }, { plan_item_id: "b", name: "Peeling", stage: 1, execution: null }] });
+    const page = async (additions: Set<string> | null) => text(await ruang({ list: list([half]), waits: new Map([["Tambah", ["payment_unpaid"]]]), allergies: new Map(), additions }));
+    const unread = await page(null);
+    expect(unread).toContain("Tindakan tambahan belum bisa dibaca");
+    expect(unread).toContain("Belum siap: pembayaran");
+    expect(unread).not.toMatch(/Tidak dikerjakan hari ini|Tindakan sudah selesai/);
+    const read = await page(new Set());
+    expect(read).toContain("Tidak dikerjakan hari ini");
+    expect(read).not.toContain("belum bisa dibaca");
+  });
   it("only finished visits left: that part is open", async () => {
     const html = await ruang({ list: list([visits[0]]), waits: null, allergies: null });
     expect(html).toMatch(/<details id="selesai" open=""/);

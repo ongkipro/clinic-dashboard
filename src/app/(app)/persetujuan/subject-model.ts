@@ -7,6 +7,7 @@ import { accessFor } from "../../../modules/settings/settings";
 import { formatValue, type Value } from "../../../modules/settings/spec";
 import type { TenderMethod } from "../../../modules/cashier/kasir/kasir";
 import { TENDER, when as at } from "../kasir/labels";
+import { canSee } from "../pembelian/labels";
 import { plain } from "../pengaturan/wording";
 import { bothParts, causeLabel, GIVEN, IN_DOUBT, KIND, UNUSED } from "../piutang/refund-model";
 import { UNFIT_LABEL } from "../stok/labels";
@@ -299,7 +300,7 @@ export function subjectView(s: ApprovalSubject, a: { role: Role; state: State; a
       v.impact = s.credited ? ["Nota kredit pemasok sudah datang. Permintaan ini tidak perlu disetujui, tolak saja."]
         : [`Bila disetujui, ${rupiah(s.amount)} dicatat sebagai kerugian cabang yang mengembalikan barang.`, "Bila pemasok tetap mengirim nota kredit nanti, kerugiannya dibatalkan sebesar nota itu.",
           "Bila ditolak, tagihannya tetap ada.", ...(s.uncosted ? ["Sebagian barang belum punya harga modal, jadi nilainya bisa lebih kecil dari yang sebenarnya."] : [])];
-      v.link = { href: `/pembelian/retur/${s.return_id}`, label: "Buka retur" };
+      v.link = canSee(a.role, "retur") ? { href: `/pembelian/retur/${s.return_id}/cetak`, label: "Buka Surat Retur" } : null;
       return v;
     case "handover_settlement":
       v.facts = [{ label: "Produk", value: `${s.name}, ${qf.format(s.quantity)} unit` }, { label: "Diserahkan", value: date(s.handed_at) }, { label: "Harga modal", value: rupiah(s.cost) }];

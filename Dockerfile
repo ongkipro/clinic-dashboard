@@ -50,6 +50,8 @@ COPY src/auth/policy.ts ./migrate/src/auth/policy.ts
 COPY drizzle ./migrate/drizzle
 # Compiled background worker scheduler (DEL-4, OBS-3): runs from this same image via
 #   node /app/migrate/worker/workers/runner.js  (APP_DATABASE_URL = clinic_app role)
+# Storage location confirmation (`pnpm storage:confirm`, ARCH-10): runs from this same image via
+#   node /app/migrate/worker/db/storage-confirm.js  (DATABASE_URL = migration role)
 COPY --from=build /app/build/worker ./migrate/worker
 USER node
 EXPOSE 3000

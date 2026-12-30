@@ -15,6 +15,7 @@ import { CommandError, type ErrorCode } from "../../lib/command";
 import { decryptField, type KekRing, type TenantKeys, type WrappedDek } from "../../lib/keys/envelope";
 import { configuredObjects, type ConfiguredObjects } from "../../lib/object-store";
 import { csvCell } from "../accounting/subledgers/subledgers";
+import { needsCsvPrefix } from "./csv";
 import { doseDecimal, type Point } from "../treatment/point-sums";
 import { mediaObjectKey, readMediaObject } from "../clinical/media/store";
 import { renderPdf, type PdfLine } from "../clinical/records/pdf";
@@ -757,7 +758,7 @@ export function* tenantExportFiles(
     // Exact RFC 4180 formula-safe size without allocating an escaped copy:
     // leading "'" + outer quotes + 1 extra byte per embedded '"'
     const needsQuote = quoteCount > 0 || /[,\r\n]/.test(val);
-    const formulaPrefix = /^[\s\u0000-\u001f\u007f]*[=+\-@]|^[\u0000-\u001f\u007f]/.test(val) ? 1 : 0; // csvCell; an integer counts one too many
+    const formulaPrefix = needsCsvPrefix(val) ? 1 : 0; // csvCell; an integer counts one too many
     return raw + formulaPrefix + quoteCount + (needsQuote ? 2 : 0);
   };
   // A list longer than one file may be goes on in "<family>-2.csv", with the header again.

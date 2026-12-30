@@ -54,6 +54,7 @@ export async function queueBoard(db: pg.ClientBase, branchId: string | null): Pr
 }
 
 export type Found = { id: string; mrn: string; fullName: string; birthYear: number; maskedPhone: string | null };
+// Up to 21 rows, one more than a page shows.
 export async function searchPatients(db: pg.ClientBase, query: string): Promise<Found[]> {
   const r = (await call(() => db.query(`select queue_patient_search($1) as r`, [query]))).rows[0].r as Record<string, unknown>[];
   return r.map((x) => ({ id: x.id as string, mrn: x.mrn as string, fullName: x.full_name as string, birthYear: x.birth_year as number, maskedPhone: (x.masked_phone as string | null) ?? null }));
@@ -83,7 +84,7 @@ export async function pairDisplay(db: pg.ClientBase, key: string, branchId: stri
 export const revokeDisplay = (db: pg.ClientBase, key: string, displayId: string) =>
   command<null>(db, "queue.display_revoke", key, { display: displayId }, `select queue_display_revoke($1) as r`, [displayId]);
 
-export type Feed = { branch: string; timezone: string; orientation: "landscape" | "portrait"; voice: boolean; current: { number: string; room: string }[]; next: string[] };
+export type Feed = { branch: string; timezone: string; orientation: "landscape" | "portrait"; voice: boolean; current: { number: string; room: string; at: number }[]; next: string[] };
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 // The display's feed, outside any tenant context (the pool's own connection): null for a bad, unknown or
 // revoked token.

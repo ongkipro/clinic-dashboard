@@ -73,7 +73,7 @@ export const hmacHex = (s: string, env: Partial<Record<string, string>> = proces
 export const publicBookingIntentRef = (intentToken: string) => sha256Hex(`intent-ref:${intentToken}`).slice(0, 32);
 export const INTENT_REF_RE = /^[0-9a-f]{32}$/;
 
-// The short code of a finished booking that the patient reads on the confirmation ("Kode booking"), the same for every repeat of one command.
+// The short code of a finished booking that the public API returns; no page shows it, because no staff screen can look it up. The same for every repeat of one command.
 export const bookingReference = (slug: string, startsAt: string, commandKey: string) => sha256Hex(`${slug}:${startsAt}:${commandKey}`).slice(0, 8).toUpperCase();
 
 // The number shown on step 4 ("+62812••••789"): the first 6 and last 3 characters of the E.164 number, never the whole number.
@@ -239,6 +239,29 @@ export async function getPublicBookingSlots(
     [params.slug, params.treatmentSlug, params.branchSlug, params.date, params.doctorSlug ?? null],
   );
   return rows[0]?.res ?? { state: "not_found", slots: [] };
+}
+
+/** Read up to `dates.length` days in bounded parallel waves (at most `wantFree` concurrent queries, fitting appPool max=5). */
+export async function scanPublicBookingSlots(
+  read: (date: string) => Promise<PublicBookingSlotsResult>,
+  dates: readonly string[],
+  wantFree: number,
+): Promise<{ date: string; slots: { startsAt: string; localTime: string }[] }[]> {
+  const free: { date: string; slots: { startsAt: string; localTime: string }[] }[] = [];
+  const batch = Math.max(1, wantFree);
+  for (let offset = 0; offset < dates.length && free.length < wantFree; offset += batch) {
+    const slice = dates.slice(offset, offset + batch);
+    const results = await Promise.all(slice.map((date) => read(date)));
+    for (let j = 0; j < results.length; j++) {
+      const res = results[j];
+      if (res.state !== "open") return free;
+      if (res.slots.length > 0) {
+        free.push({ date: slice[j], slots: res.slots });
+        if (free.length >= wantFree) return free;
+      }
+    }
+  }
+  return free;
 }
 
 export async function requestPublicBookingOtp(

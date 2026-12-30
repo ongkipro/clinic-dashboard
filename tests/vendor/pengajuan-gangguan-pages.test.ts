@@ -48,6 +48,21 @@ describe("one demo request", () => {
     expect(html).toContain("Hapus Data Pemohon");
     expect(html).not.toContain("Ya, Hapus Data");
     expect(html).not.toContain('id="pengajuan-kabari"');
+    // 12: ready first message inside Kontak with staff name, clinic name, and two time option blanks.
+    expect(html).toContain("Pesan pertama");
+    expect(html).toContain("Halo Sinta Sintetis, saya Staf Sintetis dari KlinikMu.");
+    expect(html).toContain("pengajuan demo untuk Klinik Sintetis");
+    expect(html).toContain("[isi: pilihan hari dan jam 1]");
+    expect(html).toContain("[isi: pilihan hari dan jam 2]");
+    expect(html).not.toContain("alamat email Owner");
+  });
+  it("the first message asks for the Owner email when missing and stays hidden on closed/rejected applications (12, 17)", async () => {
+    Object.assign(h.app, { email: null });
+    expect(await detail()).toContain("alamat email Owner");
+    for (const state of ["demo", "ditolak"]) {
+      Object.assign(h.app, { state });
+      expect(await detail(), state).not.toContain("Pesan pertama");
+    }
   });
   it("what is late is said above the facts and leads to its card, which is not folded", async () => {
     Object.assign(h.app, { follow_up_on: wib(-3 * DAY), state_changed_at: "2024-01-01T00:00:00Z" });

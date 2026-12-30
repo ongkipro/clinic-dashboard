@@ -10,8 +10,9 @@
 // creating a Resep on B's visit, adding to and removing from B's draft, and signing it. Synthetic data on a local database (MIG-2).
 import { CommandError } from "../../../src/lib/command";
 import {
-  addPlanItem, closePlan, createPlan, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact,
+  addPlanItem, closePlan, createPlan, examEarlier, examQueue, examSheet, openExam, planOptions, removeMark, removePlanItem, saveExam, setMark, verifyFact, visitCameFor,
 } from "../../../src/modules/clinical/exam/exam";
+import { setPlanDetails } from "../../../src/modules/clinical/plans/plans";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { unsignedExams } from "../../../src/modules/clinical/exam/unsigned";
 import { openIntake, saveIntake, sendIntake } from "../../../src/modules/clinical/intake/intake";
@@ -156,12 +157,14 @@ export default defineCases(
       // The page also reads a signed examination's record (record_get) and the visit's Resep (the sheet's prescriptions lookup,
       // then prescription_get): every read is refused or empty as A, or the case fails.
       const sheet = await asDoctor(env, (db) => examSheet(db as never, v.visit).then(ok, notFound));
+      const purpose = await asDoctor(env, (db) => visitCameFor(db, v.visit).then(ok, notFound));
+      if (purpose.status !== sheet.status) throw new Error("visit purpose and examination access disagree");
       const record = await asDoctor(env, (db) => getRecord(db as never, v.signed).then(ok, notFound));
       const rx = await asDoctor(env, (db) => getPrescription(db as never, v.rx).then(ok, notFound));
       const rxIds = await asDoctor(env, (db) => (db as never as { query: (q: string, p: unknown[]) => Promise<{ rows: { id: string }[] }> })
         .query(`select id from prescriptions where visit_id = $1`, [v.visit]).then((x) => x.rows.map((r) => r.id)));
       if (sheet.status === 404 && record.status === 404 && rx.status === 404 && rxIds.length === 0) return { status: 404, body: null };
-      return { status: 200, body: { sheet: sheet.body, record: record.body, rx: rx.body, rxIds } };
+      return { status: 200, body: { sheet: sheet.body, purpose: purpose.body, record: record.body, rx: rx.body, rxIds } };
     },
   },
   {
@@ -173,15 +176,18 @@ export default defineCases(
       const v = await victim(env);
       const kv = await kasirVisit(env);
       const k = () => crypto.randomUUID();
+      const stored = async () => (await env.owner.query(`select to_jsonb(updated_at) #>> '{}' as at from examinations where id = $1`, [v.exam])).rows[0].at as string;
       const attempts = {
         // HYG-AUDIT-22 Kirim ke Kasir (sendToKasirAction): the examining doctor confirms the selection of B's signed visit
         sendToKasir: await outcome(asDoctor(env, (db) => confirmSelection(db as never, k(), kv.visit, { items: [{ planItemId: kv.item }] }))),
         open: await outcome(asDoctor(env, (db) => openExam(db as never, k(), v.visit))),
         save: await outcome(asDoctor(env, (db) => saveExam(db as never, k(), v.exam, { assessment: "Uji isolasi" }))),
+        saveShown: await stored().then((at) => outcome(asDoctor(env, (db) => saveExam(db as never, k(), v.exam, { assessment: "Uji isolasi" }, at)))), // 0662: with B's true version, as saveAction
         verify: await outcome(asDoctor(env, (db) => verifyFact(db as never, k(), v.exam, v.fact, "confirmed"))),
         mark: await outcome(asDoctor(env, (db) => setMark(db as never, k(), v.exam, { template: "face_front", layer: "keluhan", x: 1, y: 1, label: "Uji" }))),
         unmark: await outcome(asDoctor(env, (db) => removeMark(db as never, k(), v.exam, v.mark))),
         plan: await outcome(asDoctor(env, (db) => createPlan(db as never, k(), v.exam, "Program Uji", "Kondisi uji"))),
+        timing: await outcome(asDoctor(env, (db) => setPlanDetails(db, k(), v.exam, v.plan, { stage_weeks: { 1: 2 }, session_days: {} }))),
         item: await outcome(asDoctor(env, (db) => addPlanItem(db as never, k(), v.exam, v.plan, { stage: 2, catalog_version_id: v.version, qty: 1 }))),
         unitem: await outcome(asDoctor(env, (db) => removePlanItem(db as never, k(), v.exam, v.item))),
         close: await outcome(asDoctor(env, (db) => closePlan(db as never, k(), v.exam, v.plan, "stopped"))),
@@ -219,6 +225,20 @@ export default defineCases(
       };
       const read = await asDoctor(env, (db) => rxPresets(db as never, v.visit).then((x) => x.presets.map((q) => q.name), () => null));
       return { attempts, body: { ...attempts, read, name: await asDoctor(env, (db) => examSheet(db as never, v.visit).then((x) => x.patient.name, () => null)) } };
+    },
+  },
+  // Row 22 (0662): earlier-actions read-only readers (exam_earlier and exam_sheet).
+  {
+    kind: "action", id: "app/(app)/pemeriksaan/earlier-actions",
+    marker: (env) => latest.get(env.victim.tenantId)?.name ?? "",
+    async run(env) {
+      const v = await victim(env);
+      const attempts = {
+        first: await outcome(asDoctor(env, (db) => examEarlier(db as never, v.visit))),
+        older: await outcome(asDoctor(env, (db) => examEarlier(db as never, v.visit, v.visit))),
+        visit: await outcome(asDoctor(env, (db) => examSheet(db as never, v.visit))),
+      };
+      return { attempts, body: { ...attempts, name: await asDoctor(env, (db) => examSheet(db as never, v.visit).then((x) => x.patient.name, () => null)) } };
     },
   },
 );

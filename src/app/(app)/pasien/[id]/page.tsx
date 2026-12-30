@@ -15,7 +15,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { Role } from "../../../../auth/policy";
-import { type DataColumn, DataTable } from "../../../../components/templates/data-table";
+import { type DataColumn, DataTable, Pager } from "../../../../components/templates/data-table";
 import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { WorkRow } from "../../../../components/templates/rows";
 import { DetailPage, ListPage, RowList } from "../../../../components/templates/templates";
@@ -31,6 +31,7 @@ import { missingData, NO_OCCUPATION } from "../../../../modules/patients/empty";
 import { editSnapshot, NIK_COMPLETABLE, NIK_CORRECTORS, PATIENT_EDITORS } from "../../../../modules/patients/patients";
 import { READERS as KASIR_READERS, rp } from "../../kasir/labels";
 import { WRITERS as BOOKERS } from "../../jadwal/data";
+import { ContactLinks } from "../../jadwal/janji-view";
 import { FrontDeskAllergy } from "../../pemeriksaan/_alergi/front-desk";
 import { MediaPanel } from "../../pemeriksaan/_media/panel";
 import { type PaidNotDone, PROFILE_READERS } from "../../../../modules/patients/profile";
@@ -40,6 +41,7 @@ import { loadPatientProfile } from "./data";
 import { CompleteData } from "./complete";
 import { GrantConsent } from "./consent-form";
 import { CorrectNik, EditPatient, GuidingReplace, WithdrawConsent } from "./forms";
+import { GuardianCard } from "./wali-form";
 import { OnlineChecksPart } from "./online-checks-part";
 import { PageLinkPart } from "./page-link-part";
 import { AccessPart } from "./akses-part";
@@ -57,7 +59,7 @@ import { MEMBER_READERS, MemberNow } from "./member-now";
 import { ReferralPart, VoucherPart } from "./voucher-part";
 import { ownConsent } from "./own-consent";
 import { CHANNEL, EDUCATION, GUARDIAN_DOC, IDENTITY, MARITAL, NO_NUMBER, PURPOSE, RELATION, RELIGION, SEX } from "./labels";
-import { CAUTION_READERS, CONTACT_MASKED, contactView, type InvoiceRow, overviewParts, RECORD_READERS, SECTION, type Tab, type Tabs, type VisitRow } from "./tabs";
+import { CAUTION_READERS, CONTACT_MASKED, contactView, type InvoiceRow, overviewParts, pageRangeText, parsePage, RECORD_READERS, SECTION, type Tab, type Tabs, type VisitRow } from "./tabs";
 import type { GuidingManage } from "../../../../modules/commission/commission";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { PatientPackages } from "../../../../modules/packages/packages";
@@ -83,21 +85,28 @@ const visitColumns = (at: At): [DataColumn<VisitRow>, ...DataColumn<VisitRow>[]]
   { id: "waktu", label: "Waktu datang", cell: (v) => at(v.checkedInAt) },
   { id: "cabang", label: "Cabang", cell: (v) => v.branch },
   { id: "cara", label: "Cara datang", cell: (v) => VISIT_KIND[v.kind] ?? v.kind },
-  { id: "status", label: "Status", cell: (v) => (v.closed ? <StatusBadge tone="success">Selesai</StatusBadge> : <StatusBadge tone="warning">Berjalan</StatusBadge>) },
+  { id: "status", label: "Status", cell: (v) => (v.cancelled ? <StatusBadge tone="neutral">Dibatalkan</StatusBadge> : v.closed ? <StatusBadge tone="success">Selesai</StatusBadge> : <StatusBadge tone="warning">Berjalan</StatusBadge>) },
 ];
-function Visits({ tab, records, at }: { tab: Tabs["visits"]; records: boolean; at: At }) {
+function Visits({ tab, records, at, patientId }: { tab: Tabs["visits"]; records: boolean; at: At; patientId: string }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH}
       none={`Riwayat kunjungan tidak ditampilkan untuk peran Anda.${records ? " Kunjungan dengan rekam medis tercantum di bagian Rekam Medis." : ""}`}>
-      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada kunjungan di cabang yang dapat Anda lihat.</p>
-        : <DataTable caption="Riwayat kunjungan" columns={visitColumns(at)} rows={rows} rowKey={(v) => v.id} from="32em" />}
+      {(rows) => rows.length === 0 ? <p className={muted}>Belum ada kunjungan di cabang yang dapat Anda lihat.</p> : (
+        <div className="grid min-w-0 gap-3">
+          <DataTable caption="Riwayat kunjungan" columns={visitColumns(at)} rows={rows} rowKey={(v) => v.id} from="32em" />
+          {tab.kind === "ok" && tab.page && tab.page.count > 1 && (
+            <Pager text={pageRangeText(tab.page, rows.length)} prefetch={false}
+              pages={{ current: tab.page.current, count: tab.page.count, href: (n) => `/pasien/${patientId}?bagian=kunjungan${n > 1 ? `&hal=${n}` : ""}#kunjungan` }} />
+          )}
+        </div>
+      )}
     </TabBody>
   );
 }
 
 const signed = (state: string) => (state === "unfinished" ? <StatusBadge tone="neutral">Tidak diselesaikan</StatusBadge> : state === "signed" ? <StatusBadge tone="success">Ditandatangani</StatusBadge> : <StatusBadge tone="draft">Draf</StatusBadge>);
 
-function Records({ tab, at }: { tab: Tabs["records"]; at: At }) {
+function Records({ tab, at, patientId, opened }: { tab: Tabs["records"]; at: At; patientId: string; opened: boolean }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH}
       none="Isi rekam medis hanya dibuka oleh dokter, penanggung jawab klinik, dan petugas rekam medis. Rencana tindakan yang ditugaskan kepada Anda ada di Ruang Tindakan.">
@@ -116,7 +125,13 @@ function Records({ tab, at }: { tab: Tabs["records"]; at: At }) {
               </WorkRow>
             ))}
           </RowList>
-          <p className={muted}>Yang tampil tiga rekam medis terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit. Rekam medis cabang lain dibuka dari cabang itu.</p>
+          {tab.kind === "ok" && tab.page && tab.page.count > 1 && (
+            <Pager text={pageRangeText(tab.page, rows.length)} prefetch={false}
+              pages={{ current: tab.page.current, count: tab.page.count, href: (n) => `/pasien/${patientId}?bagian=rekam-medis${n > 1 ? `&hal-rm=${n}` : ""}#rekam-medis` }} />
+          )}
+          <p className={muted}>{opened
+            ? "Yang tampil tiga rekam medis terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit. Rekam medis cabang lain dibuka dari cabang itu."
+            : "Isi rekam medis tampil untuk tiga yang terbaru, di halaman 1. Yang lain dibuka lewat Buka Lembar Pemeriksaan di cabangnya."}</p>
         </div>
       )}
     </TabBody>
@@ -137,7 +152,7 @@ function Treatments({ tab, at }: { tab: Tabs["treatments"]; at: At }) {
   );
 }
 
-function Prescriptions({ tab, at }: { tab: Tabs["prescriptions"]; at: At }) {
+function Prescriptions({ tab, at, patientId, opened }: { tab: Tabs["prescriptions"]; at: At; patientId: string; opened: boolean }) {
   return (
     <TabBody tab={tab} unavailable={NO_BRANCH} none="Resep hanya dibuka oleh apoteker, dokter, penanggung jawab klinik dan petugas rekam medis.">
       {(rows) => rows.length === 0 ? <p className={muted}>Belum ada resep yang ditandatangani di cabang yang dapat Anda lihat. Draf resep ada di lembar pemeriksaan.</p> : (
@@ -153,7 +168,13 @@ function Prescriptions({ tab, at }: { tab: Tabs["prescriptions"]; at: At }) {
               </WorkRow>
             ))}
           </RowList>
-          <p className={muted}>Yang tampil tiga resep terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit.</p>
+          {tab.kind === "ok" && tab.page && tab.page.count > 1 && (
+            <Pager text={pageRangeText(tab.page, rows.length)} prefetch={false}
+              pages={{ current: tab.page.current, count: tab.page.count, href: (n) => `/pasien/${patientId}?bagian=resep${n > 1 ? `&hal-resep=${n}` : ""}#resep` }} />
+          )}
+          <p className={muted}>{opened
+            ? "Yang tampil tiga resep terbaru yang sudah ditandatangani di cabang ini. Setiap pembukaan tercatat di Log Audit."
+            : "Isi resep tampil untuk tiga yang terbaru, di halaman 1."}</p>
         </div>
       )}
     </TabBody>
@@ -249,6 +270,7 @@ function Conversations({ tab, at }: { tab: Tabs["conversations"]; at: At }) {
               ))}
             </RowList>
           )}
+          {tab.kind === "ok" && tab.total !== undefined && <Pager shown={10} total={tab.total} noun="percakapan terbaru" hint="Yang lain dicari di Pesan." />}
           <Button asChild variant="outline" size="sm"><Link href="/pesan" className="no-underline">Buka semua pesan WhatsApp</Link></Button>
         </div>
       )}
@@ -277,11 +299,19 @@ const PART: Record<string, string> = {
 };
 const SIDE = ["kontak", "wali", "sumber", "diajak-oleh", "voucher", "salinan", "foto-terakhir", "dokter-utama", "catatan-layanan"];
 const BACK = { label: "Daftar Pasien", href: "/pasien" };
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ bagian?: string | string[]; sebelum?: string | string[] }> };
+type Props = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ bagian?: string | string[]; sebelum?: string | string[]; hal?: string | string[]; "hal-rm"?: string | string[]; "hal-resep"?: string | string[] }>;
+};
 async function Body({ params, searchParams }: Props) {
   const { id } = await params;
-  const { bagian, sebelum } = await searchParams;
-  const d = await loadPatientProfile(id, typeof bagian === "string" ? bagian : undefined);
+  const sp = await searchParams;
+  const { bagian, sebelum } = sp;
+  const d = await loadPatientProfile(id, typeof bagian === "string" ? bagian : undefined, {
+    visits: parsePage(sp.hal),
+    records: parsePage(sp["hal-rm"]),
+    prescriptions: parsePage(sp["hal-resep"]),
+  });
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title="Profil Pasien" back={BACK} state={{ kind: "permission", object: "profil pasien", roles: PROFILE_READERS as Role[] }} />;
   if (d.kind === "not-found") notFound();
@@ -296,9 +326,13 @@ async function Body({ params, searchParams }: Props) {
   const shared = p.guardians.some((g) => g.phone !== null && g.phone === p.phone); // the guardian's number is not the patient's own
   const phone = (v: string | null) => contactView(role, v).phone;
   const visits = d.tabs.visits;
-  const missing = missingData(p);
+  const lastVisit = visits.kind === "ok" ? visits.data.find((v) => !v.cancelled) : undefined;
+  const canEdit = (PATIENT_EDITORS as readonly string[]).includes(role);
+  const clinicalOpened = (d.tabs.records.kind === "ok" ? d.tabs.records.page?.current ?? 1 : 1) === 1
+    && (d.tabs.prescriptions.kind === "ok" ? d.tabs.prescriptions.page?.current ?? 1 : 1) === 1;
+  const missing = missingData({ ...p, needsGuardian: d.age < 18 && p.guardians.length === 0 });
   // Who may write both the social data and the NIK fills what is missing in one form; the others keep the sentence.
-  const completes = (PATIENT_EDITORS as readonly string[]).includes(role) && (NIK_CORRECTORS as readonly string[]).includes(role);
+  const completes = canEdit && (NIK_CORRECTORS as readonly string[]).includes(role);
   const branch = d.ctx.b || null;
   const first = d.tab === d.bar[0];
   // Every card of the overview reads on its own, so it stands under its own Suspense.
@@ -323,10 +357,10 @@ async function Body({ params, searchParams }: Props) {
           ["Agama", RELIGION[p.religion] ?? p.religion], ["Pekerjaan", NO_OCCUPATION.includes(p.occupation) ? "Belum diisi" : p.occupation],
           ["Pendidikan", EDUCATION[p.education] ?? p.education], ["Status perkawinan", MARITAL[p.maritalStatus] ?? p.maritalStatus],
           ["Cabang pendaftaran", d.branchName], ["Terdaftar", at(p.createdAt)],
-          ...(visits.kind === "ok" ? [["Kunjungan terakhir di cabang Anda", visits.data[0] ? `${at(visits.data[0].checkedInAt)} · ${visits.data[0].branch}` : "Belum ada"] as [string, string]] : []),
+          ...(visits.kind === "ok" ? [["Kunjungan terakhir di cabang Anda", lastVisit ? `${at(lastVisit.checkedInAt)} · ${lastVisit.branch}` : "Belum ada"] as [string, string]] : []),
         ]} />
         <div className="flex min-w-0 flex-wrap items-start gap-2 border-t border-border pt-4 empty:hidden">
-          {(PATIENT_EDITORS as readonly string[]).includes(role) && <EditPatient ctx={d.ctx} patient={p.id} before={editSnapshot(p)} />}
+          {canEdit && <EditPatient ctx={d.ctx} patient={p.id} before={editSnapshot(p)} hasGuardian={p.guardians.length > 0} />}
           {/* HYG-AUDIT-57 (0170): Koreksi NIK for a patient registered with a NIK; the database decides the 2x24 h rule.
               HYG-AUDIT-28 (0172): Lengkapi NIK for a patient registered without a number (online booking, opening import, newborn). */}
           {(NIK_CORRECTORS as readonly string[]).includes(role) && (p.identityType === "nik" || (NIK_COMPLETABLE.includes(p.identityType) && !(completes && missing.includes("nomor identitas")))) &&
@@ -334,14 +368,32 @@ async function Body({ params, searchParams }: Props) {
         </div>
       </div>
     ),
-    kontak: <Facts rows={[["No. HP", contact.phone], ["Alamat", contact.address], ["Persetujuan yang berlaku", active.map((x) => PURPOSE[x] ?? x).join(", ") || "Belum ada"]]} />,
-    wali: p.guardians.length === 0
-      ? <p className={muted}>Tidak ada wali tercatat.</p>
-      : (
-        <ul className="m-0 grid list-none gap-3 p-0">
-          {p.guardians.map((g, i) => <li key={i}><PersonCell name={g.name} detail={`${RELATION[g.relation] ?? g.relation}${g.phone ? ` · ${phone(g.phone)}` : ""}${g.document ? ` · ${GUARDIAN_DOC[g.document] ?? "Dokumen"} sudah dilihat` : " · dokumen belum dilihat"}`} /></li>)}
-        </ul>
-      ),
+    kontak: (
+      <div className="grid min-w-0 gap-3">
+        <Facts rows={[["No. HP", contact.phone], ["Alamat", contact.address], ["Persetujuan yang berlaku", active.map((x) => PURPOSE[x] ?? x).join(", ") || "Belum ada"]]} />
+        {d.contact && (d.contact.phone || d.contact.conversation) && (
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <ContactLinks contact={d.contact} patientId={p.id} name={p.fullName} />
+          </div>
+        )}
+      </div>
+    ),
+    wali: (
+      <GuardianCard ctx={d.ctx} patient={p.id} canEdit={canEdit}
+        empty={d.age >= 18 ? "Tidak ada wali tercatat."
+          : canEdit ? "Pasien di bawah 18 tahun belum punya wali. Tambahkan di sini." : "Pasien di bawah 18 tahun belum punya wali. Minta front office mencatatnya."}
+        // only what this role may see leaves the server: a masked role gets no number in the form's data either
+        rows={p.guardians.map((g) => ({ guardian: canEdit ? g : { ...g, phone: null }, view: (
+          <>
+            <PersonCell name={g.name} detail={`${RELATION[g.relation] ?? g.relation}${g.phone ? ` · ${phone(g.phone)}` : ""}${g.document ? ` · ${GUARDIAN_DOC[g.document] ?? "Dokumen"} sudah dilihat` : " · dokumen belum dilihat"}`} />
+            {g.phone && !CONTACT_MASKED.includes(role) && (
+              <div className="-ml-3 flex min-w-0 flex-wrap items-center gap-1">
+                <ContactLinks quiet contact={{ conversation: null, phone: g.phone, masked: false }} patientId={p.id} name={g.name} />
+              </div>
+            )}
+          </>
+        ) }))} />
+    ),
     persetujuan: (
       <div className="grid min-w-0 gap-4">
         {consents.length === 0 ? <p className={muted}>Belum ada persetujuan tercatat.</p> : (
@@ -368,16 +420,16 @@ async function Body({ params, searchParams }: Props) {
       </div>
     ),
     "catat-persetujuan": <div className="grid min-w-0 gap-3">{own.minor && <p className={muted}>Persetujuan promo hanya untuk pasien 18 tahun ke atas.</p>}<GrantConsent ctx={d.ctx} patient={p.id} texts={d.texts} active={taken} /></div>,
-    kunjungan: <div className="grid min-w-0 gap-4"><Visits at={at} tab={visits} records={d.profile.sections.includes("rekam-medis")} />{role === "fo_cashier" && <Suspense><FrontDeskAllergy patient={p.id} /></Suspense>}</div>,
+    kunjungan: <div className="grid min-w-0 gap-4"><Visits at={at} tab={visits} records={d.profile.sections.includes("rekam-medis")} patientId={p.id} />{role === "fo_cashier" && <Suspense><FrontDeskAllergy patient={p.id} /></Suspense>}</div>,
     rencana: <Suspense fallback={<LoadingList rows={2} label="Memuat rencana" />}><PlansPart ctx={d.ctx} patient={p.id} books={BOOKERS.includes(role)} /></Suspense>,
     rutinitas: <Suspense fallback={<LoadingList rows={2} label="Memuat rutinitas" />}><RoutinePart ctx={d.ctx} patient={p.id} /></Suspense>,
     "paket-saldo": <Packages tab={d.tabs.packages} />,
     "belum-dikerjakan": <PaidOpen at={at} tab={d.tabs.paidNotDone} />,
     tagihan: <Invoices at={at} tab={d.tabs.invoices} />,
-    "rekam-medis": <div className="grid min-w-0 gap-4"><Records at={at} tab={d.tabs.records} />{RECORD_READERS.includes(role) && <Suspense fallback={null}><OnlineChecksPart patient={p.id} /></Suspense>}</div>,
+    "rekam-medis": <div className="grid min-w-0 gap-4"><Records at={at} tab={d.tabs.records} patientId={p.id} opened={clinicalOpened} />{RECORD_READERS.includes(role) && <Suspense fallback={null}><OnlineChecksPart patient={p.id} /></Suspense>}</div>,
     foto: <div className="grid min-w-0 gap-4">{PROGRESS_READERS.includes(role) && <Button asChild variant="outline" className="justify-self-start"><Link href={`/pasien/${p.id}/perkembangan`} prefetch={false} className="no-underline">Perkembangan</Link></Button>}{RESULT_READERS.includes(role) && <Button asChild variant="outline" className="justify-self-start"><Link href={`/pasien/${p.id}/hasil`} prefetch={false} className="no-underline">Gambar Hasil</Link></Button>}<Suspense fallback={<LoadingList rows={2} label="Memuat foto" />}><MediaPanel patientId={p.id} visit={null} path={`/pasien/${p.id}`} /></Suspense></div>,
     tindakan: <Treatments at={at} tab={d.tabs.treatments} />,
-    resep: <Prescriptions at={at} tab={d.tabs.prescriptions} />,
+    resep: <Prescriptions at={at} tab={d.tabs.prescriptions} patientId={p.id} opened={clinicalOpened} />,
     salinan: <Suspense fallback={<LoadingList rows={2} label="Memuat salinan" />}><RecordCopyPart ctx={d.ctx} patient={p.id} /></Suspense>,
     komunikasi: <div className="grid min-w-0 gap-6"><Conversations at={at} tab={d.tabs.conversations} /><Suspense fallback={<LoadingList rows={3} label="Memuat riwayat hubungan" />}><HistoryPart ctx={d.ctx} patient={p.id} branch={p.registeredBranchId} at={at} /></Suspense></div>,
     "catatan-layanan": <Suspense fallback={<LoadingList rows={1} label="Memuat catatan layanan" />}><WishPart ctx={d.ctx} patient={p.id} branch={p.registeredBranchId} at={at} /></Suspense>,

@@ -146,6 +146,7 @@ describe("what waits, and for whom", () => {
       onb: ["preparing", "sessions"], sup: ["trouble", "sessions"], fin: ["bills"], aud: ["bills", "sessions", "actions"],
     });
     expect(await seen("profile")).toEqual({ po: "act", po2: "act", onb: "-", sup: "-", fin: "-", aud: "-" });
+    expect(await seen("bank_account_missing")).toEqual({ po: "-", po2: "-", onb: "-", sup: "-", fin: "-", aud: "-" });
   });
 
   it("an approval: the other Pemilik Platform acts, who asked waits", async () => {
@@ -352,6 +353,74 @@ describe("what waits, and for whom", () => {
     expect(await seen("notice_draft")).toEqual({ po: "act", po2: "act", onb: "-", sup: "-", fin: "-", aud: "-" });
   });
 
+  it("open billing reviews are one matter per clinic: Keuangan acts, Pemilik Platform waits, closing and reopening update count and time (0668)", async () => {
+    const [t, other] = [await clinic("PT Tinjau Satu"), await clinic("PT Tinjau Kosong")];
+    await plant("vendor_billing_reviews", { tenant_id: "$1", kind: "'amount_mismatch'", subject_id: "gen_random_uuid()", created_at: "now() - interval '3 days'" }, [t]);
+    await plant("vendor_billing_reviews", { tenant_id: "$1", kind: "'amount_mismatch'", subject_id: "gen_random_uuid()", created_at: "now() - interval '1 day'" }, [t]);
+    const [r1, r2] = (await h.admin.query<{ id: string }>(`select id from vendor_billing_reviews where tenant_id = $1 order by created_at`, [t])).rows.map((r) => r.id);
+    expect(await seen("billing_review", t)).toEqual({ po: "wait", po2: "wait", onb: "-", sup: "-", fin: "act", aud: "-" });
+    const mf = (await has(fin, "billing_review", t))!;
+    expect(mf.n).toBe(2);
+    expect((await around(fin)).todo.billing_review).toBe(2);
+    expect((await around(po)).todo.billing_review).toBeUndefined();
+    expect(await has(fin, "billing_review", other)).toBeUndefined();
+    expect(matterView(mf, new Date())).toMatchObject({ title: "Tagihan: 2 hal perlu ditinjau", href: `/vendor/tagihan/${t}#tinjauan`, act: "Tinjau", waits: null });
+    expect(matterView((await has(po, "billing_review", t))!, new Date(), true).waits).toBe("Menunggu Keuangan");
+    await plant("vendor_billing_review_events", { tenant_id: "$1", review_id: "$2", step: "1", action: "'close'", by_staff: "$3", reason: "'Sudah dicek Keuangan'", at: "now() - interval '2 hours'" }, [t, r1, fin.id]);
+    expect((await has(fin, "billing_review", t))!.n).toBe(1);
+    await plant("vendor_billing_review_events", { tenant_id: "$1", review_id: "$2", step: "1", action: "'close'", by_staff: "$3", reason: "'Sudah dicek Keuangan'", at: "now() - interval '2 hours'" }, [t, r2, fin.id]);
+    expect(await has(fin, "billing_review", t)).toBeUndefined();
+    await plant("vendor_billing_review_events", { tenant_id: "$1", review_id: "$2", step: "2", action: "'reopen'", by_staff: "null", reason: "null", at: "now() - interval '1 hour'" }, [t, r1]);
+    const reopenAt = (await h.admin.query<{ at: Date }>(`select at from vendor_billing_review_events where review_id = $1 and step = 2`, [r1])).rows[0].at;
+    const back = (await has(fin, "billing_review", t))!;
+    expect(back.n).toBe(1);
+    expect(Date.parse(back.since!)).toBe(reopenAt.getTime());
+  });
+
+  it("a closed incident with personal data not yet told to the clinic stays a matter with its 24-hour clock and without its title (0668)", async () => {
+    const cmd = randomBytes(8).toString("hex");
+    await plant("platform_notices", {
+      kind: "'incident'", state: "'done'", title: "'JUDUL-BOCOR'", body: "'Isi gangguan sintetis'", audience: "'all'",
+      starts_at: "now() - interval '30 hours'", published_at: "now() - interval '28 hours'", closed_at: "now() - interval '10 hours'",
+      personal_data: "true", known_at: "now() - interval '26 hours 5 minutes'", told_at: "null", created_by: "$1", command_key: "$2",
+    }, [po.id, cmd]);
+    const nid = (await h.admin.query<{ id: string }>(`select id from platform_notices where command_key = $1`, [cmd])).rows[0].id as string;
+    expect(await seen("notice_untold")).toEqual({ po: "act", po2: "act", onb: "-", sup: "act", fin: "-", aud: "-" });
+    const hSup = await home(sup);
+    expect(JSON.stringify(hSup)).not.toContain("JUDUL-BOCOR");
+    const m = hSup.queue.find((x) => x.kind === "notice_untold" && x.id === nid)!;
+    const v = matterView(m, new Date(hSup.at));
+    expect(v.sub).toBe("Lewat 2 jam dari batas 24 jam");
+    expect(v.href).toBe(`/vendor/gangguan/${nid}#data-pribadi`);
+    await raw(`update platform_notices set told_at = now() where id = $1`, [nid]);
+    expect(await has(sup, "notice_untold")).toBeUndefined();
+    await raw(`update platform_notices set told_at = null, personal_data = false where id = $1`, [nid]);
+    expect(await has(sup, "notice_untold")).toBeUndefined();
+    const fixed = new Date("2026-12-29T12:00:00Z");
+    expect(matterView({ kind: "notice_untold", id: nid, tenant_id: null, tenant: null, since: new Date(fixed.getTime() - 5 * 3_600_000).toISOString(), due: null, n: 1, detail: null, waits: false }, fixed).sub)
+      .toBe("Sisa 19 jam dari batas 24 jam");
+  });
+
+  it("empty transfer bank account is a matter for Keuangan and Pemilik Platform once a clinic exists, silent while pending or approved (0668)", async () => {
+    const NOBODY = { po: "-", po2: "-", onb: "-", sup: "-", fin: "-", aud: "-" };
+    const ACT = { po: "act", po2: "act", onb: "-", sup: "-", fin: "act", aud: "-" };
+    expect(await seen("bank_account_missing")).toEqual(ACT);
+    expect(matterView((await has(fin, "bank_account_missing"))!, new Date())).toMatchObject({
+      title: "Rekening transfer KlinikMu belum diisi", sub: "Klinik belum bisa membayar tagihan server lewat transfer bank.",
+      href: "/vendor/tagihan/pengaturan?ubah=bank_account", act: "Isi Rekening", waits: null,
+    });
+    await plant("vendor_billing_decisions", { kind: "'bank_account'", state: "'pending'", requested_by: "$1", requested_as: "'vendor_finance'" }, [fin.id]);
+    const did = (await h.admin.query<{ id: string }>(`select id from vendor_billing_decisions where kind = 'bank_account' order by requested_at desc limit 1`)).rows[0].id as string;
+    expect(await seen("bank_account_missing")).toEqual(NOBODY);
+    expect(await has(po, "billing_value")).toMatchObject({ detail: "bank_account" });
+    await raw(`update vendor_billing_decisions set state = 'cancelled' where id = $1`, [did]);
+    expect(await seen("bank_account_missing")).toEqual(ACT);
+    await raw(`update vendor_billing_decisions set state = 'approved' where id = $1`, [did]);
+    expect(await seen("bank_account_missing")).toEqual(NOBODY);
+    await raw(`update vendor_billing_decisions set state = 'rejected' where id = $1`, [did]);
+    expect(await seen("bank_account_missing")).toEqual(ACT);
+  });
+
   it("the latest changes: names and codes for Pemilik Platform and Auditor; looking at a page is no change", async () => {
     const r = (await home(aud)).actions!;
     expect(r.length).toBeGreaterThan(0);
@@ -388,6 +457,12 @@ describe("every matter leads somewhere", () => {
     expect(bellLines({ demo_new: 1, domain_step: 1, trouble: 1, notice: 1 }).map((l) => l.href).sort()).toEqual(["/vendor/domain?bagian=tindakan", "/vendor/gangguan", "/vendor/kesehatan", "/vendor/pengajuan-demo?status=baru"]);
     const pages = navFor(VENDOR_ROLES).map((p) => p.href);
     for (const d of Object.values(MATTER)) expect(pages).toContain(d.page);
+  });
+
+  it("bell lines and menu counts cover billing_review, notice_untold and bank_account_missing", () => {
+    const todo = { notice_untold: 1, billing_review: 2, bank_account_missing: 1 };
+    expect(bellLines(todo).map((l) => l.href).sort()).toEqual(["/vendor/gangguan", "/vendor/tagihan", "/vendor/tagihan/pengaturan?ubah=bank_account"]);
+    expect(pageCount(todo, "/vendor/tagihan")).toBe(3);
   });
 });
 

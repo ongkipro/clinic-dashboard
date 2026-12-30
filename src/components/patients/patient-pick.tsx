@@ -7,7 +7,7 @@ import { Button } from "../ui/button";
 import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../ui/form-styles";
 import { RefusalAlert } from "../ui/refusal-alert";
 import { phoneHint } from "../../modules/patients/normalise";
-import { patientLine } from "./label";
+import { MORE_PATIENTS, patientLine } from "./label";
 import { patientSearchAction, type PatientSearchState } from "./search-action";
 
 export function PatientPick({ href, suggest }: { href: string; suggest?: { label: string; q: string } }) {
@@ -43,7 +43,7 @@ export function PatientPick({ href, suggest }: { href: string; suggest?: { label
           ))}
         </ul>
       )}
-      {s.more && <p className={FIELD_HINT}>Masih ada hasil lain. Ketik lebih lengkap untuk mempersempit.</p>}
+      {s.more && <p className={FIELD_HINT}>{MORE_PATIENTS}</p>}
     </div>
   );
 }

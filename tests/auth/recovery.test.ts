@@ -5,12 +5,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cancelRecovery, issueRecovery, lookupRecovery, newRecoveryToken, openRecovery, recoverWithLink } from "../../src/auth/recovery";
+import { rowTitle } from "../../src/app/(app)/audit/labels";
+import { cancelRecovery, emailChanges, emailChangeText, issueRecovery, lookupRecovery, newRecoveryToken, openRecovery, recoverWithLink } from "../../src/auth/recovery";
 import { createAuth, type Auth } from "../../src/auth/server";
 import { APP_GROUP_ROLE, AUTH_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
 import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../src/modules/org/identity";
+import { endMembership } from "../../src/modules/org/access/access";
+import { acceptInvite, inviteBack } from "../../src/modules/org/staff/staff";
 import { recoveryNotice } from "../../src/app/(auth)/masuk/dipulihkan/notice";
 import { ack } from "../../src/modules/notifications/notifications";
 import { createHarness, type Harness, testPool } from "../rls/harness";
@@ -65,8 +68,9 @@ async function person(t: T, roles: ("owner" | "admin_pusat" | "manager" | "docto
 const as = async <R>(p: P, t: T, role: string, fn: (db: pg.ClientBase) => Promise<R>) =>
   withTenantContext(app, await resolveContext(app, p.acc, { tenantId: t.tenantId, actingRole: role, ...(["owner", "admin_pusat"].includes(role) ? {} : { activeBranchId: t.branchId }) }), fn);
 const refused = (x: Promise<unknown>) => x.then(() => "done", (e) => (e instanceof CommandError ? e.code : Promise.reject(e)));
-const issue = (o: P, t: T, staffId: string, token = newRecoveryToken(), proof: unknown = stepUpForTests()) =>
-  as(o, t, "owner", (db) => issueRecovery(db, proof, staffId, NOTE, token)).then((id) => ({ id, token }));
+const refusedWhy = (x: Promise<unknown>) => x.then(() => "done", (e) => (e instanceof CommandError ? `${e.code}${e.reason ? `:${e.reason}` : ""}` : Promise.reject(e)));
+const issue = (o: P, t: T, staffId: string, token = newRecoveryToken(), proof: unknown = stepUpForTests(), newEmail: string | null = null) =>
+  as(o, t, "owner", (db) => issueRecovery(db, proof, staffId, NOTE, token, newEmail)).then((id) => ({ id, token }));
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const grant = async (id: string) => (await h.admin.query(`select * from account_recovery_grants where id = $1`, [id])).rows[0];
 const audit = async (id: string) =>
@@ -324,7 +328,9 @@ describe("IAM-15 recovery: storage and boundaries", () => {
     const { rows } = await h.admin.query<{ r: string; t: boolean; f: boolean }>(
       `select r, has_table_privilege(r, 'public.account_recovery_grants', 'SELECT') as t,
               has_function_privilege(r, 'public.account_recovery_issue(uuid,text,text,integer)', 'EXECUTE')
+              or has_function_privilege(r, 'public.account_recovery_issue(uuid,text,text,integer,text)', 'EXECUTE')
               or has_function_privilege(r, 'public.account_recovery_use(text,uuid)', 'EXECUTE')
+              or has_function_privilege(r, 'public.account_recovery_use(text,uuid,text)', 'EXECUTE')
               or has_function_privilege(r, 'public.account_recovery_lookup(text)', 'EXECUTE')
               or has_function_privilege(r, 'public.account_recovery_cancel(uuid)', 'EXECUTE') as f
          from unnest(array['clinic_vendor','clinic_operator','clinic_auth']) r where exists (select 1 from pg_roles where rolname = r)`,
@@ -332,5 +338,186 @@ describe("IAM-15 recovery: storage and boundaries", () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect({ r: r.r, t: r.t, f: r.f }).toEqual({ r: r.r, t: false, f: false });
     expect((await h.admin.query(`select support_class from support_object_kinds where table_name = 'public.account_recovery_grants'`)).rows).toEqual([{ support_class: "never" }]);
+  });
+});
+
+describe("new sign-in e-mail", () => {
+  const wibToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+
+  it("1. issue with new e-mail changes nothing until use; use switches e-mail, ends sessions, audits without e-mail, and finishes well under lock timeout", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const d = await person(t, ["doctor"]);
+    const live = await enrolled(d);
+    const nextEmail = `baru.${++n}@klinik-sintetis.test`;
+    const { id, token } = await issue(o, t, d.staffId, newRecoveryToken(), stepUpForTests(), nextEmail);
+
+    // Nothing changes yet: old address still signs in; openRecovery & lookup show the new address.
+    expect((await new Client(auth).signIn(d.email)).status).toBe(200);
+    expect(await as(o, t, "owner", (db) => openRecovery(db, d.staffId))).toMatchObject({ id, newEmail: nextEmail });
+    expect(await lookupRecovery(app, token)).toMatchObject({ accountId: d.acc, email: nextEmail });
+
+    const started = performance.now();
+    expect(await recoverWithLink(app, auth, token, NEW_PASSPHRASE)).toBe("ok");
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeLessThan(3_500); // fails if auth_user.email UPDATE ran before consume() and waited on the 5 s lock_timeout
+
+    expect((await h.admin.query(`select count(*)::int as n from auth_session where user_id = $1`, [d.acc])).rows[0].n).toBe(0);
+    expect((await auth.checkSession(live.headers())).gate).toBe("anonymous");
+    expect((await new Client(auth).signIn(d.email, NEW_PASSPHRASE)).status).toBe(401);
+    expect((await new Client(auth).signIn(d.email, PASSPHRASE)).status).toBe(401);
+    const again = new Client(auth);
+    expect((await again.signIn(nextEmail, NEW_PASSPHRASE)).status).toBe(200);
+    expect((await auth.checkSession(again.headers())).gate).toBe("enrol_totp");
+
+    const row = await grant(id);
+    expect(row).toMatchObject({ state: "used", old_email: d.email, new_email: nextEmail });
+    expect(await as(o, t, "owner", (db) => emailChanges(db, d.staffId))).toMatchObject([{ from: d.email, to: nextEmail }]);
+    expect((await audit(id)).map((r) => r.reason_code)).toEqual(["account_recovery_issued", "account_recovery_used", "account_email_link_used"]);
+    const auditDump = (await h.admin.query(`select string_agg(a::text, '|') as s from audit_events a where a.object_id = $1`, [id])).rows[0].s as string;
+    expect(auditDump).not.toContain(d.email);
+    expect(auditDump).not.toContain(nextEmail);
+  });
+
+  it("2. refused at issue: Admin Pusat, own account, Owner, shared account, same address, taken address (also capitals), invalid address, away staff", async () => {
+    const t = await tenant();
+    const other = await tenant();
+    const o = await person(t, ["owner"]);
+    const o2 = await person(t, ["owner"]);
+    const ap = await person(t, ["admin_pusat"]);
+    const f = await person(t, ["fo_cashier"]);
+    const shared = await person(t, ["fo_cashier"]);
+    await createMembership(owner, { tenantId: other.tenantId, accountId: shared.acc, displayName: "Staf Dua Klinik" });
+    const away = await person(t, ["fo_cashier"]);
+    await as(o, t, "owner", (db) => endMembership(db, away.staffId));
+    await as(o, t, "owner", (db) => inviteBack(db, { staffId: away.staffId, roles: ["fo_cashier"], branchIds: [t.branchId], startOn: wibToday() }));
+
+    expect(await refusedWhy(as(ap, t, "admin_pusat", (db) => issueRecovery(db, stepUpForTests(), f.staffId, NOTE, newRecoveryToken(), `ap.${++n}@klinik-sintetis.test`)))).toBe("ERR_FORBIDDEN");
+    expect(await refusedWhy(issue(o, t, o.staffId, newRecoveryToken(), stepUpForTests(), `self.${++n}@klinik-sintetis.test`))).toBe("ERR_FORBIDDEN");
+    expect(await refusedWhy(issue(o, t, o2.staffId, newRecoveryToken(), stepUpForTests(), `own.${++n}@klinik-sintetis.test`))).toBe("ERR_RECOVERY_OWNER");
+    expect(await refusedWhy(issue(o, t, shared.staffId, newRecoveryToken(), stepUpForTests(), `shr.${++n}@klinik-sintetis.test`))).toBe("ERR_RECOVERY_SHARED_ACCOUNT");
+    expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), f.email))).toBe("ERR_INVALID_INPUT:same_email");
+    expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), o.email))).toBe("ERR_VERSION_CONFLICT:email_taken");
+    expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), o.email.toUpperCase()))).toBe("ERR_VERSION_CONFLICT:email_taken");
+    expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), "abc"))).toBe("ERR_INVALID_INPUT:new_email");
+    expect(await refusedWhy(issue(o, t, away.staffId, newRecoveryToken(), stepUpForTests(), `away.${++n}@klinik-sintetis.test`))).toBe("ERR_FORBIDDEN:return_first");
+  });
+
+  it("2b. while a link is open, a taken address and a free one get the same answer; the open link stays", async () => {
+    const t = await tenant();
+    const elsewhere = await person(await tenant(), ["fo_cashier"]);
+    const o = await person(t, ["owner"]);
+    const f = await person(t, ["fo_cashier"]);
+    const { id } = await issue(o, t, f.staffId);
+    for (const email of [elsewhere.email, o.email, `bebas.${++n}@klinik-sintetis.test`, null]) {
+      expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), email)), String(email)).toBe("ERR_VERSION_CONFLICT");
+    }
+    expect((await grant(id)).state).toBe("open");
+    // without an open link: one answer for an address of a colleague and of another clinic
+    await as(o, t, "owner", (db) => cancelRecovery(db, id));
+    for (const email of [elsewhere.email, o.email]) expect(await refusedWhy(issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), email))).toBe("ERR_VERSION_CONFLICT:email_taken");
+  });
+
+  it("3. address taken between issue and use: gone, old credentials still work, grant stays open", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const f = await person(t, ["fo_cashier"]);
+    const taken = `rebutan.${++n}@klinik-sintetis.test`;
+    const { id, token } = await issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), taken);
+    await auth.createStaffAccount({ email: taken, name: "Orang Lain", password: PASSPHRASE });
+
+    expect(await recoverWithLink(app, auth, token, NEW_PASSPHRASE)).toBe("gone");
+    expect((await new Client(auth).signIn(f.email, PASSPHRASE)).status).toBe(200);
+    expect((await grant(id)).state).toBe("open");
+  });
+
+  it("4. former two-argument account_recovery_use refuses a grant with new_email (leaves open) and accepts an ordinary grant", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const f1 = await person(t, ["fo_cashier"]);
+    const f2 = await person(t, ["fo_cashier"]);
+    const gEmail = await issue(o, t, f1.staffId, newRecoveryToken(), stepUpForTests(), `versi2.${++n}@klinik-sintetis.test`);
+    const gPlain = await issue(o, t, f2.staffId);
+
+    expect((await app.query(`select account_recovery_use($1, $2) as ok`, [sha(gEmail.token), f1.acc])).rows[0].ok).toBe(false);
+    expect((await grant(gEmail.id)).state).toBe("open");
+    expect((await app.query(`select account_recovery_use($1, $2) as ok`, [sha(gPlain.token), f2.acc])).rows[0].ok).toBe(true);
+    expect((await grant(gPlain.id)).state).toBe("used");
+  });
+
+  it("5. two concurrent uses: exactly one wins and the address changes once", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const f = await person(t, ["fo_cashier"]);
+    const nextEmail = `serentak.${++n}@klinik-sintetis.test`;
+    const { token } = await issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), nextEmail);
+    const pw2 = "ombak tenang pantai 2029";
+    const outs = await Promise.all([recoverWithLink(app, auth, token, NEW_PASSPHRASE), recoverWithLink(app, auth, token, pw2)]);
+    expect(outs.filter((x) => x === "ok")).toHaveLength(1);
+    expect(outs.filter((x) => x === "gone")).toHaveLength(1);
+    const winner = outs[0] === "ok" ? NEW_PASSPHRASE : pw2;
+    expect((await new Client(auth).signIn(nextEmail, winner)).status).toBe(200);
+    expect((await new Client(auth).signIn(f.email, PASSPHRASE)).status).toBe(401);
+    expect(await as(o, t, "owner", (db) => emailChanges(db, f.staffId))).toHaveLength(1);
+  });
+
+  it("6. password containing the new address is refused by the password policy and leaves the link open", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const f = await person(t, ["fo_cashier"]);
+    const nextEmail = `melati${++n}@klinik-sintetis.test`;
+    const local = nextEmail.split("@")[0];
+    const { id, token } = await issue(o, t, f.staffId, newRecoveryToken(), stepUpForTests(), nextEmail);
+    const out = await recoverWithLink(app, auth, token, `rahasia ${local} aman 2027`);
+    expect(typeof out === "object" && out.policy).toMatch(/email/i);
+    expect((await grant(id)).state).toBe("open");
+    expect((await new Client(auth).signIn(f.email, PASSPHRASE)).status).toBe(200);
+  });
+
+  it("7. at use every rule is checked again, and neither another clinic nor Admin Pusat reads the addresses", async () => {
+    const t = await tenant();
+    const o = await person(t, ["owner"]);
+    const ap = await person(t, ["admin_pusat"]);
+    const b = await tenant();
+    const ob = await person(b, ["owner"]);
+    const issuer = await person(t, ["owner"]);
+    const f = await person(t, ["fo_cashier"]);
+    const next = `ulang.${++n}@klinik-sintetis.test`;
+    const { id, token } = await issue(issuer, t, f.staffId, newRecoveryToken(), stepUpForTests(), next);
+    const use = async (account: string, email: string | null) => (await app.query(`select account_recovery_use($1, $2, $3) as ok`, [sha(token), account, email])).rows[0].ok;
+    const read = (p: P, x: T, role: string) => as(p, x, role, async (db) => (await db.query(`select old_email, new_email from account_recovery_grants where id = $1`, [id])).rows);
+
+    expect(await read(o, t, "owner")).toEqual([{ old_email: f.email, new_email: next }]);
+    expect(await read(ap, t, "admin_pusat")).toEqual([]);
+    expect(await read(ob, b, "owner")).toEqual([]);
+    expect(await as(ob, b, "owner", (db) => emailChanges(db, f.staffId))).toEqual([]);
+    expect(await refusedWhy(issue(ob, b, f.staffId, newRecoveryToken(), stepUpForTests(), `lintas.${++n}@klinik-sintetis.test`))).toBe("ERR_NOT_FOUND");
+
+    for (const email of [f.email, `lain.${++n}@klinik-sintetis.test`, null]) expect(await use(f.acc, email), String(email)).toBe(false);
+    expect(await use(o.acc, next)).toBe(false);
+    // The address was changed by somebody else in between.
+    await h.admin.query(`update auth_user set email = $2 where id = $1`, [f.acc, `sela.${++n}@klinik-sintetis.test`]);
+    expect(await use(f.acc, next)).toBe(false);
+    await h.admin.query(`update auth_user set email = $2 where id = $1`, [f.acc, f.email]);
+    // The person left, and has an invitation to come back that is bound to the old address.
+    await as(o, t, "owner", (db) => endMembership(db, f.staffId));
+    expect(await use(f.acc, next)).toBe(false);
+    const { token: back } = await as(o, t, "owner", (db) => inviteBack(db, { staffId: f.staffId, roles: ["fo_cashier"], branchIds: [t.branchId], startOn: wibToday() }));
+    expect(await use(f.acc, next)).toBe(false);
+    await acceptInvite(app, back, f.acc);
+    // The Owner who made the link left.
+    await h.admin.query(`update memberships set effective_to = clock_timestamp() where account_id = $1`, [issuer.acc]);
+    expect(await use(f.acc, next)).toBe(false);
+    expect((await grant(id)).state).toBe("open");
+    // Nothing else stood in the way: with the Owner back the same link works.
+    await h.admin.query(`update memberships set effective_to = null where account_id = $1`, [issuer.acc]);
+    expect(await use(f.acc, next)).toBe(true);
+    expect(await use(f.acc, next)).toBe(false);
+    // Only the link was used here; the step after it, that changes the account, never came. The staff page and Log Audit say no more than that.
+    expect((await h.admin.query(`select email from auth_user where id = $1`, [f.acc])).rows[0].email).toBe(f.email);
+    const [change] = await as(o, t, "owner", (db) => emailChanges(db, f.staffId));
+    expect(emailChangeText(change, "hari ini")).toMatch(new RegExp(`^Tautan untuk mengganti email masuk dari ${f.email} ke ${next} dipakai pada hari ini, `));
+    const said = (await audit(id)).map((r) => rowTitle({ action: "settings_change", objectKind: "account_recovery", reasonCode: r.reason_code, actingRole: "owner" }));
+    expect(said.at(-1)).toBe("Tautan ganti email masuk staf dipakai");
   });
 });

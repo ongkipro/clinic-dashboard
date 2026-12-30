@@ -32,7 +32,7 @@ export function WarrantyText({ d, today }: { d: DeviceCard; today: string }) {
 /** What stands under a head or cartridge. The day it was put on is the day at the branch (0515 keeps a moment: an earlier day begins at 00.00 there). */
 export const headFacts = (h: Head, tz: string) => [h.size_mm && `${String(h.size_mm).replace(".", ",")} mm`, h.serial_no && `seri ${h.serial_no}`, h.batch_no && `batch ${h.batch_no}`, `dipasang ${dayAt(h.installed_at, tz)} oleh ${h.installed_by}`].filter(Boolean).join(" · ");
 /** Away for service, or a head that is nearly used up (GF-6). */
-export function LifeNote({ x }: { x?: LifeRow }) {
+export function LifeNote({ x, tz }: { x?: LifeRow; tz: string }) {
   if (!x) return null;
-  return <>{x.out && <StatusBadge tone="danger">{x.back ? `Dibawa servis, kembali ${date(new Date(x.back).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }))}` : "Dibawa servis"}</StatusBadge>}{x.low && <StatusBadge tone="warning">{x.left === 0 ? "Kepala habis" : `Kepala tinggal ${new Intl.NumberFormat("id-ID").format(x.left ?? 0)}`}</StatusBadge>}</>;
+  return <>{x.out && <StatusBadge tone="danger">{x.back ? `Dibawa servis, kembali ${dayAt(x.back, tz)}` : "Dibawa servis"}</StatusBadge>}{x.low && <StatusBadge tone="warning">{x.left === 0 ? "Kepala habis" : `Kepala tinggal ${new Intl.NumberFormat("id-ID").format(x.left ?? 0)}`}</StatusBadge>}</>;
 }

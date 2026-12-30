@@ -40,7 +40,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <>
       <PageTitle title={TITLE} back={{ label: "Kit Darurat", href: `/logbook?tab=emergency_kit${d.wide ? `&cabang=${d.branch.id}` : ""}` }} subtitle="Kartu untuk disimpan bersama kit darurat." actionSlot={<PrintButton />} />
       <PrintPreview title="Sebelum dipasang" items={["Dokter penanggung jawab membaca isinya, mengubah yang perlu dengan tulisan tangan, lalu menandatangani.", "Isi nomor IGD dan rumah sakit rujukan.", "Simpan satu di kit darurat dan satu di ruang tindakan.", SAVE_PDF]}>
-        <PrintDocument clinic={d.branch.name} branch="Kit darurat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString())}
+        <PrintDocument clinic={d.branch.name} branch="Kit darurat" title={TITLE} printedBy={roleLabel(d.ctx.r)} printedAt={when(new Date().toISOString(), d.tz)}
           signatures={[{ role: "Dokter penanggung jawab" }]}>
           <div className="grid gap-3">
           <p><strong>Draf, belum ditandatangani dokter penanggung jawab.</strong> Berlaku setelah ditandatangani di bagian bawah.</p>

@@ -49,8 +49,8 @@ function columns(lines: BatchLine[], slip?: (staff: string) => string): [DataCol
     ...parts,
     { id: "dibayarkan", label: taxed ? "Sebelum pajak" : "Dibayarkan", numeric: true, cell: (l) => <span className="font-semibold">{rp(Number(l.net_payable))}</span>, total: rp(sum(lines, (l) => Number(l.net_payable))) },
     ...(taxed ? [{ id: "pajak", label: "Pajak dipotong", numeric: true, cell: (l: BatchLine) => rp(less(l.withheld ?? 0)), total: rp(less(sum(lines, (l) => Number(l.withheld ?? 0)))) },
-      ...part("koreksi-pajak", "Koreksi pajak", (l) => less(l.tax_corrected ?? 0)),
-      { id: "diterima", label: "Diterima", numeric: true, cell: (l: BatchLine) => rp(Number(l.net_payable) - Number(l.withheld ?? 0)), total: rp(sum(lines, (l) => Number(l.net_payable) - Number(l.withheld ?? 0))) }] : []),
+      { id: "diterima", label: "Diterima", numeric: true, cell: (l: BatchLine) => rp(Number(l.net_payable) - Number(l.withheld ?? 0)), total: rp(sum(lines, (l) => Number(l.net_payable) - Number(l.withheld ?? 0))) },
+      ...part("koreksi-pajak", "Koreksi pajak", (l) => less(l.tax_corrected ?? 0))] : []),
     ...(now ? part("sisa", "Sisa utang", (l) => Number(l.carry_forward_out)) : []),
   ];
 }

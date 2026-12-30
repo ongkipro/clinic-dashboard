@@ -144,4 +144,15 @@ describe("the examination", () => {
     expect(skin()).toBe("IV");
     expect(now().some((e) => e.props.children === "Masih Sama")).toBe(false);
   });
+  it("posts seen, advances it to answer.shown after ok, and keeps it after a refusal", () => {
+    const base = { template_key: null, template_values: {}, vitals: {}, icd10_codes: [], updated_at: "2026-12-25T01:00:00.123456+00:00" };
+    const now = open(SoapForm, { ids, exam: base as never });
+    const els0 = now();
+    expect(els0[0].props.autoComplete).toBe("off");
+    expect(named(els0, "seen").props.value).toBe("2026-12-25T01:00:00.123456+00:00");
+    h.answer = { ok: "Pemeriksaan tersimpan.", n: 1, shown: "2026-12-25T01:01:00.654321+00:00" };
+    expect(named(now(), "seen").props.value).toBe("2026-12-25T01:01:00.654321+00:00");
+    h.answer = { error: "Belum disimpan.", n: 2 };
+    expect(named(now({ ids, exam: { ...base, updated_at: "2026-12-25T01:02:00.000000+00:00" } as never }), "seen").props.value).toBe("2026-12-25T01:01:00.654321+00:00");
+  });
 });

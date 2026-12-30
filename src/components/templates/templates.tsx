@@ -443,6 +443,7 @@ export type DetailPageProps = Omit<PageTitleProps, "action"> & {
   // Links to the sections under the header, for a page long enough to need them.
   jump?: boolean;
   timeline?: { at: string; label: string; detail?: string }[];
+  timeZone?: string;
   // Beside the timeline in the side column; without a timeline, one row of links under the title.
   related?: { label: string; href: string }[];
   auditHref?: string;
@@ -460,9 +461,11 @@ const RECORD = {
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
-function safeDate(at: string): string {
+function safeDate(at: string, timeZone?: string): string {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? at : fmt.format(d);
+  if (Number.isNaN(d.getTime())) return at;
+  if (!timeZone || timeZone === "Asia/Jakarta") return fmt.format(d);
+  return new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone }).format(d);
 }
 
 const LINK_ROW = "flex min-w-0 flex-wrap items-center gap-x-4 print:hidden";
@@ -478,13 +481,13 @@ export const JumpLinks = ({ items }: { items: readonly { id: string; label: stri
 
 // The history of a record: the newest eight, the rest in place, so the column never grows far past the cards beside it.
 const EVENTS = 8;
-const Events = ({ items }: { items: NonNullable<DetailPageProps["timeline"]> }) => (
+const Events = ({ items, timeZone }: { items: NonNullable<DetailPageProps["timeline"]>; timeZone?: string }) => (
   <ol className="m-0 grid list-none divide-y divide-border p-0">
     {items.map((t, i) => (
       <li key={i} className="grid gap-0.5 py-3 first:pt-0 last:pb-0">
         <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{t.label}</span>
         {t.detail && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.detail}</span>}
-        <time dateTime={t.at} className="tabular text-xs text-muted-foreground">{safeDate(t.at)}</time>
+        <time dateTime={t.at} className="tabular text-xs text-muted-foreground">{safeDate(t.at, timeZone)}</time>
       </li>
     ))}
   </ol>
@@ -563,8 +566,8 @@ export function DetailPage(p: DetailPageProps) {
                     <p className="m-0 text-sm text-muted-foreground">Belum ada riwayat.</p>
                   ) : (
                     <>
-                      <Events items={p.timeline.slice(0, EVENTS)} />
-                      {p.timeline.length > EVENTS && <div className="mt-3 border-t border-border pt-2"><ShowMore n={p.timeline.length - EVENTS}><Events items={p.timeline.slice(EVENTS)} /></ShowMore></div>}
+                      <Events items={p.timeline.slice(0, EVENTS)} timeZone={p.timeZone} />
+                      {p.timeline.length > EVENTS && <div className="mt-3 border-t border-border pt-2"><ShowMore n={p.timeline.length - EVENTS}><Events items={p.timeline.slice(EVENTS)} timeZone={p.timeZone} /></ShowMore></div>}
                     </>
                   )}
                 </CardContent>

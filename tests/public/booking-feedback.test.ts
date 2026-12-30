@@ -42,7 +42,7 @@ const { POST: OTP } = await import("../../src/app/api/v1/public/booking/otp/rout
 const { POST: VERIFY } = await import("../../src/app/api/v1/public/booking/verify/route");
 const { default: Page } = await import("../../src/app/(public)/[slug]/booking/page");
 const { maskBookingPhone, publicBookingIntentRef, sha256Hex, signBookingCookiePayload, verifyBookingCookiePayload } = await import("../../src/modules/public-site/booking/db");
-const { addDays, bookingChoices, dayLabel, NEUTRAL, todayJakarta } = await import("../../src/modules/public-site/booking/model");
+const { addDays, bookingChoices, dayLabel, NEUTRAL, todayIn, todayJakarta } = await import("../../src/modules/public-site/booking/model");
 
 beforeEach(() => {
   resend.mockReset();
@@ -100,6 +100,42 @@ describe("Kirim Ulang Kode (HYG-AUDIT-48)", () => {
     resend.mockResolvedValueOnce({ state: "send_failed" });
     expect(q(await OTP(req("/api/v1/public/booking/otp?ulang=1", mine)))).toEqual({ langkah: "4", galat: "kirim_gagal", ...mine });
   });
+
+  it("missing cookie, locked code, or expired code returns to step 2 with choices kept and clears intent cookies (N2, 9)", async () => {
+    const withSlot = { ...mine, mulai: "2026-12-10T03:00:00.000Z" };
+    // Missing cookie after 5 minutes: keeps choices and explains session expiry instead of tidak_tersedia.
+    const gone = await OTP(req("/api/v1/public/booking/otp?ulang=1", withSlot, ""));
+    expect(q(gone)).toEqual({ langkah: "2", galat: "sesi_berakhir", ...kept, mulai: "2026-12-10T03:00:00.000Z" });
+    expect(resend).not.toHaveBeenCalled();
+
+    // Locked and expired on resend: clear intent + mask cookies and keep choices on step 2.
+    for (const [state, galat, expectedText] of [
+      ["otp_locked", "otp_terkunci", "Kode OTP terkunci karena 5 kali salah. Pilih waktu lagi, lalu minta kode baru."],
+      ["otp_expired", "otp_kedaluwarsa", "Kode OTP sudah kedaluwarsa. Pilih waktu lagi, lalu minta kode baru."],
+    ] as const) {
+      resend.mockResolvedValueOnce({ state });
+      const res = await OTP(req("/api/v1/public/booking/otp?ulang=1", withSlot));
+      expect(q(res)).toEqual({ langkah: "2", galat, ...kept, mulai: "2026-12-10T03:00:00.000Z" });
+      expect(res.cookies.get("__Host-cd_pub_booking_intent")).toMatchObject({ value: "", maxAge: 0 });
+      expect(res.cookies.get("__Host-cd_pub_booking_mask")).toMatchObject({ value: "", maxAge: 0 });
+      const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(q(res)) }));
+      expect(html).toContain(expectedText);
+      expect(html).toContain("Facial Oksigen");
+      expect(html).not.toContain("Ulangi dari awal");
+      expect(html).not.toContain("Masukkan kode OTP");
+      // Stale slot not in live slots is not shown as selected time in the summary.
+      expect(html).not.toContain("10.00 WIB");
+    }
+
+    // Locked and expired on verify: same behaviour and cookie clearing so a new hold + new code stay required.
+    for (const [state, galat] of [["otp_locked", "otp_terkunci"], ["otp_expired", "otp_kedaluwarsa"]] as const) {
+      verify.mockResolvedValueOnce({ state });
+      const res = await VERIFY(req("/api/v1/public/booking/verify", { ...withSlot, kode: "123456" }));
+      expect(q(res)).toEqual({ langkah: "2", galat, ...kept, mulai: "2026-12-10T03:00:00.000Z" });
+      expect(res.cookies.get("__Host-cd_pub_booking_intent")).toMatchObject({ value: "", maxAge: 0 });
+      expect(res.cookies.get("__Host-cd_pub_booking_mask")).toMatchObject({ value: "", maxAge: 0 });
+    }
+  });
 });
 
 describe("Kirim Ulang Kode within the minute", () => {
@@ -129,12 +165,84 @@ describe("a booking that waits for its DP", () => {
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(q(res)) }));
     expect(html).toContain("masih punya booking yang menunggu DP");
   });
-  it("the confirmation says until when and how to pay", async () => {
-    verify.mockResolvedValueOnce({ state: "held", startsAt: "2026-12-10T03:00:00Z", holdUntil: "2026-12-08T05:30:00Z" });
-    const res = await VERIFY(req("/api/v1/public/booking/verify", { ...mine, kode: "123456" }));
-    cookieJar.set("__Host-cd_pub_booking_confirm", res.cookies.get("__Host-cd_pub_booking_confirm")!.value);
-    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(q(res)) }));
-    for (const x of ["Menunggu Uang Muka", "Bayar sebelum", "Selasa, 8 Des 2026, 12.30 WIB", "Untuk membayar DP, hubungi klinik"]) expect(html).toContain(x);
+  it("the confirmation says until when and how to pay, never promises DP WhatsApp, and tailors the contact link to DP (1, N1, 2)", async () => {
+    const { parseWhatsappConfig, setWhatsappConfigForTests } = await import("../../src/modules/messaging/cloud/config");
+    const { whatsappSending } = await import("../../src/lib/sending");
+    setWhatsappConfigForTests(parseWhatsappConfig({
+      WHATSAPP_GRAPH_VERSION: "v21.0",
+      WHATSAPP_APP_SECRET: "a".repeat(32),
+      WHATSAPP_VERIFY_TOKEN: "verify-token-synthetic-16",
+      WHATSAPP_OTP_PHONE_NUMBER_ID: "1234567890",
+      WHATSAPP_OTP_ACCESS_TOKEN: "token-synthetic-1234567890",
+    }));
+    expect(whatsappSending()).toBe(true);
+    try {
+      confirmation.mockResolvedValueOnce({ state: "found", treatmentSlug: "facial-oksigen", branchSlug: "dago", doctorSlug: null });
+      verify.mockResolvedValueOnce({ state: "held", startsAt: "2026-12-10T03:00:00Z", holdUntil: "2026-12-08T05:30:00Z" });
+      const res = await VERIFY(req("/api/v1/public/booking/verify", { ...mine, kode: "123456" }));
+      cookieJar.set("__Host-cd_pub_booking_confirm", res.cookies.get("__Host-cd_pub_booking_confirm")!.value);
+      const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(q(res)) }));
+      for (const x of [
+        "Menunggu Uang Muka",
+        "Bayar sebelum",
+        "Selasa, 8 Des 2026, 13.30 WITA",
+        "Hubungi klinik untuk membayar DP.",
+        "sebutkan nama dan nomor WhatsApp",
+        "Perlu bantuan untuk membayar DP?",
+        "Tanya Cara Bayar DP lewat WhatsApp",
+        "cara%20membayar%20DP",
+      ]) expect(html).toContain(x);
+      expect(html).not.toContain("Klinik mengirim cara membayar DP lewat WhatsApp");
+      expect(html).not.toContain("Referensi:");
+
+      // Confirmed booking even with WHATSAPP_* configured never promises a reminder when clinic readiness is unknown (N1).
+      confirmation.mockResolvedValueOnce({ state: "found", treatmentSlug: "facial-oksigen", branchSlug: "dago", doctorSlug: null });
+      verify.mockResolvedValueOnce({ state: "confirmed", startsAt: "2026-12-10T03:00:00Z" });
+      const res2 = await VERIFY(req("/api/v1/public/booking/verify", { ...mine, kode: "123456" }));
+      cookieJar.set("__Host-cd_pub_booking_confirm", res2.cookies.get("__Host-cd_pub_booking_confirm")!.value);
+      const html2 = renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(q(res2)) }));
+      expect(html2).toContain("Catat jadwal ini agar Anda tidak lupa.");
+      expect(html2).not.toContain("Klinik mengirim pengingat lewat WhatsApp");
+      expect(html2).toContain("Perlu mengubah jadwal?");
+      expect(html2).toContain("jadwal%20kunjungan");
+    } finally {
+      setWhatsappConfigForTests(undefined);
+    }
+  });
+
+  it("held booking contact falls back to tel: without target=_blank when the branch has only a landline", async () => {
+    const { BookingView } = await import("../../src/app/(public)/[slug]/booking/view");
+    const html = renderToStaticMarkup(
+      BookingView({
+        brand: "Klinik Alpha",
+        whatsapp: "021 555 0101",
+        catalog: { treatments: [], branches: [], doctors: [] },
+        prefill: { treatmentSlug: null, branchSlug: null, doctorSlug: null, source: "situs" },
+        step: 1,
+        chosenDate: "2026-12-10",
+        minDate: "2026-12-01",
+        chosenSlot: null,
+        scan: { from: "2026-12-10", until: "2026-12-16" },
+        nextDates: [],
+        slots: [],
+        maskedPhone: null,
+        wa: { href: "tel:0215550101", label: "Telepon 0215550101" },
+        actions: { step1: "/booking", step2: "/booking", step3: "/x", step4: "/y", resend: "/z" },
+        privacyHref: "/kebijakan-privasi",
+        state: {
+          kind: "confirmed",
+          held: true,
+          visit: { treatment: "Facial", doctor: null, branch: "Kemang", address: null, when: { day: "Kamis, 10 Desember 2026", time: "10.00 WIB" } },
+          summary: "Hubungi klinik untuk membayar DP.",
+          homeHref: "/",
+          pageHref: null,
+          againHref: "/booking",
+        },
+      }) as never,
+    );
+    const link = html.match(/<a [^>]*href="tel:0215550101"[^>]*>/)?.[0] ?? "";
+    expect(link).toContain('href="tel:0215550101"');
+    expect(link).not.toContain("target=");
   });
 });
 
@@ -192,13 +300,29 @@ describe("the confirmation page (HYG-AUDIT-117)", () => {
     }
   });
 
-  it("Kirim Ulang Kode after the booking shows the booking; another clinic's or no confirmation starts over", async () => {
+  it("Kirim Ulang Kode after the booking shows the booking; another clinic's or no confirmation returns to step 2 with choices kept (N2)", async () => {
     const again = (cookie: string) => OTP(req("/api/v1/public/booking/otp?ulang=1", mine, cookie));
     expect(q(await again(`__Host-cd_pub_booking_confirm=${signed()}`))).toEqual({ selesai: "1", intent: REF });
     for (const cookie of ["", `__Host-cd_pub_booking_confirm=${signed("klinik-beta")}`, "__Host-cd_pub_booking_confirm=forged"]) {
-      expect(q(await again(cookie))).toEqual({ langkah: "1", galat: "tidak_tersedia" });
+      expect(q(await again(cookie))).toEqual({ langkah: "2", galat: "sesi_berakhir", ...kept });
     }
     expect(resend).not.toHaveBeenCalled();
+  });
+
+  it("shows one honest line when the patient page button is missing, and hides it when the button is shown (N4)", async () => {
+    const withoutPage = await show({ selesai: "1", intent: REF });
+    expect(withoutPage).toContain("Minta tautannya ke klinik.");
+    expect(withoutPage).not.toContain("Buka Halaman Saya");
+
+    const withPage = await show(
+      { selesai: "1", intent: REF },
+      signBookingCookiePayload({ slug: "klinik-alpha", intent: REF, code: "ABCDEF12", status: "confirmed", halaman: "http://booking.localhost:3000/aftercare/tok#kode=123456", exp: Math.floor(Date.now() / 1000) + 300 }),
+    );
+    expect(withPage).toContain("Buka Halaman Saya");
+    // a visit within the clinic's limit of hours (SET-10, a same-day booking) cannot be changed there: no plain promise
+    expect(withPage).toContain("sampai kapan bisa diubah atau dibatalkan");
+    expect(withPage).not.toContain("Lihat, ubah, atau batalkan");
+    expect(withPage).not.toContain("Minta tautannya ke klinik.");
   });
 
   it("step 4 without a confirmation of this clinic, or with a code still open, is not a booking", async () => {
@@ -237,7 +361,6 @@ describe("the confirmation page (HYG-AUDIT-117)", () => {
 // Review of HYG-AUDIT-117: the confirmation, the masked number and the code belong to the booking the page or form was made for,
 // never to whatever cookie this device holds now (two tabs, a clinic tablet, a family phone).
 describe("one device, two people (HYG-AUDIT-117)", () => {
-  const A_CODE = /Referensi: (?:<[^>]*>)?([A-F0-9]{8})/;
   const url = (res: Response) => q(res);
   const keep = (res: Awaited<ReturnType<typeof OTP>>) => {
     for (const c of res.cookies.getAll()) {
@@ -270,25 +393,28 @@ describe("one device, two people (HYG-AUDIT-117)", () => {
     const bResend = fieldsOf(bHtml, "ulang=1");
     const a4 = await askCode("081298765432");
     const aVerify = fieldsOf(await open(a4), "/verify");
+    confirmation.mockResolvedValueOnce({ state: "found", treatmentSlug: "facial-oksigen", branchSlug: "dago", doctorSlug: null });
     verify.mockResolvedValueOnce({ state: "confirmed", startsAt: "2026-12-10T03:00:00Z" });
     const aDone = await confirm(aVerify);
-    const aCode = A_CODE.exec(await open(aDone))?.[1];
-    expect(aCode).toBeTruthy();
+    const aDoneHtml = await open(aDone);
+    expect(aDoneHtml).toContain("Jadwal Diterima");
+    expect(aDoneHtml).toContain("11.00 WITA");
+    expect(aDoneHtml).not.toContain("Referensi:");
 
     // B's answers are B's own refusals, never the "booked" address of A's confirmation
     const [bConfirm, bAgain] = [await confirm(bVerify), await again(bResend)];
     expect(bConfirm).toMatchObject({ langkah: "2", galat: "sesi_berakhir" });
-    expect(bAgain).toEqual({ langkah: "1", galat: "tidak_tersedia" });
+    expect(bAgain).toMatchObject({ langkah: "2", galat: "sesi_berakhir" });
     for (const to of [bConfirm, bAgain, b4, { langkah: "4", ...kept }, { selesai: "1" }]) {
       const html = await open(to);
       expect(html).not.toContain("Jadwal Diterima");
-      expect(html).not.toContain(aCode!);
+      expect(html).not.toContain("11.00 WITA");
     }
     expect(verify).toHaveBeenCalledTimes(1);
     expect(resend).not.toHaveBeenCalled();
 
-    expect(await open(await confirm(aVerify))).toContain(aCode!);
-    expect(await open(a4)).toContain(aCode!);
+    expect(await open(await confirm(aVerify))).toContain("11.00 WITA");
+    expect(await open(a4)).toContain("11.00 WITA");
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
@@ -348,18 +474,19 @@ describe("what the confirmation shows (P22)", () => {
     const html = await book();
     // the reader is asked with the token this booking was made with, and the command key of the booking
     expect(confirmation.mock.calls[0][1]).toEqual({ slug: "klinik-alpha", intentToken: "synthetic-intent-token", commandKey: verify.mock.calls[0][1].commandKey });
-    for (const t of ["Facial Oksigen", "Dago", "Kamis, 10 Desember 2026", "11.15 WITA", "wa.me/6281298765432", "Perlu mengubah jadwal?"]) expect(html).toContain(t);
+    for (const t of ["Facial Oksigen", "Dago", "Kamis, 10 Desember 2026", "11.15 WITA", "wa.me/6281298765432", "Perlu mengubah jadwal?", "Simpan ke Kalender", "berlaku 5 menit", `/api/v1/public/booking/kalender?intent=${REF}`]) expect(html).toContain(t);
     expect(html).toMatch(/<a href="\/"[^>]*>Kembali ke Beranda<\/a>/);
     // the form said Kemang and the address 24 December: neither is shown
     for (const t of ["Kemang", "24 Desember", "Langkah membuat janji"]) expect(html).not.toContain(t);
   });
 
-  it("the booking stands when the names cannot be read: day, time and reference stay", async () => {
+  it("the booking stands when the names cannot be read: day, time and clinic contact guidance stay without reference", async () => {
     confirmation.mockRejectedValue(new Error("boom"));
     const html = await book();
     expect(html).toContain("Jadwal Diterima");
     expect(html).toContain("10.15 WIB");
-    expect(html).toMatch(/Referensi: <span[^>]*>[A-F0-9]{8}</);
+    expect(html).toContain("sebutkan nama dan nomor WhatsApp");
+    expect(html).not.toContain("Referensi:");
     expect(html).not.toContain("Facial Oksigen");
   });
 
@@ -387,7 +514,7 @@ describe("step 2 opens on a free date (P22)", () => {
     expect([...html.matchAll(/<li><a href="[^"]*tanggal=(\d{4}-\d{2}-\d{2})/g)].map((m) => m[1])).toEqual([day(2), day(4), day(5)]);
     expect(html).toContain(dayLabel(day(1)));
     expect([...html.matchAll(/<h3[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Pagi", "Sore"]);
-    expect(slotsOn).toHaveBeenCalledTimes(6);
+    expect(slotsOn).toHaveBeenCalledTimes(7);
   });
 
   it("a chosen full date stays chosen and offers the free ones; a past or impossible date is not used", async () => {
@@ -401,7 +528,7 @@ describe("step 2 opens on a free date (P22)", () => {
   it("a week without a free time: seven reads, the next week as a link and WhatsApp inside the card", async () => {
     const html = await render({ layanan: "facial-oksigen", cabang: "dago" });
     expect(slotsOn).toHaveBeenCalledTimes(7);
-    expect(html).toContain(`tanggal=${day(7)}`);
+    expect(html).toContain(`tanggal=${addDays(todayIn("Asia/Makassar"), 7)}`);
     expect(html).toContain("Lihat minggu berikutnya");
     expect(html).toContain("Belum ada waktu kosong di Dago dari");
     expect(html).not.toContain("belum dibuka");
@@ -499,7 +626,23 @@ describe("what the steps say before anything goes wrong (A8)", () => {
     renderToStaticMarkup(await Page({ params: Promise.resolve({ slug: "klinik-alpha" }), searchParams: Promise.resolve(query) }));
   it("step 2 offers no date past the widest window", async () => {
     const html = await show({ langkah: "2", layanan: "facial-oksigen", cabang: "dago" });
-    expect(html.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain(`max="${addDays(todayJakarta(), 90)}"`);
+    expect(html.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain(`max="${addDays(todayIn("Asia/Makassar"), 90)}"`);
+  });
+  it("step 2 starts from the chosen branch's own date after midnight in WITA, never Jakarta's yesterday", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-24T16:30:00Z")); // 23:30 WIB (24 Dec) / 00:30 WITA (25 Dec)
+      const wita = await show({ langkah: "2", layanan: "facial-oksigen", cabang: "dago" });
+      expect(wita.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain('min="2026-12-25"');
+      expect(wita.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain('max="2027-03-25"');
+      expect(slotsOn.mock.calls.map((c) => c[1].date)[0]).toBe("2026-12-25");
+      slotsOn.mockClear();
+      const wib = await show({ langkah: "2", layanan: "facial-oksigen", cabang: "kemang" });
+      expect(wib.match(/<input[^>]*name="tanggal"[^>]*>/)?.[0]).toContain('min="2026-12-24"');
+      expect(slotsOn.mock.calls.map((c) => c[1].date)[0]).toBe("2026-12-24");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("step 4 says how long to wait beside Kirim Ulang Kode", async () => {
     cookieJar.set("__Host-cd_pub_booking_intent", "synthetic-intent-token");

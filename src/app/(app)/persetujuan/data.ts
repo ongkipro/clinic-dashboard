@@ -14,6 +14,7 @@ import { refundDetail } from "../../../modules/cashier/refunds/refunds";
 import { copyTasks } from "../../../modules/privacy/copy-tasks";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { correctionRows, type DeltaRow } from "./koreksi/delta";
+import { waitsForNobody } from "./others";
 import { subjectTitle, subjectView, type SubjectView } from "./subject-model";
 
 const CATALOG_REVIEWS = new Set(["catalog_clinical_review", "catalog_materials_review"]);
@@ -82,7 +83,7 @@ export type DetailPage =
   | { kind: "redirect"; to: string }
   | { kind: "forbidden"; role?: Role }
   | { kind: "not-found" }
-  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; before: ReviewBefore | null; correction: CorrectionView | null; subject: SubjectView | null; counted: boolean; causes: CountLineOpen[]; queue: QueueView };
+  | { kind: "ok"; detail: InboxDetail; ctx: RenderedContext; catalog: ReviewTarget | null; before: ReviewBefore | null; correction: CorrectionView | null; subject: SubjectView | null; counted: boolean; causes: CountLineOpen[]; queue: QueueView; nobody: boolean };
 
 // The queue around the open request: how many others wait for this person, the next one, and the request decided just before (?selesai=).
 export type QueueView = { waiting: number; next: string | null; done: { id: string; label: string; approved: boolean } | null };
@@ -144,7 +145,10 @@ export async function loadDetail(id: string, doneId?: string): Promise<DetailPag
     const done = doneId && doneId !== id ? await inboxDetail(db, { staffId, role }, doneId) : null;
     const queue: QueueView = { waiting: rows.filter((r) => !r.own && r.id !== id).length, next: nextInQueue(rows, detail),
       done: done && (done.state === "approved" || done.state === "rejected") ? { id: done.id, label: done.typeLabel, approved: done.state === "approved" } : null };
-    return { detail, catalog, before, correction, subject, counted, causes, queue };
+    const nobody = detail.blocked === "own-request" || detail.blocked === "own-transfer"
+      ? await waitsForNobody(db, detail, { staffId, role })
+      : false;
+    return { detail, catalog, before, correction, subject, counted, causes, queue, nobody };
   });
   return r ? { kind: "ok", ctx: renderedContext(rc.active.context), ...r } : { kind: "not-found" };
 }

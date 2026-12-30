@@ -31,7 +31,7 @@ export function DebtForm({ ctx, id, staff, owed, since, today, later }: { ctx: R
   };
   return (
     <form action={act} key={`d${s.n ?? 0}`} aria-label={`Keputusan piutang ${staff}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={id} />
+      <ContextFields ctx={ctx} /><Key /><input type="hidden" name="receivable" value={id} /><input type="hidden" name="seen" value={owed} />
       <FormSection title={`Sisa utang ${rp(owed)}`} description={later ? "Isi yang diterima dan yang dihapuskan. Sisanya boleh ditunda dan dipotong dari komisi cicilan berikutnya." : "Yang diterima dan yang dihapuskan harus sama dengan sisa utang."}
         foot={<><FormNotice answer={s} /><FormFoot note="Uang yang diterima masuk ke bank atau kas kecil, tidak ke laci kasir."><ConfirmSubmit label="Catat Keputusan" variant="default" ask={ask} pending={pending} /></FormFoot></>}>
         <Field label="Diterima (Rp)" help="Kosongkan bila tidak ada uang yang diterima.">{(c) => <FormInput {...c} lock="rupiah" name="collected" defaultValue={v.collected ?? ""} placeholder="Contoh: 500.000" className="tabular-nums" />}</Field>

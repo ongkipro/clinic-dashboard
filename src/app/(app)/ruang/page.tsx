@@ -14,7 +14,7 @@ import { TableOrRows, WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle, RowList } from "../../../components/templates/templates";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { LoadingList } from "../../../components/ui/states";
-import { StatusBadge, type StatusTone } from "../../../components/ui/status-badge";
+import { StatusBadge } from "../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { OneVisitOpen, VisitLine, VisitMore } from "../../../components/visit-track/visit-line";
 import { VisitTrack } from "../../../components/visit-track/visit-track";
@@ -24,8 +24,8 @@ import { ChecksToday } from "../cek-online/today";
 import { waitMinutes, waitText } from "../pemeriksaan/worklist";
 import { RowLink } from "../pemeriksaan/row-link";
 import { CLINICAL_CARD } from "../pemeriksaan/section";
-import { NotesDue } from "./record-sections";
-import { RunningBoard } from "./running";
+import { NotesDue } from "./notes-due";
+import { RunningBoard } from "./running-board";
 import { withChoice } from "./record-text";
 import { track } from "./track";
 import { activeZone } from "../active-zone";
@@ -33,9 +33,9 @@ import { clockAt } from "../branch-time";
 import { loadList } from "./data";
 import { BACKUP_LIST } from "../daftar-cadangan/link";
 import { REPORT_DEVICE } from "../logbook/alat/link";
-import { CLINICAL_CONTROL, STAGE_LABEL, STATE_LABEL } from "./labels";
+import { ADDITIONS_UNREAD, CLINICAL_CONTROL, STAGE_LABEL, STATE_LABEL } from "./labels";
 import { NoBranch } from "./no-branch";
-import { finished as allDone, isReady, isWaiting, nothingLeft, roomOrder, waitWords } from "./order";
+import { finished as allDone, hasAddition, isReady, isWaiting, needsStart, nothingLeft, roomOrder, roomReadiness } from "./order";
 import { loadOwn, OwnFiguresRow } from "./own-figures";
 
 export const metadata: Metadata = { title: "Ruang Tindakan" };
@@ -44,17 +44,10 @@ const TITLE = "Ruang Tindakan";
 const NO_ROOM = "Ruang belum ditentukan";
 const FINISHED = "Tindakan sudah selesai";
 
-// Whether a patient with nothing started can start now, or the step still missing in a word; null when the start rule could not be read.
-function readiness(v: RoomVisit, waits: Waits | null): { tone: StatusTone; label: string } | null {
-  if (!isWaiting(v) || !waits?.has(v.visit_id)) return null;
-  if (isReady(v, waits)) return { tone: "success", label: "Siap dimulai" };
-  const still = waitWords(withChoice(waits.get(v.visit_id)!, v.steps));
-  return { tone: "neutral", label: nothingLeft(v, waits) ? `Tidak dikerjakan hari ini: ${still}` : still ? `Belum siap: ${still}` : "Belum siap" };
-}
-
-function VisitRow({ v, now, tz, waits, allergies, answer }: { v: RoomVisit; now: string; tz: string; waits: Waits | null; allergies: string[]; answer?: string }) {
-  const start = readiness(v, waits);
-  const t = track(v, isWaiting(v) ? withChoice(waits?.get(v.visit_id) ?? [], v.steps) : [], waits !== null && isReady(v, waits));
+function VisitRow({ v, now, tz, waits, additions, allergies, answer }: { v: RoomVisit; now: string; tz: string; waits: Waits | null; additions?: ReadonlySet<string> | null; allergies: string[]; answer?: string }) {
+  const nextUp = needsStart(v, waits, additions);
+  const start = roomReadiness(v, waits, additions);
+  const t = track(v, nextUp ? withChoice(waits?.get(v.visit_id) ?? [], v.steps, hasAddition(v, additions)) : [], nextUp && waits !== null && isReady(v, waits), nextUp && !nothingLeft(v, waits, additions));
   const running = v.items.some((i) => i.execution && i.execution.state !== "finished");
   return (
     <WorkRow person name={v.patient_name} href={`/ruang/${v.visit_id}`}
@@ -77,7 +70,7 @@ function VisitRow({ v, now, tz, waits, allergies, answer }: { v: RoomVisit; now:
               ? <StatusBadge tone={i.execution.state === "finished" ? "success" : "warning"}>
                   {i.execution.state === "finished" ? STATE_LABEL.finished : `${STATE_LABEL[i.execution.state]} · ${STAGE_LABEL[i.execution.stage]}`}
                 </StatusBadge>
-              : !start && <StatusBadge tone="neutral">{nothingLeft(v, waits) ? "Tidak dikerjakan hari ini" : "Belum dimulai"}</StatusBadge>}
+              : !start && <StatusBadge tone="neutral">{nothingLeft(v, waits, additions) ? "Tidak dikerjakan hari ini" : "Belum dimulai"}</StatusBadge>}
           </li>
         ))}
       </ul>
@@ -110,19 +103,19 @@ async function Body({ searchParams }: { searchParams: Promise<{ tampil?: string 
   if (d.kind === "no-branch") return <NoBranch title={TITLE} />;
   const { now, branch_name } = d.list;
   const visits = mine ? d.list.visits.filter((v) => v.mine) : d.list.visits;
-  const open = roomOrder(visits.filter((v) => !v.closed), d.waits);
+  const open = roomOrder(visits.filter((v) => !v.closed), d.waits, d.additions);
   const closed = visits.filter((v) => v.closed);
   // A Map keeps the order of insertion: the room of the first patient comes first.
   const rooms = new Map<string, { name: string; visits: RoomVisit[] }>();
   // who is finished and never had a room waits for no room any more
-  const finished = (v: RoomVisit) => !v.room && allDone(v, d.waits);
+  const finished = (v: RoomVisit) => !v.room && allDone(v, d.waits, d.additions);
   for (const v of open.filter((x) => !finished(x))) {
     const k = v.room?.id ?? "";
     const g = rooms.get(k) ?? { name: v.room?.name ?? NO_ROOM, visits: [] };
     g.visits.push(v);
     rooms.set(k, g);
   }
-  const rows = (list: RoomVisit[]) => list.map((v) => <VisitRow key={v.visit_id} v={v} now={now} tz={tz} waits={d.waits} allergies={d.allergies?.get(v.visit_id) ?? []} answer={d.answers?.get(v.visit_id)} />);
+  const rows = (list: RoomVisit[]) => list.map((v) => <VisitRow key={v.visit_id} v={v} now={now} tz={tz} waits={d.waits} additions={d.additions} allergies={d.allergies?.get(v.visit_id) ?? []} answer={d.answers?.get(v.visit_id)} />);
   const named = [...rooms].filter(([k]) => k), none = rooms.get("")?.visits ?? [], over = open.filter(finished);
   const first = [...rooms.keys()][0] !== ""; // a room comes first
   const noRoom = none.length > 0 && <RoomCard name={NO_ROOM} count={none.length} wide>{rows(none)}</RoomCard>;
@@ -133,10 +126,11 @@ async function Body({ searchParams }: { searchParams: Promise<{ tampil?: string 
     {/* the line about online checks stands under the title and arrives with the page, so the title never moves (AU-people-settings-2) */}
     <ListPage as="section" title={TITLE} figures={<ChecksToday />} secondary={[REPORT_DEVICE, BACKUP_LIST]} subtitle="Pasien dengan tindakan hari ini. Yang bisa dimulai ada di atas."
       tabsLabel="Pasien yang ditampilkan" tabs={[{ label: "Semua pasien", href: "/ruang", active: !mine }, { label: "Tugas saya", href: "/ruang?tampil=saya", active: mine }]}
-      toolbar={<div className="grid min-w-0 gap-4 empty:hidden">{own && <OwnFiguresRow own={own} visits={d.list.visits} waits={d.waits} tz={tz} />}{board}{due}</div>}
+      toolbar={<div className="grid min-w-0 gap-4 empty:hidden">{own && <OwnFiguresRow own={own} visits={d.list.visits} waits={d.waits} additions={d.additions} tz={tz} />}{board}{due}</div>}
       state={visits.length === 0 && mine ? { kind: "empty", message: "Belum ada pasien untuk Anda hari ini. Petugas dipilih di Ceklis Tindakan pasien.", action: "Lihat Semua Pasien", actionHref: "/ruang" } : visits.length === 0 ? { kind: "empty", message: `Belum ada pasien dengan tindakan hari ini di ${branch_name}.`, art: <HariTenangScene /> } : { kind: "rows" }}>
       {open.length === 0 && <p role="status" className="m-0 text-sm text-muted-foreground">Tidak ada pasien yang menunggu tindakan.</p>}
       {open.length > 0 && d.allergies === null && <p role="status" className="m-0 text-sm text-warning">Catatan alergi belum bisa dibaca. Tanyakan ke pasien sebelum mulai.</p>}
+      {open.length > 0 && d.additions === null && <p role="status" className="m-0 text-sm text-warning">{ADDITIONS_UNREAD}</p>}
       {/* Rooms beside each other: two from t3, three from t5. Who has no room yet is no room: that card takes the row, its patients in columns, before the
           rooms only when the first patient is there. */}
       {!first && noRoom}

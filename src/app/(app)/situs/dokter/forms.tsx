@@ -16,7 +16,8 @@ import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { DoctorConsentRecord } from "../../../../modules/public-site";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import { extension, preparePhoto } from "../../pemeriksaan/_media/encode";
+import { extension } from "../../pemeriksaan/_media/encode";
+import { selectedPhoto } from "../selected-photo";
 import { type DoctorConsentState, saveDoctorConsentAction, withdrawDoctorConsentAction } from "./actions";
 
 const check = "flex min-h-[var(--target)] min-w-0 items-center gap-2.5 py-1.5 text-sm";
@@ -35,15 +36,17 @@ function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  async function choose(file: File | undefined) {
+  async function choose(input: HTMLInputElement) {
+    const file = input.files?.[0];
     onReady(null);
     setUrl(null);
     setNote(null);
     if (!file) return;
     try {
-      const { thumb } = await preparePhoto(file);
-      onReady(thumb);
-      setUrl(URL.createObjectURL(thumb));
+      const photo = await selectedPhoto(input, file);
+      if (!photo) return;
+      onReady(photo.thumb);
+      setUrl(URL.createObjectURL(photo.thumb));
     } catch {
       setNote("Gambar ini tidak utuh atau tidak bisa dibaca. Pilih gambar lain.");
     }
@@ -51,7 +54,7 @@ function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {
   return (
     <div className="grid min-w-0 gap-2">
       <label htmlFor={id} className="text-sm font-medium">Foto dokter</label>
-      <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" onChange={(e) => void choose(e.currentTarget.files?.[0])} />
+      <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" onChange={(e) => void choose(e.currentTarget)} />
       {note && <p role="alert" className="m-0 text-sm text-destructive">{note}</p>}
       {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared photo */}
       {url && <img src={url} alt="Pratinjau foto dokter" className="size-24 rounded-full object-cover" />}

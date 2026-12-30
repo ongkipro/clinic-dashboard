@@ -76,6 +76,7 @@ type Props = { params: Promise<{ patientId: string }>; searchParams: Promise<{ p
 async function Body({ params, searchParams }: Props) {
   const { patientId } = await params;
   const { paket, bc } = await searchParams; // N01: the package and BC named by the row "Paket dipilih" of Kasir
+  const named = typeof paket === "string" ? paket : undefined;
   const d = await loadPatient(patientId);
   const tz = await activeZone();
   if (d.kind !== "ok") return <NotOkState d={d} title="Paket & Saldo" page="/kasir/paket-saldo" roles={[...READERS] as Role[]} missing="Pasien tidak ditemukan di cabang ini." />;
@@ -304,8 +305,9 @@ async function Body({ params, searchParams }: Props) {
     </div>
   );
   const sale = !d.ctx.b ? <p className={muted}>Pilih cabang dulu untuk menjual paket. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p>
-    : d.packages.length === 0 ? <p className={muted}>Belum ada paket aktif di katalog.</p>
-    : <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} offers={d.offers} bcs={d.bcs} preset={{ ...(typeof paket === "string" ? { item: paket } : {}), ...(typeof bc === "string" ? { bc } : {}) }} />;
+    : d.packages.length === 0 ? <p className={muted}>Belum ada paket yang dijual.</p>
+    : <div className="grid min-w-0 gap-3">{named && !d.packages.some((x) => x.item_id === named) && <p className="m-0 text-sm">Paket yang dipilih pasien sudah tidak dijual. Pilih paket lain, atau minta Owner, Admin Pusat, atau Manajer menekan Jual Lagi di halaman paketnya.</p>}
+      <PackageSaleForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} packages={d.packages} offers={d.offers} bcs={d.bcs} preset={{ ...(named ? { item: named } : {}), ...(typeof bc === "string" ? { bc } : {}) }} /></div>;
   const deposits = (
     <Announcer>
     <div className="grid min-w-0 gap-4">

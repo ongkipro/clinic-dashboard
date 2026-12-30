@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!page) return NEUTRAL_NOT_FOUND_META;
   const { dto } = page.site;
   const item = dto.treatments.find((t) => t.slug === treatment)!;
-  return pageMeta(dto, `/perawatan/${item.slug}`, pageWords(page.input).treatment(item), item.heroPhoto);
+  return pageMeta(dto, `/perawatan/${item.slug}`, pageWords(page.input).treatment(item), page.model.treatment.photo);
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string; treatment: string }> }) {

@@ -3,7 +3,7 @@
 // (HYG-AUDIT-22, the rule of lead/actions.ts). Context, pools and commands are stubbed; the SQL is proven in campaigns.test.ts and automation.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ segment: vi.fn(), schedule: vi.fn(), propose: vi.fn(), setting: vi.fn(), stale: vi.fn() }));
+const m = vi.hoisted(() => ({ follow: vi.fn(), segment: vi.fn(), schedule: vi.fn(), propose: vi.fn(), setting: vi.fn(), stale: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: vi.fn() }));
@@ -17,6 +17,8 @@ vi.mock("../../src/modules/crm/campaigns/campaigns", async (real) => ({ ...(awai
 vi.mock("../../src/modules/crm/automation/automation", async (real) => ({ ...(await real<object>()), proposeScenarioDraft: m.propose }));
 vi.mock("../../src/modules/settings/settings", async (real) => ({ ...(await real<object>()), changeSetting: m.setting }));
 
+vi.mock("../../src/modules/crm/followups/followups", () => ({ updateFollowup: m.follow }));
+const { followupAction } = await import("../../src/app/(app)/lead/actions");
 const { CommandError } = await import("../../src/lib/command");
 const { SettingBoundsError } = await import("../../src/modules/settings/settings");
 const { CampaignError } = await import("../../src/modules/crm/campaigns/campaigns");
@@ -29,6 +31,22 @@ const form = (o: Record<string, string>) => { const f = new FormData(); for (con
 const SCENARIO = { pengingat_on: "on", pengingat: "40", kepuasan: "9", batas_harian: "3", reason: "Uji batas" };
 
 beforeEach(() => Object.values(m).forEach((f) => f.mockReset()));
+
+it("does not silently drop the last of 21 other follow-ups checked by central CS", async () => {
+  const f = form({ followup: ID, action: "done", outcome: "dihubungi", note: "Sudah dihubungi" });
+  for (let i = 0; i < 21; i++) f.append("also", crypto.randomUUID());
+  expect(await followupAction({ n: 2 }, f)).toMatchObject({ error: expect.stringContaining("20"), n: 2, values: { note: "Sudah dihubungi" } });
+  expect(m.follow).not.toHaveBeenCalled();
+});
+
+it("accounts for the no-response prefix in the 500-character limit without losing the note", async () => {
+  const f = form({ followup: ID, action: "done", outcome: "tidak_merespons", next_on: "2027-01-02", note: "a".repeat(484) });
+  expect(await followupAction({ n: 2 }, f)).toMatchObject({ error: expect.stringContaining("483"), n: 2, values: { note: "a".repeat(484) } });
+  expect(m.follow).not.toHaveBeenCalled();
+  f.set("note", "a".repeat(483));
+  await followupAction({}, f);
+  expect(m.follow.mock.calls[0][3].note).toHaveLength(500);
+});
 
 describe("a refused form gives back what was typed", () => {
   it("segment: no criteria, and a refusal from the database; never the key or the context", async () => {

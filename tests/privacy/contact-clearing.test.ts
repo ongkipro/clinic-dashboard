@@ -294,9 +294,10 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
   const own = (p: P, months: number | null, from = wib(0), k = key(), on = wib(0)) => as(p, (db) => setClearingRule(db, k, { months, from, responsible: "Rani Sintetis", responsibleOn: on }));
   const wib = (days: number) => new Date(Date.now() + 7 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
   // Everything about these rows happened `months` earlier.
+  // The window is worked out again: 30 and 31 December minus 25 months are both 30 November.
   async function age(months: number, r: { lead?: string; chat?: string }) {
     const t: [string, string, string, string | undefined][] = [
-      ["conversations", "id", "created_at = created_at - i, last_inbound_at = last_inbound_at - i, last_outbound_at = last_outbound_at - i, window_expires_at = window_expires_at - i, updated_at = updated_at - i", r.chat],
+      ["conversations", "id", "created_at = created_at - i, last_inbound_at = last_inbound_at - i, last_outbound_at = last_outbound_at - i, window_expires_at = last_inbound_at - i + interval '24 hours', updated_at = updated_at - i", r.chat],
       ["leads", "id", "created_at = created_at - i, updated_at = updated_at - i", r.lead], ["lead_events", "lead_id", "created_at = created_at - i", r.lead]];
     for (const [table, col, set, id] of t) {
       if (!id) continue;

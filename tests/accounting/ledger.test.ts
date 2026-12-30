@@ -36,7 +36,7 @@ import { cancelPackage, decideSubstitution, interruptedToBalance, requestSubstit
 import { chargeConsultationFee } from "../../src/modules/cashier/consultation/consultation";
 import { openShift } from "../../src/modules/cashier/shifts/shifts";
 import { applyDeposit, receiveDeposit, refundDepositForClinic } from "../../src/modules/cashier/deposits/deposits";
-import { setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
+import { offeredServices, setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { cancelAppointment, markNoShow } from "../../src/modules/scheduling/appointments/appointments";
 import { setWeek } from "../../src/modules/scheduling/rosters/rosters";
 import { changeSetting } from "../../src/modules/settings/settings";
@@ -1253,6 +1253,8 @@ describe("T-105 fixture coverage r2: S1 sunscreen, S1P, S2-J3/S7a-J1 materials, 
       indications: "Indikasi", consent_template: "Templat.", delegation: "Dokter", aftercare_text: "Perawatan", eligibility: [{ role: "doctor", mode: "performs" }],
     } as never, "Baru"));
     if (dear.approvalId) await as(FH, (db) => db.query(`select approval_decide($1, true, null)`, [dear.approvalId]));
+    const here = await as(OWN, (db) => offeredServices(db, A.b1));
+    if (here.length) await as(OWN, (db) => setServices(db, A.b1, [...here, dear.itemId])); // 0662: a branch with a list plans only what is on it
     const pv = await as(OWN, (db) => publish(db, { kind: "package", code: "GL-P12A" }, { name: "Paket S12a", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 7_500_000, installments_allowed: true } as never, "Paket"));
     await as(OWN, (db) => setPackageContents(db, key(), pv.versionId, [{ serviceItemId: facial, count: 5 }]));
     const pid = await patient(A, A.b1, "Pasien S12a");

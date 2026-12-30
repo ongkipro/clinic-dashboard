@@ -22,6 +22,7 @@ import { AddAllergy } from "../../../pemeriksaan/_alergi/forms";
 import { CurrentMedicines, MedicinesLoading } from "../../../pemeriksaan/current-medicines";
 import { AllergyPanel } from "../../allergy";
 import { loadDispensing } from "../../data";
+import { endsBeforeUsed, endsBeforeUsedText, waitsFor } from "../../together";
 import { CancelForm, HandOverForm, LabelForm, PrepareForm } from "../../forms";
 import { ReleaseForm, SettleDeclineForm } from "../../release-forms";
 import { Compounded } from "../../compounded";
@@ -69,9 +70,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const split = open && !(d.blocker === "not_billed" && !d.prescription) && !d.compounding && !d.declined && Number.isInteger(Number(d.quantity)) && Number(d.quantity) > 1;
   const hasVisit = d.has_visit ?? d.source !== "counter"; // an answer from before 0266 has no such field
   const cosmetic = d.group === "cosmetic";
-  // STOCK-06: for a cosmetic the days only warn
-  const lasts = new Date(Date.parse(todayAt(tz)) + (d.supply_days ?? 0) * 86_400_000).toISOString().slice(0, 10); // from the day at the branch, as dispensing_until (0253)
-  const short = open && cosmetic && !!d.supply_days && batches.some((b) => b.expiry.slice(0, 10) < lasts);
+  const short = open && endsBeforeUsed(d, todayAt(tz));
   const patient: [string, string][] = [
     ...(d.patient.mrn ? [["No. rekam medis", d.patient.mrn] as [string, string]] : []),
     ...(d.birth_date ? [["Tanggal lahir", date(d.birth_date)] as [string, string]] : []),
@@ -81,6 +80,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
     ...r.release.complaints.map((c) => ({ value: `complaint:${c.id}`, label: `Keluhan ${when(c.at)}, tingkat ${GRADE[c.triage] ?? c.triage} (gratis)` })),
     ...r.release.incidents.map((c) => ({ value: `incident:${c.id}`, label: `Insiden ${when(c.at)}${INCIDENT[c.classification] ? `, ${INCIDENT[c.classification]}` : ""} (gratis)` })),
   ];
+  const readyTogether = waitsFor(d) === null ? 1 + r.others.filter((x) => waitsFor(x) === null).length : 0;
   return (
     <Announcer>
       <PageTitle avatar title={d.patient.name} subtitle={TITLE} back={d.state === "queued" ? { label: "Siapkan", href: "/apotek/siapkan" } : { label: "Serahkan", href: "/apotek/serahkan" }}
@@ -136,7 +136,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
                 <p className={muted}>{`${d.state === "handed" ? "Batch" : "Batch disarankan (kedaluwarsa terdekat)"}: ${batchText(batches, d.item.unit)}`}</p>
               )}
               {open && cosmetic && batches.length > 0 && <p className={`${muted} print:hidden`}>{`Beri tahu saat menyerahkan: kedaluwarsa ${[...new Set(batches.map((b) => date(b.expiry)))].join(" dan ")}.`}</p>}
-              {short && <p className={`${muted} print:hidden`}>{`Batch ini kedaluwarsa sebelum ${d.supply_days} hari pemakaian selesai. Beri tahu pasien.`}</p>}
+              {short && <p className={`${muted} print:hidden`}>{endsBeforeUsedText(d.supply_days)}</p>}
               {open && d.compounding_old && <p className="m-0 text-sm font-medium text-warning print:hidden [overflow-wrap:anywhere]">Racikan yang sudah dibuat tidak boleh diserahkan lagi: lewat batas waktunya atau tidak cukup lama tahannya. Pisahkan untuk dimusnahkan, lalu buat yang baru.</p>}
               {d.blocker === "not_compounded" && open && <Link href={`/apotek/serahkan/${d.id}/racik`} className={cn(buttonVariants({ variant: "default" }), "justify-self-start no-underline print:hidden")}>Pilih atau Buat Racikan</Link>}
               {/* the label is stuck on before the seven checks, so its button stands above them */}
@@ -168,7 +168,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
               </section>
             )}
             </div>
-            {d.compounding && <section aria-label="Racikan" className={`${card} print:hidden`}><h2 className={h2}>Racikan</h2><Compounded c={d.compounding} unit={d.item.unit} /></section>}
+            {d.compounding && <section aria-label="Racikan" className={`${card} print:hidden`}><h2 className={h2}>Racikan</h2><Compounded tz={tz} c={d.compounding} unit={d.item.unit} /></section>}
             {open && d.declined && (
               <section aria-label="Tidak diambil" className={`${card} print:hidden`}>
                 <h2 className={h2}>Tidak Diambil</h2>
@@ -180,7 +180,16 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
             {open && d.sipa && (
               <p role="status" className="m-0 text-sm font-medium text-warning [overflow-wrap:anywhere] print:hidden">{d.sipa_stops ? RX_REASON[d.sipa === "own" ? "sipa_missing" : "no_pharmacist_here"] : "Nomor SIPA Anda untuk cabang ini belum tercatat atau sudah lewat. Lengkapi di Staf sebelum aturan golongan produk berlaku: setelah itu obat hanya diserahkan apoteker dengan SIPA berlaku."}</p>
             )}
-            {d.state === "prepared" && <section aria-label="Penyerahan" className={`${card} print:hidden`}><HandOverForm ctx={r.ctx} dispensing={d.id} blocked={d.blocker && BLOCKER_LABEL[d.blocker]} needed={d.checks_needed} parcel={d.parcel} /></section>}
+            {d.state === "prepared" && (
+              <section aria-label="Penyerahan" className={`${card} print:hidden`}>
+                {readyTogether >= 2 && (
+                  <Link href={`/apotek/serahkan/${d.id}/semua`} prefetch={false} className={cn(buttonVariants({ variant: "outline" }), "justify-self-start no-underline")}>
+                    {`Serahkan Semua yang Siap (${readyTogether})`}
+                  </Link>
+                )}
+                <HandOverForm ctx={r.ctx} dispensing={d.id} blocked={d.blocker && BLOCKER_LABEL[d.blocker]} needed={d.checks_needed} parcel={d.parcel} />
+              </section>
+            )}
             {d.state === "handed" && d.checks && (
               <section aria-label="Penyerahan tercatat" className={`${card} print:hidden`}>
                 <h2 className={h2}>Penyerahan tercatat</h2>

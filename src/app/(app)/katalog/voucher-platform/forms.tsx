@@ -56,7 +56,7 @@ export function AddOffer({ ctx, platform, name, treatments }: { ctx: RenderedCon
               </FormCombobox>
             )}
           </Field>
-          <Field label="Harga di platform (Rp)" help="Harga yang dibayar pasien di platform, sebelum potongan platform.">{(c) => <FormInput {...c} name="price" lock="rupiah" defaultValue={fresh ? s.values?.price : undefined} placeholder="Contoh: 250.000" required className="tabular-nums" />}</Field>
+          <Field label="Harga di platform (Rp)" help="Harga yang dibayar pasien di platform, sebelum potongan platform.">{(c) => <FormInput {...c} name="price" lock="rupiah" preview="rupiah" defaultValue={fresh ? s.values?.price : undefined} placeholder="Contoh: 250.000" required className="tabular-nums" />}</Field>
           {fresh && s.error && <FormNotice answer={s} />}
           <SheetButtons save="Simpan Penawaran" />
         </form>

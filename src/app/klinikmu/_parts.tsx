@@ -40,7 +40,7 @@ export function Shot({ pic, phone, alt, name, eager = false }: { pic: StaticImag
         <picture>
           {phone && <source media="(max-width: 699px)" srcSet={phone.src} width={phone.width} height={phone.height} />}
           {/* A plain img: the site host serves no /_next/image. */}
-          <img src={pic.src} width={pic.width} height={pic.height} alt={alt} loading={eager ? undefined : "lazy"} className="block h-auto w-full" />
+          <img src={pic.src} width={pic.width} height={pic.height} alt={alt} loading={eager ? undefined : "lazy"} fetchPriority={eager ? "high" : undefined} className="block h-auto w-full" />
         </picture>
       </div>
       <figcaption className="m-0 mt-3 text-[0.9375rem] leading-relaxed text-[var(--label-2)]">{name}. Contoh tampilan dengan data contoh.</figcaption>

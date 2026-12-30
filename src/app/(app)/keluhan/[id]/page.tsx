@@ -54,11 +54,11 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   const report = (
     <dl className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Fact label="Pelapor"><span className="mt-1 block"><PersonCell name={t.flagged_by_name} role={roleLabel(t.flagged_as) || undefined} detail={roleLabel(t.flagged_as) || undefined} /></span></Fact>
-      <Fact label="Dilaporkan">{`${when(t.created_at)} (${since(t.created_at, d.nowMs)})`}</Fact>
+      <Fact label="Dilaporkan">{`${when(t.created_at, d.tz)} (${since(t.created_at, d.nowMs)})`}</Fact>
       <Fact label="Asal laporan">{SOURCE_LABEL[t.source]}</Fact>
       <Fact label="Cabang">{t.branch_name}</Fact>
       {t.received_branch_name && <Fact label="Dilaporkan di">{t.received_branch_name}</Fact>}
-      {t.resolved_at && <Fact label="Selesai">{when(t.resolved_at)}</Fact>}
+      {t.resolved_at && <Fact label="Selesai">{when(t.resolved_at, d.tz)}</Fact>}
     </dl>
   );
   // Rulebook 114: a complaint that was ever MERAH is closed by a doctor; KUNING by others after a doctor wrote about it (the database decides).
@@ -91,7 +91,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
         <li key={e.id} className="grid min-w-0 content-start gap-0.5 py-3 first:pt-0 last:pb-0">
           <span className="text-sm font-medium">{`${EVENT_LABEL[e.kind]}${e.triage && e.kind === "triaged" ? ` menjadi ${TRIAGE[e.triage].label.toLowerCase()}` : ""}`}</span>
           {e.note && <span className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{e.note}</span>}
-          <span className={muted}>{`${when(e.created_at)}${e.actor_name ? ` · ${e.actor_name}` : " · sistem"}`}</span>
+          <span className={muted}>{`${when(e.created_at, d.tz)}${e.actor_name ? ` · ${e.actor_name}` : " · sistem"}`}</span>
         </li>
       ))}
     </ol>
@@ -102,7 +102,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       facts={[
         ...(t.triage ? [["Triase", <StatusBadge key="t" tone={TRIAGE[t.triage].tone}>{TRIAGE[t.triage].label}</StatusBadge>] as [string, React.ReactNode]] : []),
         ...(t.category ? [["Kategori", CATEGORY_LABEL[t.category]] as [string, React.ReactNode]] : []),
-        ["Target respons", <span key="r" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{when(t.due_at)}{t.overdue ? <StatusBadge tone="danger">{overdueBy(t.due_at, d.nowMs)}</StatusBadge> : open && <span className="font-normal text-muted-foreground">{left(t.due_at, d.nowMs)}</span>}</span>],
+        ["Target respons", <span key="r" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{when(t.due_at, d.tz)}{t.overdue ? <StatusBadge tone="danger">{overdueBy(t.due_at, d.nowMs)}</StatusBadge> : open && <span className="font-normal text-muted-foreground">{left(t.due_at, d.nowMs)}</span>}</span>],
         ...(d.followed.next_on ? [["Hubungi lagi", <span key="h" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{dayName(d.followed.next_on)}{d.followed.next_late && <StatusBadge tone="danger">Terlewat</StatusBadge>}</span>] as [string, React.ReactNode]] : []),
         ["Ditangani oleh", t.assigned_to_name ?? "Belum ada"],
       ]}

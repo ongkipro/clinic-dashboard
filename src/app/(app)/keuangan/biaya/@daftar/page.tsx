@@ -48,11 +48,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const wide = l.role !== "manager";
   const at = f.branch ?? (d.ctx.b || null); // the branch shown: the one picked here, else the header's
   const active = l.categories.filter((c) => c.active);
-  const filtered = !!(f.category || f.funding || (wide && at));
   const fundingChips = [{ label: "Semua", href: q(f, { funding: null }), active: !f.funding },
     ...Object.entries(FUNDING).map(([k, label]) => ({ label, href: q(f, { funding: k as Filters["funding"] }), active: f.funding === k }))];
   // This month to today is what the page opens with, and Dana is the chip row above: neither is an applied filter of this form.
   const [monthStart, now] = [`${today().slice(0, 8)}01`, today()];
+  const filtered = !!(f.category || f.funding || (wide && f.branch && f.branch !== d.ctx.b) || f.from !== monthStart || f.to !== now);
   const applied: AppliedFilter[] = [];
   if (f.from !== monthStart || f.to !== now) applied.push({ label: `Periode: ${day(f.from)} – ${day(f.to)}`, clearHref: q(f, { from: monthStart, to: now }) });
   if (f.category) applied.push({ label: `Kategori: ${l.categories.find((c) => c.id === f.category)?.name ?? "Kategori"}`, clearHref: q(f, { category: null }) });
@@ -78,7 +78,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     </form>
   );
   const state: ListState = l.rows.length > 0 ? { kind: "rows" }
-    : filtered ? { kind: "filtered-empty", message: "Tidak ada biaya yang cocok dengan filter.", clearHref: q(f, { branch: null, category: null, funding: null }) }
+    : filtered ? { kind: "filtered-empty", message: "Tidak ada biaya yang cocok dengan filter.", clearHref: "/keuangan/biaya" }
     : l.can_record && active.length === 0 ? { kind: "blocked", reason: "Belum ada kategori biaya", unblock: l.can_categories ? "Tambahkan dulu lewat tombol Kategori Biaya" : "Keuangan atau Owner dapat menambahkan kategori" }
     : { kind: "empty", message: "Belum ada biaya di periode ini." };
   return (

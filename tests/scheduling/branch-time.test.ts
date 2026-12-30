@@ -61,7 +61,7 @@ describe.each([["Asia/Jakarta", "WIB", "+07:00"], ["Asia/Makassar", "WITA", "+08
     const { token } = await withTenantContext(app, await resolveContext(app, m.acc, { tenantId, actingRole: "manager", activeBranchId: b }), (db) => pairDisplay(db, crypto.randomUUID(), null, "TV Zona"));
     const feed = await displayFeed(app, token!);
     expect(feed!.timezone).toBe(tz);
-    const html = renderToStaticMarkup(createElement(Refresh, { voice: false, current: "", now: Date.parse(`2026-12-25T09:05:00${offset}`), tz: feed!.timezone }));
+    const html = renderToStaticMarkup(createElement(Refresh, { voice: false, calls: [], now: Date.parse(`2026-12-25T09:05:00${offset}`), tz: feed!.timezone }));
     expect(html).toContain(`>09.05 ${zone}</p>`);
   });
 

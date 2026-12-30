@@ -27,7 +27,7 @@ import { kindOf, Papan } from "./board-view";
 import { DateSteps, Empty, hours, outline, State, TwoLines, When, withWhom } from "./daftar/view";
 import { loadJadwal, monthOf, type View, VIEWS } from "./data";
 import { FilterSelect } from "./filter-select";
-import { RowChanges } from "./janji-forms";
+import { RowChanges } from "./row-actions";
 import { dayLabel, dayTitle, localDate, noShowQuestion, overdue, STATE, time, ZONE } from "./labels";
 import { causeValue } from "./janji-text";
 import { Month, monthTitle } from "./month-view";

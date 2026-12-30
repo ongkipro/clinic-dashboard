@@ -1,6 +1,6 @@
 // Class names shared by the parts of the public clinic site. Colours and corners come from tokens (styles/tokens.css, styles/site.css), never from here.
 import { cn } from "cn";
-import { buttonVariants } from "../../components/ui/button";
+import { buttonVariants } from "../../components/ui/button-variants";
 
 /** One measure for every row of the site. */
 export const WRAP = "mx-auto w-full max-w-[var(--site-width)] px-4 min-[700px]:px-6 min-[1100px]:px-8";

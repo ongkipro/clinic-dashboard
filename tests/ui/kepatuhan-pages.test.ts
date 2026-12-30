@@ -34,7 +34,7 @@ async function detail(r: RegisterRow, o: Record<string, unknown> = {}) {
 async function list(rows: RegisterRow[], o: Record<string, unknown> = {}) {
   const counts: Record<string, number> = {};
   for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
-  io.list = { kind: "ok", rows, filter: "semua", counts, due: 0, missing: 0, total: rows.length, papers: null, ...o };
+  io.list = { kind: "ok", rows, filter: "semua", counts, due: 0, missing: 0, holding: 0, total: rows.length, papers: null, ...o };
   const { default: Page } = await import("../../src/app/(app)/kepatuhan/page");
   return html(Page({ searchParams: Promise.resolve({}) }));
 }
@@ -141,6 +141,16 @@ describe("Kepatuhan list", () => {
     expect(none).toContain("Tidak ada yang perlu diurus sekarang.");
     expect(none).not.toContain("dokumen cabang");
     expect(text(await list([], { filter: null, total: 24, papers: { past: 0, soon: 3, report: 0 } }))).toContain("3 dokumen cabang habis dalam 60 hari.");
+  });
+  it("missing papers that hold real patients are never called not urgent", async () => {
+    const noneHolding = text(await list([], { filter: null, missing: 4, holding: 0, total: 24 }));
+    expect(noneHolding).toContain("4 kewajiban belum ada buktinya. Tidak mendesak: yang terkunci hanya fitur yang memerlukannya.");
+    const allHolding = text(await list([], { filter: null, missing: 2, holding: 2, total: 24 }));
+    expect(allHolding).toContain("2 kewajiban belum ada buktinya. Semuanya harus disetujui sebelum klinik melayani pasien asli.");
+    expect(allHolding).not.toContain("Tidak mendesak");
+    const someHolding = text(await list([], { filter: null, missing: 9, holding: 3, total: 24 }));
+    expect(someHolding).toContain("9 kewajiban belum ada buktinya. 3 di antaranya harus disetujui sebelum klinik melayani pasien asli; yang lain hanya mengunci fiturnya sendiri.");
+    expect(someHolding).not.toContain("Tidak mendesak");
   });
   it("what is due: ended, ending within 60 days, refused, taken back, or waiting for this reader; never missing evidence or a duty of KlinikMu", async () => {
     const { isDue } = await import("../../src/app/(app)/kepatuhan/wording");

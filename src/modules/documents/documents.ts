@@ -134,6 +134,7 @@ export type LetterDetail = LetterRow & {
 export type LetterOptions = {
   branch_name: string;
   visits: { visit_id: string; patient_name: string; patient_mrn: string; checked_in_at: string; examined_by_other: boolean }[];
+  earlier: { visit_id: string; patient_name: string; patient_mrn: string; checked_in_at: string }[];
   templates: { version_id: string; name: string; letter_type: LetterType }[];
 };
 export async function listLetters(db: pg.ClientBase, filter: { patientId?: string; visitId?: string } = {}): Promise<{ role: string; letters: LetterRow[] }> {

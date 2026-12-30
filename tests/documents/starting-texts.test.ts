@@ -7,9 +7,16 @@ const io = vi.hoisted(() => ({ context: null as unknown, app: null as unknown })
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn((to: string) => { throw new Error(`to ${to}`); }), usePathname: () => "/", useRouter: () => ({}) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../src/modules/org/context/store", () => ({
   requestContext: vi.fn(async () => ({ kind: "ok", active: { context: io.context } })),
   appPool: vi.fn(async () => io.app),
+}));
+vi.mock("../../src/auth/instance", () => ({
+  getAuth: async () => ({
+    stepUp: async () => stepUpForTests(),
+    freshStepUp: async () => stepUpForTests(),
+  }),
 }));
 
 import type { Role } from "../../src/auth/policy";
@@ -23,7 +30,7 @@ import { type ActingContext, assignBranch, assignRole, createMembership, resolve
 import { createHarness, type Harness, testPool } from "../rls/harness";
 import { stepUpForTests } from "../support/step-up";
 
-const { retireTemplateAction, saveTemplateAction } = await import("../../src/app/(app)/templat/actions");
+const { correctLetterAction, retireTemplateAction, saveTemplateAction } = await import("../../src/app/(app)/templat/actions");
 const { loadTemplates } = await import("../../src/app/(app)/templat/data");
 const { LETTER_STARTER, RECEIPT_STARTER } = await import("../../src/app/(app)/templat/starters");
 
@@ -179,5 +186,22 @@ describe("consent and legal templates", () => {
       expect(await answer(saveTemplateAction({}, post(who.AP, { template: old.templateId, kind, paper: "a4", body: `${CONSENT} baru` })))).toMatch(/^Jenis dokumen ini tidak dipakai/);
     expect(await answer(retireTemplateAction({}, post(who.AP, { template: old.templateId })))).toMatch(/^Templat dipensiunkan/);
     expect((await as(who.AP, (db) => getTemplate(db, old.templateId))).versions).toHaveLength(1);
+  });
+});
+
+describe("letter correction CRLF normalisation", () => {
+  it("refuses a correction whose body matches the stored text with browser CRLF line breaks", async () => {
+    const body = clearDraftMark(LETTER_STARTER.surat_keterangan);
+    const tpl = await as(who.FH, (db) => saveTemplate(db, key(), null, { kind: "letter", letterType: "surat_keterangan", name: "Surat CRLF", body, paper: "a4" }));
+    const { letterId } = await as(who.DOC, (db) => createLetter(db, key(), visitId, tpl.versionId));
+    const draft = await as(who.DOC, (db) => getLetter(db, letterId));
+    await as(who.DOC, (db) => saveLetter(db, key(), letterId, draft.body.replace(/\[isi: [^\]]*\]/g, "sudah ditulis")));
+    await as(who.DOC, (db) => signLetter(db, key(), letterId, stepUpForTests()));
+    const signed = await as(who.DOC, (db) => getLetter(db, letterId));
+    expect(signed.body).toContain("\n");
+    const crlf = signed.body.replace(/\n/g, "\r\n");
+    const res = await correctLetterAction({}, post(who.DOC, { letter: letterId, body: crlf, reason: "Tidak ada perubahan", seen: "1", totp_code: "" }));
+    expect(res.error).toBe("Isi koreksi sama dengan versi sekarang.");
+    expect((await as(who.DOC, (db) => getLetter(db, letterId))).versions).toHaveLength(1);
   });
 });

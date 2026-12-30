@@ -367,6 +367,30 @@ export const staffContacts = pgTable(
   ],
 );
 
+// 0665: history of staff display_name corrections. Append-only; read and written through staff_name_set / staff_name_history only.
+export const staffNameChanges = pgTable(
+  "staff_name_changes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    staffId: uuid("staff_id").notNull(),
+    oldName: text("old_name").notNull(),
+    newName: text("new_name").notNull(),
+    reason: text("reason").notNull(),
+    changedBy: uuid("changed_by").notNull(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({ name: "staff_name_changes_tenant_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_name_changes_staff_fk", columns: [t.tenantId, t.staffId], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    foreignKey({ name: "staff_name_changes_changed_by_fk", columns: [t.tenantId, t.changedBy], foreignColumns: [staff.tenantId, staff.id] }).onDelete("restrict"),
+    unique("staff_name_changes_tenant_id_id_key").on(t.tenantId, t.id),
+    check("staff_name_changes_names_check", sql`${t.oldName} <> ${t.newName}`),
+    check("staff_name_changes_reason_check", sql`length(btrim(${t.reason})) between 5 and 300`),
+    index("staff_name_changes_staff_idx").on(t.tenantId, t.staffId, t.changedAt),
+  ],
+);
+
 // UX-3 Undangan: an invitation names the person, the roles and branches they will get
 // once they accept. The token is shown once to the inviter (delivery channel: owner
 // decision, see DEC-024); only its hash is stored.

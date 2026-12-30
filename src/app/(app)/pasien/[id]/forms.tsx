@@ -14,6 +14,7 @@ import type { PatientEdit } from "../../../../modules/patients/patients";
 import { type ConsentState, correctNikAction, type EditState, replaceGuidingAction, updateAction, withdrawAction } from "./actions";
 import { ConfirmSubmit } from "../../kasir/confirm";
 import { useFocusBack } from "../_components/focus";
+import { GuardianFields, isMinor } from "../_components/guardian-fields";
 import { answers, EDUCATION, MARITAL, RELIGION, SEX } from "./labels";
 import { PersonName } from "../../../../components/templates/person";
 import { FormDatePicker } from "../../../../components/ui/form-date";
@@ -57,17 +58,17 @@ export function WithdrawConsent({ ctx, patient, consent, label }: { ctx: Rendere
   );
 }
 
-// Ubah Data: identity and contact fields (not the identity number, its type or guardians) with a reason. The form posts the
+// Ubah Data: identity and contact fields (not the identity number or its type) with a reason; a minor without a guardian gets one here too. The form posts the
 // snapshot it showed, so an edit made meanwhile by someone else is refused, not overwritten. The key rotates after a known
 // answer and is kept after an unknown one (a resend replays); the fields remount from the posted values after every answer.
-export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; patient: string; before: PatientEdit }) {
+export function EditPatient({ ctx, patient, before, hasGuardian }: { ctx: RenderedContext; patient: string; before: PatientEdit; hasGuardian: boolean }) {
   const [s, act, pending] = useActionState<EditState, FormData>(updateAction, {});
   const [open, setOpen] = useState(false);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [keys, setKeys] = useState(() => ({ data: crypto.randomUUID(), guardian: crypto.randomUUID() }));
   const [seen, setSeen] = useState(0);
   if ((s.n ?? 0) !== seen) {
     setSeen(s.n ?? 0);
-    if (!s.keep) setKey(crypto.randomUUID());
+    if (!s.keep) setKeys({ data: crypto.randomUUID(), guardian: crypto.randomUUID() });
     if (s.ok) setOpen(false);
   }
   const at = useFocusBack(`${open}${s.n ?? 0}`);
@@ -77,7 +78,7 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
   if (!open) {
     return (
       <div ref={at} className="grid min-w-0 gap-2">
-        <div><Button type="button" variant="outline" aria-expanded={false} onClick={() => setOpen(true)}><PencilLine aria-hidden="true" />Ubah Data</Button></div>
+        <div><Button type="button" variant="outline" aria-expanded={false} onClick={() => { setBirth(val("birth_date")); setOpen(true); }}><PencilLine aria-hidden="true" />Ubah Data</Button></div>
         <FormNotice answer={s} />
       </div>
     );
@@ -85,11 +86,12 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
   return (
     <form ref={at} action={act} key={`e${s.n ?? 0}`} aria-label="Ubah data pasien" tabIndex={-1} className={box}>
       <ContextFields ctx={ctx} />
-      <input type="hidden" name="key" value={key} />
+      <input type="hidden" name="key" value={keys.data} />
+      <input type="hidden" name="key_guardian" value={keys.guardian} />
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="before" value={JSON.stringify(before)} />
       <h3 className={boxTitle}>Ubah data pasien</h3>
-      <p className={hintCls}>NIK diisi lewat Lengkapi NIK atau Koreksi NIK. Nomor identitas lain dan wali tidak diubah di sini. Perubahan dicatat dengan nama Anda, waktu, dan alasannya.</p>
+      <p className={hintCls}>NIK diisi lewat Lengkapi NIK atau Koreksi NIK. Wali diubah di kartu Wali. Perubahan dicatat dengan nama Anda, waktu, dan alasannya.</p>
       <Field label="Nama lengkap">{(c) => <FormInput {...c} lock="letters" name="full_name" defaultValue={val("full_name")} autoComplete="off" />}</Field>
       <div className="grid min-w-0 items-start gap-4 min-[700px]:grid-cols-2">
         <Field label="Tanggal lahir">{(c) => <FormDatePicker {...c} birth name="birth_date" value={birth} onChange={(e) => setBirth(e.target.value)} />}</Field>
@@ -125,6 +127,15 @@ export function EditPatient({ ctx, patient, before }: { ctx: RenderedContext; pa
           )}
         </Field>
       </div>
+      {!hasGuardian && isMinor(birth) && (
+        <div className="grid min-w-0 gap-3 border-t border-border pt-4">
+          <div className="grid gap-1">
+            <h4 className="m-0 text-sm font-medium text-foreground">Wali</h4>
+            <p className={hintCls}>Wajib untuk pasien di bawah 18 tahun.</p>
+          </div>
+          <GuardianFields values={v} />
+        </div>
+      )}
       {/* Permenkes 24/2022 Pasal 30(7) (0169): after 2x24 h identity fields (name, birth date, sex) change only by the records
           officer or facility head, whatever the kind; a wrong input of another field too; a real change (phone, address) is direct.
           No default: the editor chooses. The database decides. */}

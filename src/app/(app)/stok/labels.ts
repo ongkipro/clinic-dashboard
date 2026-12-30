@@ -6,6 +6,8 @@ import type { PatientUse } from "../../../modules/inventory/stock";
 import { formatQtyId } from "../../../modules/import/sheet";
 
 export const READERS = new Set(["owner", "admin_pusat", "finance", "purchasing", "auditor", "manager", "pharmacist"]);
+// Everyone who reads Kartu Stok, without the auditor (reads without export, as in Keuangan).
+export const CARD_EXPORTERS = new Set(["owner", "admin_pusat", "finance", "purchasing", "manager", "pharmacist"]);
 // /stok lands on the role's first useful segment (plan P3-1).
 export const HOME: Record<string, string> = {
   admin_pusat: "/stok/item", owner: "/stok/item", finance: "/stok/item", pharmacist: "/stok/item", purchasing: "/stok/item", auditor: "/stok/kartu",

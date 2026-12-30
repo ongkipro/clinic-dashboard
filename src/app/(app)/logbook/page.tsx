@@ -51,10 +51,10 @@ const Line = ({ e }: { e: Entry }) => <span className="grid min-w-0"><ItemCell n
 
 const day: DataColumn<Entry> = { id: "tanggal", label: "Tanggal", cell: (e) => <span className="whitespace-nowrap">{date(e.performed_on)}</span> };
 const result: DataColumn<Entry> = { id: "hasil", label: "Hasil", cell: (e) => <Marks e={e} /> };
-const by: DataColumn<Entry> = {
+const by = (tz: string): DataColumn<Entry> => ({
   id: "oleh", label: "Dicatat oleh",
-  cell: (e) => <PersonCell name={e.recorded_name} role={roleLabel(e.recorded_as)} detail={`${roleLabel(e.recorded_as)} · ${when(e.recorded_at)}`} />,
-};
+  cell: (e) => <PersonCell name={e.recorded_name} role={roleLabel(e.recorded_as)} detail={`${roleLabel(e.recorded_as)} · ${when(e.recorded_at, tz)}`} />,
+});
 // What each log type shows between its date and who recorded it.
 const COLUMNS: Record<Seg, DataColumn<Entry>[]> = {
   sterilization: [{ id: "isi", label: "Alat yang disterilkan", fill: true, cell: (e) => <Line e={e} /> }, result],
@@ -112,14 +112,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     : e.kit_event === "decision" ? o.can_decide && <KitDecisionForm {...form} fix={e} />
     : e.device_id ? <DeviceEntryForm {...form} devices={active} fix={e} />
     : null;
-  const columns: [DataColumn<Entry>, ...DataColumn<Entry>[]] = [day, ...COLUMNS[seg], by, ...(fixes ? [{ id: "aksi", label: "Aksi", cell: fix }] : [])];
+  const columns: [DataColumn<Entry>, ...DataColumn<Entry>[]] = [day, ...COLUMNS[seg], by(d.tz), ...(fixes ? [{ id: "aksi", label: "Aksi", cell: fix }] : [])];
   const entries = (
     <TableOrRows key="catatan" label={`Catatan ${SEG.find((s) => s.key === seg)!.label}`} columns={columns} rows={o.entries} rowKey={(e) => e.id} row={(e) => {
       const as = roleLabel(e.recorded_as);
       return (
         <WorkRow key={e.id} name={line(e)} badge={<Marks e={e} />} detail={join(date(e.performed_on), quiet(e), e.kind === "b3_waste" && join(e.handler_name, manifest(e)))} next={fixes && fix(e)}>
           {e.note && <p className={muted}>{e.note}</p>}
-          <p className={muted}>{`Dicatat oleh ${splitName(e.recorded_name, as)[0]} · ${as} · ${when(e.recorded_at)}`}</p>
+          <p className={muted}>{`Dicatat oleh ${splitName(e.recorded_name, as)[0]} · ${as} · ${when(e.recorded_at, d.tz)}`}</p>
         </WorkRow>
       );
     }} />

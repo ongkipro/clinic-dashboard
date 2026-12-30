@@ -34,7 +34,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const without = unscheduled(d.devices);
   const columns: [DataColumn<DeviceCard>, ...DataColumn<DeviceCard>[]] = [
     { id: "alat", label: "Alat", fill: true, cell: (x) => <ItemCell name={x.label} code={type(x)} href={`/logbook/alat/${x.id}`} /> },
-    { id: "keadaan", label: "Keadaan", cell: (x) => <span className="flex min-w-0 flex-wrap gap-1"><DeviceState d={x} /><LifeNote x={more(x)} /></span> },
+    { id: "keadaan", label: "Keadaan", cell: (x) => <span className="flex min-w-0 flex-wrap gap-1"><DeviceState d={x} /><LifeNote x={more(x)} tz={p.zone} /></span> },
     { id: "jadwal", label: "Jadwal berikutnya", cell: (x) => <DueText d={x} /> },
     { id: "garansi", label: "Garansi", cell: (x) => <WarrantyText d={x} today={d.today} /> },
   ];
@@ -51,7 +51,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       )}
       state={d.devices.length === 0 ? { kind: "empty", message: "Belum ada alat di cabang ini. Manajer menambahkannya di Pengaturan › Ruang, Bed & Alat." } : { kind: "rows" }}>
       <TableOrRows label="Alat" columns={columns} rows={d.devices} rowKey={(x) => x.id} row={(x) => (
-        <WorkRow key={x.id} href={`/logbook/alat/${x.id}`} name={x.label} detail={type(x)} badge={<span className="flex min-w-0 flex-wrap gap-1"><DeviceState d={x} /><LifeNote x={more(x)} /></span>}>
+        <WorkRow key={x.id} href={`/logbook/alat/${x.id}`} name={x.label} detail={type(x)} badge={<span className="flex min-w-0 flex-wrap gap-1"><DeviceState d={x} /><LifeNote x={more(x)} tz={p.zone} /></span>}>
           <dl className="m-0 grid min-w-0 grid-cols-2 gap-3 text-sm">
             <div className="grid min-w-0 content-start gap-0.5"><dt className="text-xs text-muted-foreground">Jadwal berikutnya</dt><dd className="m-0"><DueText d={x} /></dd></div>
             <div className="grid min-w-0 content-start gap-0.5"><dt className="text-xs text-muted-foreground">Garansi</dt><dd className="m-0"><WarrantyText d={x} today={d.today} /></dd></div>

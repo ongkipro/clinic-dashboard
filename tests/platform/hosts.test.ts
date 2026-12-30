@@ -21,8 +21,8 @@ const allowed = (host: string, path: string) => resolveRequest(cfg, host, path).
 const STAFF = ["/", "/saya", "/persetujuan", "/pasien/123", "/kasir", "/api/v1/staff/visits", "/api/v1/webhooks/meta", "/api/v1/activity",
   "/masuk", "/verifikasi", "/aktifkan-2fa", "/terkunci", "/api/auth/sign-in/email", "/api/auth/two-factor/verify-totp"];
 // What the booking host still serves (spec/08-DOMAIN-ROUTING.md DOM-3), and the pages that left it for the clinics' own addresses.
-const PUBLIC = ["/aftercare/abc", "/api/v1/public/aftercare", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock"];
-const CLINIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/api/v1/public/booking/otp", "/api/v1/public/booking/verify",
+const PUBLIC = ["/aftercare/abc", "/aftercare/abc/kalender/0193a000-0000-7000-8000-000000000042", "/api/v1/public/aftercare", "/api/v1/webhooks/payment", "/api/v1/webhooks/payment/mock"];
+const CLINIC = ["/klinik-a", "/klinik-a/perawatan", "/klinik-a/perawatan/facial-dasar", "/klinik-a/booking", "/api/v1/public/booking/otp", "/api/v1/public/booking/verify", "/api/v1/public/booking/kalender",
   "/api/v1/public/pixel-consent", "/api/v1/public/doctor-photo/klinik-a/dr-sinta", `/media/public/klinik-a/${"a".repeat(64)}.webp`];
 const VENDOR = ["/vendor", "/vendor/tenant", "/api/v1/vendor/tenants"];
 
@@ -310,7 +310,9 @@ describe("what a clinic's own host serves (DOM-3)", () => {
   it("its pages without the slug, its crawl files, its pictures, the three public writes and static files", () => {
     for (const [p, kind, to] of [["/", "page", "/klinik-a"], ["/booking", "page", "/klinik-a/booking"], ["/dokter/dr-sinta", "page", "/klinik-a/dokter/dr-sinta"],
       ["/robots.txt", "file", "/klinik-a/robots.txt"], ["/sitemap.xml", "file", "/klinik-a/sitemap.xml"], [media, "media", media],
-      ["/api/v1/public/booking/otp", "api", "/api/v1/public/booking/otp"], ["/_next/static/chunks/a.js", "asset", "/_next/static/chunks/a.js"]]) {
+      ["/api/v1/public/booking/otp", "api", "/api/v1/public/booking/otp"],
+      ["/api/v1/public/booking/kalender", "api", "/api/v1/public/booking/kalender"],
+      ["/_next/static/chunks/a.js", "asset", "/_next/static/chunks/a.js"]]) {
       expect(clinicRoute(p, "klinik-a"), p).toEqual({ kind, path: p, to });
     }
   });
@@ -380,10 +382,17 @@ describe("proxy: the site host (HYG-AUDIT-93, DEC-219)", () => {
       expect(res.headers.get("referrer-policy")).toBe("no-referrer");
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     }
     expect(nonces.size).toBe(6);
     const head = await proxy(req("site.test", "/keamanan", { method: "HEAD" }));
     expect(new URL(head.headers.get("x-middleware-rewrite") ?? "").pathname).toBe("/klinikmu/keamanan");
+    vi.stubEnv("DEPLOY_ENV", "production");
+    try {
+      expect((await proxy(req("site.test", "/"))).headers.get("x-robots-tag")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses the internal route, unlisted paths, writes and Server Actions on the site host", async () => {
@@ -520,6 +529,26 @@ describe("proxy: the page of a refused address (ACCOUNT-FLOWS G1 to G5)", () => 
     const unknown = await open("unknown.test", "/");
     expect([unknown.status, unknown.headers.get("x-host-policy")]).toEqual([404, "refused"]);
     expect(await unknown.text()).not.toMatch(/KlinikMu|href=/);
+  });
+
+  it("only navigation opens the vendor console from its bare host", async () => {
+    const open = await load();
+    for (const init of [{ method: "POST" }, { method: "PUT" }, { headers: { "next-action": "test" } }]) {
+      const r = await open(HOSTS.vendor, "/", init);
+      expect([r.status, r.headers.get("location"), await r.text()]).toEqual([404, null, ""]);
+    }
+    expect((await open(HOSTS.vendor, "/", { method: "HEAD" })).status).toBe(308);
+  });
+
+  it("keeps sign-in redirects private, including the response before the destination loads", async () => {
+    const open = await load();
+    for (const [host, path, to] of [[HOSTS.app, "/login", "/masuk"], [HOSTS.app, "/lupa-password", "/masuk/bantuan"], [HOSTS.vendor, "/", "/vendor"]]) {
+      const r = await open(host, path + "?email=example@example.test");
+      expect([r.status, r.headers.get("location")]).toEqual([308, `http://${host}${to}`]);
+      expect(r.headers.get("cache-control")).toBe("private, no-store");
+      expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(r.headers.get("strict-transport-security")).toBe("max-age=31536000; includeSubDomains");
+    }
   });
 
   it("the words people type for the sign-in lead there on the app host alone, and no clinic can own them", async () => {

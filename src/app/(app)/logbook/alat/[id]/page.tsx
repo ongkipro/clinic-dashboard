@@ -28,18 +28,18 @@ const TITLE = "Kartu Alat";
 const muted = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const by = (name: string, role: string) => `${name} (${roleLabel(role)})`;
 
-const Report = ({ r }: { r: DeviceReport }) => (
+const Report = ({ r, tz }: { r: DeviceReport; tz: string }) => (
   <li className="grid min-w-0 gap-1 py-3 first:pt-0 last:pb-0">
     <span className="flex min-w-0 flex-wrap items-center gap-2">
       {r.closed_at ? <><StatusBadge tone="success">Selesai</StatusBadge><span className={muted}>{r.usable ? "Saat dilaporkan masih bisa dipakai" : "Saat dilaporkan tidak bisa dipakai"}</span></>
         : <StatusBadge tone={r.usable ? "warning" : "danger"}>{r.usable ? "Masih bisa dipakai" : "Tidak bisa dipakai"}</StatusBadge>}
     </span>
     <span className="text-sm text-foreground [overflow-wrap:anywhere]">{r.problem}</span>
-    <span className={muted}>{`Dilaporkan ${by(r.reported_name, r.reported_as)}, ${when(r.reported_at)}`}</span>
-    {r.closed_at && <span className={muted}>{`Diperbaiki ${r.repaired_by}. Ditutup ${by(r.closed_name!, r.closed_as!)}, ${when(r.closed_at)}`}</span>}
+    <span className={muted}>{`Dilaporkan ${by(r.reported_name, r.reported_as)}, ${when(r.reported_at, tz)}`}</span>
+    {r.closed_at && <span className={muted}>{`Diperbaiki ${r.repaired_by}. Ditutup ${by(r.closed_name!, r.closed_as!)}, ${when(r.closed_at, tz)}`}</span>}
   </li>
 );
-const Reports = ({ rows }: { rows: DeviceReport[] }) => <ul className="m-0 grid list-none divide-y divide-border p-0">{rows.map((r) => <Report key={r.id} r={r} />)}</ul>;
+const Reports = ({ rows, tz }: { rows: DeviceReport[]; tz: string }) => <ul className="m-0 grid list-none divide-y divide-border p-0">{rows.map((r) => <Report key={r.id} r={r} tz={tz} />)}</ul>;
 
 const Marks = ({ e }: { e: DeviceEntry }) => (
   <span className="flex min-w-0 flex-wrap gap-1"><StatusBadge tone={RESULT[e.result].tone}>{RESULT[e.result].label}</StatusBadge>{e.corrected && <StatusBadge tone="warning">Dikoreksi</StatusBadge>}</span>
@@ -64,8 +64,8 @@ function HeadRow({ h, unit, tz, children }: { h: Head; unit: string; tz: string;
       <span className="text-sm">{`Terpakai ${num.format(h.used)}${h.rated === null ? "" : ` dari ${num.format(h.rated)}`} ${unit}${left === null || h.removed_at ? "" : `, tinggal ${num.format(left)}`}`}</span>
       {h.rated !== null && !h.removed_at && <progress className="h-2 w-full max-w-md appearance-none overflow-hidden rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary" max={h.rated} value={Math.min(h.used, h.rated)} aria-label={`Pemakaian ${h.name}`} />}
       <span className={muted}>{headFacts(h, tz)}</span>
-      {h.reading && <span className={muted}>{`Dicocokkan ${when(h.reading.at)}: mesin ${num.format(h.reading.machine)}, aplikasi ${num.format(h.reading.counted)}${h.reading.reason ? `. ${h.reading.reason}` : ""}`}</span>}
-      {h.removed_at && <span className={muted}>{`Dilepas ${when(h.removed_at)}. ${h.removed_reason}`}</span>}
+      {h.reading && <span className={muted}>{`Dicocokkan ${when(h.reading.at, tz)}: mesin ${num.format(h.reading.machine)}, aplikasi ${num.format(h.reading.counted)}${h.reading.reason ? `. ${h.reading.reason}` : ""}`}</span>}
+      {h.removed_at && <span className={muted}>{`Dilepas ${when(h.removed_at, tz)}. ${h.removed_reason}`}</span>}
       {children}
     </li>
   );
@@ -118,7 +118,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ...(q.baru === "pindah" && !x.active ? [{ id: "pindah-ok", label: "Alat dipindahkan", bare: true, content: <SuccessNotice message={`Alat dipindahkan ke ${life.moves[0]?.to ?? "cabang lain"}. Di sini tinggal riwayatnya.`} /> }] : []),
         ...(life.trip ? [{ id: "servis", label: "Sedang dibawa servis", content: (
           <div className="grid min-w-0 gap-3 text-sm">
-            <p className="m-0 [overflow-wrap:anywhere]">{`${life.trip.note ?? "Tidak bisa dipakai"}. Sejak ${when(life.trip.from)}, ${life.trip.until ? `bisa dipakai lagi mulai ${when(life.trip.until)}` : "belum tahu kapan kembali"}.`}</p>
+            <p className="m-0 [overflow-wrap:anywhere]">{`${life.trip.note ?? "Tidak bisa dipakai"}. Sejak ${when(life.trip.from, p.zone)}, ${life.trip.until ? `bisa dipakai lagi mulai ${when(life.trip.until, p.zone)}` : "belum tahu kapan kembali"}.`}</p>
             <div className="flex min-w-0 flex-wrap items-start gap-2">{d.can_edit && <TripBack {...of} trip={life.trip.id} />}{BOOKERS.includes(ctx.r) && <Button asChild variant="outline" size="sm"><Link href={`/jadwal/terdampak?cabang=${x.branch_id}`}><CalendarX2 aria-hidden="true" />Lihat Janji Terdampak</Link></Button>}</div>
           </div>
         ) }] : []),
@@ -127,7 +127,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
           id: "masalah", label: "Masalah yang belum selesai",
           content: (
             <div className="grid min-w-0 gap-3">
-              {open.length > 0 ? <Reports rows={open} /> : <p className="m-0 text-sm">Catatan terakhir di logbook menyatakan alat ini tidak dipakai.</p>}
+              {open.length > 0 ? <Reports rows={open} tz={p.zone} /> : <p className="m-0 text-sm">Catatan terakhir di logbook menyatakan alat ini tidak dipakai.</p>}
               {x.down && BOOKERS.includes(ctx.r) && (
                 <Button asChild variant="outline" size="sm" className="justify-self-start"><Link href={`/jadwal/terdampak?cabang=${x.branch_id}`}><CalendarX2 aria-hidden="true" />Lihat Janji Terdampak</Link></Button>
               )}
@@ -154,7 +154,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         ...(life.earlier.length > 0 ? [{ id: "sebelumnya", label: "Riwayat di cabang sebelumnya", content: (
           <ul className="m-0 grid list-none divide-y divide-border p-0 text-sm">{life.earlier.map((e) => <li key={e.id} className="flex min-w-0 flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0"><span className="min-w-0 [overflow-wrap:anywhere]">{`${date(e.performed_on)}, ${KIND_LABEL[e.kind]}, ${e.performer_name} (${e.branch})`}</span><StatusBadge tone={RESULT[e.result].tone}>{RESULT[e.result].label}</StatusBadge></li>)}</ul>
         ) }] : []),
-        ...(closed.length > 0 ? [{ id: "selesai", label: "Laporan yang sudah selesai", content: <Reports rows={closed} /> }] : []),
+        ...(closed.length > 0 ? [{ id: "selesai", label: "Laporan yang sudah selesai", content: <Reports rows={closed} tz={p.zone} /> }] : []),
         {
           id: "kartu", label: "Data alat", side: true,
           content: (
@@ -168,7 +168,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
         },
         ...(life.moves.length > 0 || (life.can_move && p.others.length > 0) ? [{ id: "cabang", label: "Cabang", side: true, content: (
           <div className="grid min-w-0 gap-3 text-sm">
-            {life.moves.length > 0 && <ul className="m-0 grid list-none gap-2 p-0">{life.moves.map((m) => <li key={m.at} className="[overflow-wrap:anywhere]">{`${m.from} ke ${m.to}`}<span className={`${muted} block`}>{`${when(m.at)}, ${m.by}. ${m.reason}`}</span></li>)}</ul>}
+            {life.moves.length > 0 && <ul className="m-0 grid list-none gap-2 p-0">{life.moves.map((m) => <li key={m.at} className="[overflow-wrap:anywhere]">{`${m.from} ke ${m.to}`}<span className={`${muted} block`}>{`${when(m.at, p.zone)}, ${m.by}. ${m.reason}`}</span></li>)}</ul>}
             {life.can_move && p.others.length > 0 && <MoveSheet {...of} branches={p.others} />}
           </div>
         ) }] : []),

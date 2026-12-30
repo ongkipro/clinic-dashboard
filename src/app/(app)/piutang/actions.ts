@@ -42,6 +42,11 @@ const COPY: Record<string, string> = {
 const REASON: Record<string, string> = {
   "an approval for this subject is already pending or granted": "Ini sudah diajukan. Tunggu keputusannya di Persetujuan.",
   refund_above_paid: "Jumlah refund melebihi yang masih dapat direfund. Muat ulang untuk melihat refund lain di item ini.",
+  conversion_moved: "Sisa tagihan berubah. Muat ulang dan periksa jumlahnya sebelum menjadikannya piutang.",
+  receivable_moved: "Sisa piutang berubah. Muat ulang dan periksa pembayarannya dulu.",
+  line_moved: "Item tagihan ini baru saja berubah di layar lain, jadi belum dibatalkan. Periksa lagi jumlah dan uangnya.",
+  take_off_moved: "Tagihan ini baru saja berubah, jadi item belum dibatalkan. Periksa lagi berapa uang yang kembali ke pasien, lalu kirim lagi.",
+  payout_moved: "Saldo yang bisa dicairkan berubah. Muat ulang dan periksa pengajuan sebelumnya.",
   refund_moved: "Refund untuk item ini baru saja dicatat di layar lain, jadi yang ini belum dicatat. Muat ulang, lalu cocokkan sisanya dulu.",
   line_unpaid: "Item ini masih punya sisa tagihan. Batalkan itemnya di tagihan.",
   package_line: "Batalkan paket di Paket & Saldo untuk mengembalikan nilai paket.",
@@ -98,6 +103,7 @@ const PICK_CAUSE = "Pilih penyebabnya: klinik, dokter atau pasien.";
 const PICK_DEST = "Pilih dikembalikan ke saldo pasien atau uang.";
 const PAY_WAYS = ["cash", "transfer", "split", "paylater", "voucher"] as const;
 const money = (s: string) => { const v = parseWhole(s.replace(/^Rp\s*/i, ""), true); return typeof v === "number" ? v : NaN; }; // "12.50" is refused, never 1250
+const optSeen = (f: FormData) => (f.has("seen") ? wholeOf(str(f, "seen")) : undefined);
 const okMoney = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1_000_000_000_000;
 const next = (p: PiutangState, s: PiutangState): PiutangState => ({ ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an
@@ -127,7 +133,7 @@ async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) =>
     r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
   } catch (e) {
     // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
-    if ((e as { reason?: string }).reason === "ask_destination") revalidatePath("/kasir", "layout"); // the form then shows the choice
+    if (["ask_destination", "line_moved", "take_off_moved"].includes((e as { reason?: string }).reason ?? "")) revalidatePath("/kasir", "layout"); // the form then shows the choice
     return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/piutang", "layout");
@@ -213,10 +219,12 @@ export async function takeOffAction(p: PiutangState, f: FormData): Promise<Piuta
   if (refused(a)) return stay(p, a);
   if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, fields: { reason: REASON.reason } });
   // The bill may have changed since the form was drawn: when money is left now and nobody asked the patient, everything is taken back and the form asks.
+  const seen = f.has("invoice") ? { invoiceId: str(f, "invoice"), units: wholeOf(str(f, "units")), paid: wholeOf(str(f, "paid")), cancelled: wholeOf(str(f, "cancelled")), moved: wholeOf(str(f, "moved")), total: wholeOf(str(f, "total")), owed: wholeOf(str(f, "owed")) } : undefined;
+  if (seen && !UUID.test(seen.invoiceId)) return stay(p, { error: REASON.line_moved });
   const unasked = () => new ReceivableError("ERR_VERSION_CONFLICT", "ask_destination");
   return run(p, f, async (db, key) => {
-    if (f.has("destination")) return takeOffLine(db, key, line, { quantity, reason, ...a });
-    const r = await takeOffLine(db, key, line, { quantity, reason, ...a }).catch((e) => { throw (e as { reason?: string }).reason === "patient_agreed" ? unasked() : e; });
+    if (f.has("destination")) return takeOffLine(db, key, line, { quantity, reason, ...a }, seen);
+    const r = await takeOffLine(db, key, line, { quantity, reason, ...a }, seen).catch((e) => { throw (e as { reason?: string }).reason === "patient_agreed" ? unasked() : e; });
     if (r.moved > r.covered) throw unasked();
     return r;
   }, (r) => {
@@ -258,7 +266,7 @@ export async function payoutAction(p: PiutangState, f: FormData): Promise<Piutan
   if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason, fields: { reason: REASON.reason } });
   const acc = account(f);
   if (acc === null) return stay(p, badAccount(f));
-  return run(p, f, (db, key) => requestPayout(db, key, patient, branch || null, { amount, cause, reason, ...(acc ? { account: acc } : {}) }),
+  return run(p, f, (db, key) => requestPayout(db, key, patient, branch || null, { amount, cause, reason, ...(acc ? { account: acc } : {}) }, optSeen(f)),
     (r) => ({ ok: `Pencairan ${rp(amount)} diajukan. Menunggu persetujuan.`, go: `/piutang/refund/${r.refund_id}` }));
 }
 export async function withdrawRefundAction(p: PiutangState, f: FormData): Promise<PiutangState> {
@@ -283,7 +291,7 @@ export async function payRefundAction(p: PiutangState, f: FormData): Promise<Piu
 export async function convertAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const visit = str(f, "visit");
   if (!UUID.test(visit)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
-  return run(p, f, (db, key) => convertToReceivable(db, key, visit),
+  return run(p, f, (db, key) => convertToReceivable(db, key, visit, optSeen(f)),
     (r) => ({ ok: "Sisa tagihan dijadikan piutang. Kunjungan dapat ditutup.", go: `/piutang/${r.receivable_id}` }));
 }
 export async function collectAction(p: PiutangState, f: FormData): Promise<PiutangState> {
@@ -299,7 +307,7 @@ export async function collectAction(p: PiutangState, f: FormData): Promise<Piuta
   if (byRef && "refusal" in byRef) return refuse(TENDER_REASON[byRef.refusal], byRef.refusal === "paylater_provider" ? "provider" : "reference");
   const details = byRef ? byRef.details : cardDetails(method, str(f, "card_type"), str(f, "instalment_months"));
   return run(p, f, async (db, key) => {
-    const r = await collectReceivable(db, key, receivable, { method: method as Collection["method"], amount, cashTendered: tendered, ...(Object.keys(details).length ? { details } : {}) });
+    const r = await collectReceivable(db, key, receivable, { method: method as Collection["method"], amount, cashTendered: tendered, ...(Object.keys(details).length ? { details } : {}) }, optSeen(f));
     await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, method) }]); // MF-7
     return r;
   },
@@ -311,12 +319,12 @@ export async function requestWriteOffAction(p: PiutangState, f: FormData): Promi
   const reason = str(f, "reason");
   if (!UUID.test(receivable)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (reason.length < 3 || reason.length > 500) return stay(p, { error: REASON.reason });
-  return run(p, f, (db, key) => requestWriteOff(db, key, receivable, reason), () => ({ ok: "Hapus buku diajukan. Menunggu keputusan Owner di Persetujuan." }));
+  return run(p, f, (db, key) => requestWriteOff(db, key, receivable, reason, optSeen(f)), () => ({ ok: "Hapus buku diajukan. Menunggu keputusan Owner di Persetujuan." }));
 }
 export async function writeOffAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const receivable = str(f, "receivable");
   const reason = str(f, "reason");
   if (!UUID.test(receivable)) return stay(p, { error: COPY.ERR_INVALID_INPUT });
   if (reason.length < 10 || reason.length > 500) return stay(p, { error: "Tulis alasan minimal 10 huruf." });
-  return run(p, f, (db, key) => writeOffAsOwner(db, key, receivable, reason), () => ({ ok: "Piutang dihapus buku." }));
+  return run(p, f, (db, key) => writeOffAsOwner(db, key, receivable, reason, optSeen(f)), () => ({ ok: "Piutang dihapus buku." }));
 }

@@ -1335,6 +1335,80 @@ describe("found by the outside review: one paid unit, one start", () => {
   });
 });
 
+describe("Piutang in two tabs", () => {
+  async function delivered() {
+    const s = await visitReady();
+    const { itemId } = await addition(s);
+    await release(FO, itemId, FO.staffId);
+    await finish((await start(s.v, itemId)).executionId);
+    const invoice = await billAddition(s, itemId);
+    return { visit: s.v, invoice };
+  }
+  async function form(p: P, fields: Record<string, string>) {
+    const context = await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch });
+    io.pool = app;
+    io.rc = { kind: "ok", active: { context, branches: [] } };
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ ctx_t: p.tenantId, ctx_r: p.role, ctx_b: p.branch ?? "", key: key(), seen: "400000", ...fields })) f.set(k, v);
+    return f;
+  }
+  it("does not convert a different remainder after a payment", async () => {
+    const { convertAction } = await import("../../src/app/(app)/piutang/actions");
+    const { visit, invoice } = await delivered();
+    expect((await as(FO, (db) => piutang(db, null))).convertible).toContainEqual(expect.objectContaining({ visit_id: visit, amount: 400_000 }));
+    await as(FO, (db) => receivePayment(db, key(), invoice, [{ method: "cash", amount: 150_000, cashTendered: 150_000 }]));
+    expect((await convertAction({}, await form(FO, { visit }))).error).toContain("Sisa tagihan berubah");
+    expect((await as(FO, (db) => piutang(db, null))).convertible).toContainEqual(expect.objectContaining({ visit_id: visit, amount: 250_000 }));
+  });
+  it("a line that waits for its discount is in the shown amount and not in the conversion: nothing moved, so it is not refused", async () => {
+    const { convertAction } = await import("../../src/app/(app)/piutang/actions");
+    const s = await visitReady({ name: "Pasien Diskon Menunggu" });
+    const [a, b] = [await addition(s), await addition(s)];
+    for (const x of [a, b]) await release(FO, x.itemId, FO.staffId);
+    for (const x of [a, b]) await finish((await start(s.v, x.itemId)).executionId);
+    const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
+    const issued = await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: filler, quantity: 1, planItemId: a.itemId }, { itemId: filler, quantity: 1, planItemId: b.itemId, discount: 200_000, why: { reason: "setia" } }]));
+    expect(issued.discount_pending).toBe(1);
+    expect((await as(FO, (db) => piutang(db, null))).convertible).toContainEqual(expect.objectContaining({ visit_id: s.v, amount: 800_000 }));
+    await expect(convertAction({}, await form(FO, { visit: s.v, seen: "800000" }))).rejects.toThrow(/^redirect \/piutang\//);
+    expect((await as(FO, (db) => piutang(db, null))).receivables.find((r) => r.visit_id === s.v)).toMatchObject({ open: 400_000 });
+  });
+  it("a discount decided while the page was open: approved is another sum and refused, rejected gives exactly the sum on the button", async () => {
+    const { convertAction } = await import("../../src/app/(app)/piutang/actions");
+    for (const yes of [true, false]) {
+      const s = await visitReady({ name: `Pasien Diskon Diputuskan ${yes ? "Ya" : "Tidak"}` });
+      const x = await addition(s);
+      await release(FO, x.itemId, FO.staffId);
+      await finish((await start(s.v, x.itemId)).executionId);
+      const { invoiceId } = await as(FO, (db) => openKasirInvoice(db, key(), { patientId: s.pid, visitId: s.v }));
+      await as(FO, (db) => issueKasirInvoice(db, key(), invoiceId, [{ itemId: filler, quantity: 1, planItemId: x.itemId, discount: 200_000, why: { reason: "setia" } }]));
+      const line = (await h.admin.query(`select id, discount_approval_id from invoice_lines where invoice_id = $1`, [invoiceId])).rows[0];
+      await as(OWN, (db) => decideApproval(db, line.discount_approval_id, yes, "Diputuskan"));
+      const send = async () => convertAction({}, await form(FO, { visit: s.v, seen: "400000" }));
+      if (yes) expect((await send()).error).toContain("Sisa tagihan berubah");
+      else {
+        await expect(send()).rejects.toThrow(/^redirect \/piutang\//);
+        expect((await as(FO, (db) => piutang(db, null))).receivables.find((r) => r.visit_id === s.v)).toMatchObject({ open: 400_000 });
+      }
+      // an issued line never gets a new request: a discount is asked for only while the bill is made
+      await expect(h.admin.query(`update invoice_lines set discount_approval_id = null where id = $1`, [line.id])).rejects.toThrow();
+    }
+  });
+  it.each(["collectAction", "requestWriteOffAction", "writeOffAction"] as const)("refuses stale %s after a partial collection, but replays the first receipt", async (action) => {
+    const actions = await import("../../src/app/(app)/piutang/actions");
+    const { visit } = await delivered();
+    const { receivable_id: receivable } = await as(FO, (db) => convertToReceivable(db, key(), visit));
+    const fields = { receivable, method: "cash", amount: "150000", reason: "Pasien pindah kota" };
+    const first = await form(FO, fields);
+    const result = await actions.collectAction({}, first);
+    expect(result.receipt).toBeTruthy();
+    expect((await actions.collectAction({}, first)).receipt).toBe(result.receipt);
+    const stale = await form(action === "writeOffAction" ? OWN : FO, fields);
+    expect((await actions[action]({}, stale)).error).toContain("Sisa piutang berubah");
+    expect((await as(FO, (db) => piutang(db, null))).receivables.find((r) => r.id === receivable)).toMatchObject({ open: 250_000, write_off_pending: false });
+  });
+});
+
 describe("HYG-AUDIT-114: collecting a receivable whose write-off is waiting", () => {
   async function owed(name: string) {
     const s = await visitReady({ name });

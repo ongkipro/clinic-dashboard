@@ -13,7 +13,7 @@ import { commercialCatalog, publish, unpublishedItems, versionsOf, type CatalogF
 import { priceRows, setBranchPrice, summarise } from "../catalog/prices/prices";
 import { clinicIsPkp, NOT_REVIEWED } from "../tax/start";
 import { ImportRowError, rowError } from "./row-error";
-import { CATALOG_REQUIRED, parseRupiah, parseSheet, type SheetIssue } from "./sheet";
+import { CATALOG_COLUMNS, CATALOG_REQUIRED, parseRupiah, parseSheet, type SheetIssue } from "./sheet";
 
 export type CatalogImportKind = "service" | "product" | "material";
 export type TaxCategory = CatalogFields["tax_category"];
@@ -35,7 +35,7 @@ const CODE = /^[A-Za-z0-9][A-Za-z0-9-]{1,31}$/;
 
 // The file's rows as items (one item per code; repeated rows of a code add branch prices and must repeat the item fields).
 export function readCatalogSheet(text: string): { ok: true; items: CatalogImportItem[] } | { ok: false; issues: SheetIssue[] } {
-  const sheet = parseSheet(text, CATALOG_REQUIRED);
+  const sheet = parseSheet(text, CATALOG_REQUIRED, CATALOG_COLUMNS);
   if (!sheet.ok) return sheet;
   const issues: SheetIssue[] = [];
   const byCode = new Map<string, CatalogImportItem>();

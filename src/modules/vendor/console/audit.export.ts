@@ -1,18 +1,17 @@
 // T-129 + HYG-024 (RATE-5, SEC-16): Audited vendor action CSV export.
 // - Rate-limited inside SQL (<= 5 exports / 5 min per account under advisory lock) with 10-minute step-up.
 // - Hard sync cap <= 10,000 rows; client_ip masked in SQL (/24 for IPv4, 'masked' otherwise).
-// - Neutralizes CSV spreadsheet formula injection (leading LF/CR/TAB, or leading whitespace + =, +, -, @) with RFC 4180 quoting.
+// - Neutralizes CSV spreadsheet formula injection (needsCsvPrefix: a leading control character, or =, +, -, @ after optional whitespace) with RFC 4180 quoting.
 import type pg from "pg";
+import { needsCsvPrefix } from "../../export/csv";
 import { withAuthorityRecheck } from "../authority";
 import type { ConsoleCall } from "../tenants/tenants";
 import { aboutText } from "./about";
 import type { ActionFilter, ConsoleAnswer, VendorActionRow } from "./console";
 
-const FORMULA_LEAD = /^[\t\r\n]|^\s*[=+\-@]/;
-
 export function csvCell(raw: string | null | undefined): string {
   const s = raw ?? "";
-  const safe = FORMULA_LEAD.test(s) ? `'${s}` : s;
+  const safe = needsCsvPrefix(s) ? `'${s}` : s;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replaceAll('"', '""')}"`;
   }

@@ -70,6 +70,7 @@ export function Treatment(model: TreatmentPage) {
                       src={treatment.photo.src}
                       srcSet={treatment.photo.srcSet}
                       sizes="(min-width: 1000px) 700px, 100vw"
+                      fetchPriority="high"
                       alt={treatment.photo.alt}
                       className="block h-full w-full object-cover"
                     />

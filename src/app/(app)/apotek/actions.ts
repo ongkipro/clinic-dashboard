@@ -24,6 +24,7 @@ import { known } from "../kasir/retry";
 import { amount } from "../ruang/sisa/labels";
 import { batchLine, BLOCKER_LABEL } from "./labels";
 import { RX_REASON } from "./rx-reasons";
+import { byLockOrder, samePatient } from "./together";
 import { QTY_HINT, qtyField } from "../../../modules/import/sheet";
 
 export type PharmacyFormState = { fields?: Record<string, string>; error?: string; ok?: string; n?: number };
@@ -196,6 +197,47 @@ export async function handOverAction(p: PharmacyFormState, f: FormData): Promise
     await handOver(db, key, id, { checks: Object.fromEntries(wanted.map((c) => [c, checks[c]])), exceptionNote: missing ? note : null, receiver });
     return dispensedText(db, id, "handed");
   });
+}
+
+// Serahkan Semua: all chosen ready items of one patient handed over in ONE transaction, each with its own checks and derived key.
+// A refusal on any item rolls back all of them and names the item; an unknown outcome keeps the key so a retry replays once.
+export async function handOverTogetherAction(p: PharmacyFormState, f: FormData): Promise<PharmacyFormState> {
+  const ids = [...new Set(f.getAll("dispensing").map(String).filter(Boolean))];
+  if (ids.length === 0 || ids.length > 50 || !ids.every((id) => UUID.test(id))) {
+    return stay(p, { error: "Pilih minimal satu barang." });
+  }
+  const checksById = new Map<string, Partial<Record<Check, boolean>>>();
+  for (const id of ids) {
+    const asked = str(f, `asked:${id}`).split(" ").filter(Boolean);
+    if (asked.length === 0 || !asked.every((c): c is Check => (CHECKS as readonly string[]).includes(c))) {
+      return stay(p, { error: "Centang semua cek pada barang yang diserahkan." });
+    }
+    if (asked.some((c) => str(f, `c:${id}:${c}`) !== "on")) {
+      return stay(p, { error: "Centang semua cek pada barang yang diserahkan." });
+    }
+    checksById.set(id, Object.fromEntries(asked.map((c) => [c, true])));
+  }
+  const receiver = receiverOf(f);
+  if (receiver && "error" in receiver) return stay(p, receiver);
+  let failedName: string | null = null;
+  const s = await run(p, f, "Diserahkan kepada pasien.", async (db, key) => {
+    const details: DispensingDetail[] = [];
+    for (const id of ids) details.push(await getDispensing(db, id));
+    const same = samePatient(details[0]);
+    if (!details.every(same)) throw new CommandError("ERR_NOT_FOUND");
+    const ordered = [...details].sort(byLockOrder);
+    for (const d of ordered) {
+      try {
+        await handOver(db, `${key}:${d.id}`, d.id, { checks: checksById.get(d.id)!, exceptionNote: null, receiver });
+      } catch (e) {
+        if (e instanceof CommandError) failedName = d.item.name;
+        throw e;
+      }
+    }
+    return `Diserahkan kepada pasien: ${ordered.map((d) => `${d.item.name} · ${amount(Number(d.quantity), d.item.unit)}`).join(", ")}.`;
+  });
+  if (failedName && s.error) return { ...s, error: `Belum ada yang diserahkan. ${failedName}: ${s.error}` };
+  return s;
 }
 
 // Panggil ke Apotek (GW-6): the number of who has something ready, to the pharmacy room; calling again repeats it on the screen.

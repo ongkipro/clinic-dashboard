@@ -6,6 +6,7 @@ import type { Role } from "../../../auth/policy";
 import { CommandError } from "../../../lib/command";
 import { logFailure } from "../../../lib/log";
 import { call, type StaffSession, staffSessions } from "../access/access";
+import { call as callWithReason } from "../licences/licences";
 
 /** Roles that work with a permit (STR/SIP). */
 export const CLINICAL_ROLES: readonly Role[] = ["doctor", "nurse", "therapist", "pharmacist", "facility_head"];
@@ -57,6 +58,18 @@ export async function staffContact(db: pg.ClientBase, staffId: string): Promise<
 }
 export async function setStaffPhone(db: pg.ClientBase, staffId: string, phone: string | null): Promise<void> {
   await call(() => db.query(`select staff_phone_set($1, $2)`, [staffId, phone]));
+}
+
+export type NameChange = { from: string; to: string; reason: string; by: string; at: Date };
+export async function setStaffName(db: pg.ClientBase, staffId: string, i: { seen: string; name: string; reason: string }): Promise<void> {
+  await callWithReason(() => db.query(`select staff_name_set($1, $2, $3, $4)`, [staffId, i.seen, i.name, i.reason]));
+}
+export async function staffNameHistory(db: pg.ClientBase, staffId: string): Promise<NameChange[]> {
+  return callWithReason(async () =>
+    (await db.query<{ old_name: string; new_name: string; reason: string; changed_by_name: string; changed_at: Date }>(
+      `select old_name, new_name, reason, changed_by_name, changed_at from staff_name_history($1)`, [staffId],
+    )).rows.map((r) => ({ from: r.old_name, to: r.new_name, reason: r.reason, by: r.changed_by_name, at: r.changed_at })),
+  );
 }
 
 export async function cancelInvite(db: pg.ClientBase, invitationId: string): Promise<void> {

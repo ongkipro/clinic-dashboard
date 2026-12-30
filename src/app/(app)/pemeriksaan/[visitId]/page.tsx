@@ -28,11 +28,10 @@ import { Button } from "../../../../components/ui/button";
 import { Disclosure } from "../../../../components/ui/disclosure";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
-import type { Mark, SafetyAnswers, SafetyQuestion, Sheet } from "../../../../modules/clinical/exam/exam";
 import { visitCameFor } from "../../../../modules/clinical/exam/exam";
 import { patientPlans } from "../../../../modules/clinical/plans/plans";
 import { goalLines } from "../../../../modules/clinical/plans/words";
-import type { RecordAddendum, RecordContent, SignedRecord } from "../../../../modules/clinical/records/records";
+import type { SignedRecord } from "../../../../modules/clinical/records/records";
 import { CHIP_LABEL } from "../../pendampingan/labels";
 import { CONSENT_STATE } from "../../persetujuan-tindakan/labels";
 import { packageLine } from "../../../../modules/packages/sessions-left";
@@ -62,7 +61,9 @@ import { ExamSpots } from "../../ruang/test-spot";
 import { StageResults } from "../../pasien/[id]/perkembangan-part";
 import { pointPatterns } from "../../../../modules/clinical/exam/patterns";
 import { loadSheet, READERS } from "../data";
-import { answerText, DOCTOR_QUESTION, doctorQuestions, isNotKnown } from "../safety";
+import { Timeline } from "../earlier";
+import { Addenda, ReadOnlyExam } from "../read-only-exam";
+import { doctorQuestions, isNotKnown } from "../safety";
 import { given, NOTHING_LEFT, nothingLeft } from "../../../../modules/clinical/exam/plan-state";
 import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, OpenExam, PlanCard, PointsToPlan, SendToKasir, SignExam, SoapForm, VerifyAll, VerifyFact } from "../forms";
 import { MediaPanel, PhotoCount } from "../_media/panel";
@@ -72,7 +73,7 @@ import { rxPresets } from "../../../../modules/pharmacy/presets";
 import { PrevisitAnswersBox } from "../previsit";
 import { AllergyBox } from "../../../../components/patients/allergy-box";
 import { ALERT_PAIR, AsDoctor, PART, provenance, RED_BADGE, Section, UnlicensedNote } from "../section";
-import { ageAt, FACT_LABEL, formatDose, formatVital, ICD10, isNegated, SECTION_LABEL, templateNames, templateValues, UNIT_LABEL, VITALS } from "../labels";
+import { ageAt, FACT_LABEL, ICD10, isNegated, SECTION_LABEL } from "../labels";
 import { OpenComplaint } from "../../keluhan/open-mark";
 
 export const metadata: Metadata = { title: "Lembar Pemeriksaan" };
@@ -86,66 +87,9 @@ const h3 = "m-0 text-sm font-semibold text-foreground";
 const PLAN_STAYS = "@min-[60em]:[@media(min-height:40rem)]:sticky @min-[60em]:[@media(min-height:40rem)]:top-[calc(72px+var(--notice,0px))] @min-[60em]:[@media(min-height:40rem)]:max-h-[calc(100dvh-88px-var(--notice,0px))] @min-[60em]:[@media(min-height:40rem)]:overflow-y-auto [scrollbar-width:thin]";
 const fold = "rounded-[var(--radius-group)] border border-border bg-card px-[16px] py-1 @t4/page:px-[24px]"; // a Disclosure that is a card of its own
 
-function Timeline({ earlier, tz }: { earlier: Sheet["earlier"]; tz: string }) {
-  return (
-    <ol className="m-0 grid min-w-0 list-none gap-3 p-0" aria-label="Kunjungan sebelumnya">
-      {earlier.map((x) => (
-        <li key={x.visit_id} className="grid min-w-0 gap-0.5 border-l-2 border-border pl-3">
-          <span className="font-semibold">{dayAt(x.checked_in_at, tz)} <span className={muted}>· {x.branch_name}</span></span>
-          {x.complaint && <span className="[overflow-wrap:anywhere]">Keluhan: {x.complaint}</span>}
-          {x.assessment && <span className="[overflow-wrap:anywhere]">Asesmen: {x.assessment}</span>}
-          {x.icd10_codes && x.icd10_codes.length > 0 && <span className={muted}>{x.icd10_codes.join(", ")}</span>}
-          {x.author_name && <span className={muted}>Diperiksa <PersonName name={x.author_name} role="Dokter" /></span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-type Content = Pick<RecordContent, "subjective" | "objective" | "assessment" | "plan_note" | "template_key" | "template_values" | "vitals" | "icd10_codes">;
 const LATER: Record<string, string> = { ...SECTION_LABEL, template_key: "Templat", template_values: "Templat", vitals: "Tanda vital", icd10_codes: "Diagnosis", marks: "Peta", verifications: "Keputusan catatan pasien", safety_answers: "Pertanyaan keselamatan" };
 // Rule 111 (0219): what the doctor wrote after the visit closed stays marked, before and after the signature.
 const addedLater = (keys: string[] | undefined) => (keys?.length ? `Ditulis setelah kunjungan ditutup: ${[...new Set(keys.map((k) => LATER[k] ?? k))].join(", ")}.` : "");
-function ReadOnlyExam({ exam }: { exam: Content & { marks?: Mark[]; safety_answers?: SafetyAnswers } }) {
-  const tpl = exam.template_key;
-  const blank = !tpl && !Object.keys(SECTION_LABEL).some((k) => exam[k as keyof typeof SECTION_LABEL]) && Object.keys(exam.vitals).length === 0
-    && exam.icd10_codes.length === 0 && !exam.marks?.length && Object.keys(exam.safety_answers ?? {}).length === 0;
-  if (blank) return <p className={muted}>Tidak ada catatan, tanda vital, atau diagnosis yang diisi.</p>;
-  return (
-    <div className="grid min-w-0 gap-2">
-      {tpl && <p className="m-0"><strong>Templat:</strong> {[templateNames(tpl, exam.template_values), templateValues(tpl, exam.template_values)].filter(Boolean).join(" · ")}</p>}
-      {(Object.keys(SECTION_LABEL) as (keyof typeof SECTION_LABEL)[]).filter((k) => exam[k]).map((k) => (
-        <p key={k} className="m-0 [overflow-wrap:anywhere]"><strong>{SECTION_LABEL[k]}:</strong> {exam[k]}</p>
-      ))}
-      {Object.keys(exam.vitals).length > 0 && <p className="m-0 tabular-nums"><strong>Tanda vital:</strong> {VITALS.filter((v) => exam.vitals[v.key] != null).map((v) => `${v.label} ${formatVital(v.key, exam.vitals[v.key])} ${v.unit}`).join(" · ")}</p>}
-      {exam.icd10_codes.length > 0 && <p className="m-0"><strong>ICD-10:</strong> {exam.icd10_codes.map((c) => `${c} ${ICD10.find((x) => x[0] === c)?.[1] ?? ""}`).join(", ")}</p>}
-      {(Object.keys(DOCTOR_QUESTION) as SafetyQuestion[]).filter((q) => exam.safety_answers?.[q]).map((q) => (
-        <p key={q} className="m-0 [overflow-wrap:anywhere]"><strong>{DOCTOR_QUESTION[q]}</strong> {answerText(exam.safety_answers![q]!)}</p>
-      ))}
-      {exam.marks && exam.marks.length > 0 && <p className="m-0"><strong>Peta:</strong> {exam.marks.length} titik{exam.marks.some((m) => m.dose_micro != null) ? ` (${exam.marks.filter((m) => m.dose_micro != null).map((m) => `${formatDose(m.dose_micro!)} ${UNIT_LABEL[m.dose_unit!]}`).join(", ")})` : ""}</p>}
-    </div>
-  );
-}
-
-// Adendum (0169): after the signed content, oldest first, each with its author, time, reason and signature hash.
-function Addenda({ addenda, tz }: { addenda: RecordAddendum[]; tz: string }) {
-  if (addenda.length === 0) return null;
-  return (
-    <section aria-labelledby="adendum-h" className={PART}>
-      <h3 id="adendum-h" className={h3}>Adendum</h3>
-      <ol className="m-0 grid min-w-0 list-none gap-3 p-0">
-        {addenda.map((a) => (
-          <li key={a.id} className="grid min-w-0 gap-1">
-            <span className="font-semibold">{`Adendum ${a.seq} · ${a.author_name}`} <span className="text-sm font-normal text-muted-foreground">{momentAt(a.created_at, tz)}</span></span>
-            <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{a.body}</p>
-            <p className={`${muted} [overflow-wrap:anywhere]`}>{`Alasan: ${a.reason} · ditandatangani`}</p>
-            <Disclosure summary="Detail teknis"><p className={`${muted} [overflow-wrap:anywhere]`}>{`Kode isi: ${a.content_hash.slice(0, 12)}`}</p></Disclosure>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
 
 // Riwayat versi (PR-13, 19:95): every version with its kind, date and reason, the content of each readable, and the
 // corrections waiting for or refused by the approver.
@@ -184,7 +128,8 @@ async function Body({ params, searchParams }: Props) {
   if (d.kind === "redirect") redirect(d.to);
   if (d.kind === "forbidden") return <ListPage as="section" title="Lembar Pemeriksaan" back={{ label: "Antrean Dokter", href: "/pemeriksaan" }} state={{ kind: "permission", object: "lembar pemeriksaan", page: "/pemeriksaan", roles: [...READERS] as Role[], role: d.role }} />;
   if (d.kind === "not-found") notFound();
-  const { visit, patient, cautions, intake, examination: exam, earlier, plans } = d.sheet;
+  const { visit, patient, cautions, intake, examination: exam, plans } = d.sheet;
+  const earlier = d.earlier.visits;
   const tz = await activeZone();
   // CF-1: the last treatments of every branch and the skin type signed last, for the doctor of the open visit.
   const last = d.isDoctor && !visit.closed ? await loadLast(visit.id) : null;
@@ -210,7 +155,7 @@ async function Body({ params, searchParams }: Props) {
   const unverified = intake?.state === "sent" ? intake.facts.filter((f) => !f.verification).length : 0;
   const addable = !!exam && d.isDoctor && exam.state === "signed" && !!d.record && late;
   const ids = exam ? { ctx: d.ctx, visit: visit.id, exam: exam.id } : null;
-  const timeline = <Timeline tz={tz} earlier={earlier} />;
+  const timeline = <Timeline visitId={visit.id} initial={d.earlier} tz={tz} />;
   // No empty side panel: a pane without content gives its width to the examination and is said in one line under the alerts.
   const history = earlier.length > 0;
   const planned = plans.length > 0 || (!!ids && planning);
@@ -221,7 +166,7 @@ async function Body({ params, searchParams }: Props) {
   const panes = history && side ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[74em]:grid-cols-[220px_minmax(0,1fr)_300px] @min-[84em]:grid-cols-[240px_minmax(0,1fr)_320px] @min-[104em]:grid-cols-[20em_minmax(0,1fr)_26em]"
     : history ? "@min-[74em]:grid-cols-[240px_minmax(0,1fr)] @min-[104em]:grid-cols-[20em_minmax(0,1fr)]"
     : side ? "@min-[60em]:grid-cols-[minmax(0,1fr)_22em] @min-[74em]:grid-cols-[minmax(0,1fr)_320px] @min-[104em]:grid-cols-[minmax(0,1fr)_26em]" : "";
-  const age = ageAt(patient.birth_date, visit.checked_in_at);
+  const age = ageAt(patient.birth_date, visit.checked_in_at, tz);
   // Pregnancy / breastfeeding (danger, 10:71) and health conditions (caution) stated in the intake, or in a prior fact
   // the BC reviewed, with the doctor's correction; an answer that only says "no" is not an alert.
   const stated = (kind: string) => (intake?.state === "sent" ? intake.facts : [])
@@ -232,11 +177,10 @@ async function Body({ params, searchParams }: Props) {
   // "Tidak tahu" is a question for the doctor, neither an alarm nor a "no" (rule 126).
   const open = (intake?.state === "sent" ? intake.facts : []).filter((f) => isNotKnown(f.verification?.corrected_value ?? f.value));
   const here = { ctx: d.ctx, visit: visit.id, back: `/pemeriksaan/${visit.id}` };
-  const itemCategory = (v: string) => d.catalog.find((c) => c.versionId === v)?.category;
   const asked = exam && editable ? doctorQuestions({
     intake: intake?.state === "sent" ? intake.facts.map((f) => f.kind) : null, booked: visit.service_category,
-    planned: [...(visit.joined_categories ?? []), ...plans.flatMap((p) => p.items.map((i) => itemCategory(i.version_id)))], devices: [...(visit.service_devices ?? []), ...d.devices],
-    sex: patient.sex, birthDate: patient.birth_date, on: visit.checked_in_at, answered: exam.safety_answers,
+    planned: [...(visit.joined_categories ?? []), ...d.plannedCategories], devices: [...(visit.service_devices ?? []), ...d.devices],
+    sex: patient.sex, birthDate: patient.birth_date, on: visit.checked_in_at, tz, answered: exam.safety_answers,
   }) : [];
   const unanswered = exam ? asked.filter((q) => !exam.safety_answers[q] || exam.safety_answers[q]!.a === "unknown").length : 0;
   // Rule 110: the author or the facility head gives the draft of an open visit away, another licensed doctor takes it when neither can be
@@ -491,9 +435,9 @@ async function Body({ params, searchParams }: Props) {
           stands beside the examination. Three panes from 74em (1036 px): the sheet keeps 500 px between 220 and 300; from 84em the side panes are
           240 and 320 (H-23, NAV-7), from t5 (104em) 20 and 26em, the examination takes the rest. A side pane stays in view while the sheet scrolls. */}
       <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 ${panes}`}>
-        {history && <Section as="aside" id="riwayat-h" title="Riwayat" description={`${earlier.length} kunjungan`} className={cn("hidden self-start @min-[74em]:px-[16px] @t4/page:px-[16px] @t5/page:px-[24px] @min-[74em]:grid", STICKY_PANE)}>{timeline}</Section>}
+        {history && <Section as="aside" id="riwayat-h" title="Riwayat" description={`${earlier.length} kunjungan${d.earlier.more ? " terbaru" : ""}`} className={cn("hidden self-start @min-[74em]:px-[16px] @t4/page:px-[16px] @t5/page:px-[24px] @min-[74em]:grid", STICKY_PANE)}>{timeline}</Section>}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
-          {history && <Disclosure summary={`Riwayat (${earlier.length} kunjungan)`} tone="heading" className={`${fold} @min-[74em]:hidden`}>
+          {history && <Disclosure summary={`Riwayat (${earlier.length} kunjungan${d.earlier.more ? " terbaru" : ""})`} tone="heading" className={`${fold} @min-[74em]:hidden`}>
             <div className="pb-2 pt-1">{timeline}</div>
           </Disclosure>}
           <SheetParts parts={parts} start={partOf((await searchParams)?.bagian)} sign={editable && exam ? { form: soapFormId(exam.id), missing } : undefined} />

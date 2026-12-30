@@ -414,7 +414,7 @@ describe("repairs of the check (0321)", () => {
   it("late today with a held DP and a performer who left: the page offers another time or a cancellation, not a closing as her lateness (0390)", async () => {
     const x = await person(A, "doctor", A.b1);
     const pt = await patient(A);
-    const id = await appointment(A, pt, new Date(Date.now() - 60_000), x);
+    const id = await appointment(A, pt, new Date(Math.max(Date.now() - 60_000, Date.parse(`${localDay(0)}T00:00:00+07:00`))), x); // of today, also just after midnight
     // a held DP without its receipt: the page only reads that one is held
     await h.admin.query(`do $$ begin alter table booking_deposits disable trigger booking_deposits_guard; set local session_replication_role = replica;
       insert into booking_deposits (tenant_id, branch_id, patient_id, appointment_id, catalog_version_id, receipt_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as)

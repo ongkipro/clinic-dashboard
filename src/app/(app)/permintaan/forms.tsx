@@ -11,6 +11,7 @@ import { FormFoot, FormRow, FormSection } from "../../../components/templates/fo
 import { PersonCell, PersonName } from "../../../components/templates/person";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { SubmitButton } from "../../../components/ui/submit-button";
+import { OFF_HINT } from "../../../modules/clinical/exam/plan-state";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { cancelRequestAction, createRequestAction, decideRequestAction, decideSubstitutionAction, type RequestFormState } from "./actions";
 import type { PendingSubstitution } from "../../../modules/packages/packages";
@@ -84,7 +85,7 @@ export function CancelForm({ ctx, request, open, what }: { ctx: RenderedContext;
 
 type Item = { item_id: string; stage: number; qty: number; catalog_version_id: string; name: string; dose_micro?: number | null; dose_unit?: string | null };
 export type PlanChoice = { visit_id: string; plan_id: string; label: string; items: Item[] };
-type NewProps = { /** a doctor or the facility head asks: somebody else decides */ decider?: boolean; ctx: RenderedContext; plans: PlanChoice[]; catalog: { catalog_version_id: string; name: string }[]; preset: string | null; start?: "addition" | "plan_change"; canDose: boolean };
+type NewProps = { /** a doctor or the facility head asks: somebody else decides */ decider?: boolean; ctx: RenderedContext; plans: PlanChoice[]; catalog: { catalog_version_id: string; name: string }[]; /** some items are left out of the catalogue */ away?: boolean; preset: string | null; start?: "addition" | "plan_change"; canDose: boolean };
 // The fields clear when a request is sent (saved), so the next one never goes to the last patient by itself; a refusal keeps them all.
 export function NewRequestForm(p: NewProps) {
   const [s, act] = useActionState<RequestFormState, FormData>(createRequestAction, {});
@@ -97,7 +98,7 @@ export function NewRequestForm(p: NewProps) {
 }
 
 // Every value lives in state: React resets a form after its action, and a refusal must not undo what was typed.
-function NewRequestFields({ plans, catalog, preset, start: first = "addition", canDose, decider, s }: NewProps & { s: RequestFormState }) {
+function NewRequestFields({ plans, catalog, away, preset, start: first = "addition", canDose, decider, s }: NewProps & { s: RequestFormState }) {
   const [pick, setPick] = useState(preset ?? "");
   // defaultChecked, not checked (HYG-AUDIT-96): React keeps defaultChecked in step with the state, so that reset restores the choice
   // instead of the mount-time one.
@@ -157,7 +158,7 @@ function NewRequestFields({ plans, catalog, preset, start: first = "addition", c
       {kind === "plan_change" ? (
         <FormRow label="Item"><input type="hidden" name="version" value={t?.catalog_version_id ?? ""} /><p className="m-0 text-sm">{t?.name ?? "Pilih item rencana"}</p></FormRow>
       ) : (
-        <FormRow label={kind === "substitution" ? "Item pengganti" : "Item"} htmlFor={`${id}-v`}>
+        <FormRow label={kind === "substitution" ? "Item pengganti" : "Item"} htmlFor={`${id}-v`} help={away ? OFF_HINT : undefined}>
           <FormCombobox id={`${id}-v`} name="version" required value={version} onChange={(e) => setVersion(e.target.value)} searchPlaceholder="Cari item katalog…">
             <option value="" disabled>Pilih item</option>
             {catalog.map((c) => <option key={c.catalog_version_id} value={c.catalog_version_id}>{c.name}</option>)}

@@ -1,11 +1,14 @@
 // Serahkan (UX-10, 19:135; T-065): prepared items at the active branch, each → its detail (seven checks, label,
 // counselling, hand over); today's handed items below. Pharmacist only. A table from 48em of its own width, rows below that.
+import { cn } from "cn";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { type DataColumn, UntilTier } from "../../../../components/templates/data-table";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
+import { buttonVariants } from "../../../../components/ui/button";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
@@ -20,6 +23,7 @@ import { loadHandover } from "../data";
 import { CallForm } from "../forms";
 import { emptyShelf } from "../empty";
 import { BLOCKER_LABEL, blockerTone, STATE_LABEL } from "../labels";
+import { waitsFor } from "../together";
 import { WhoCell } from "../who";
 
 export const metadata: Metadata = { title: "Serahkan" };
@@ -62,11 +66,19 @@ async function Body() {
             <ul className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
               {d.calls.tickets.map((t) => {
                 const mine = l.prepared.filter((x) => x.patient.visit_id === t.visit_id);
+                const ready = mine.filter((x) => waitsFor(x) === null);
                 return (
                   <li key={t.visit_id} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
                     <span className="min-w-0 text-sm [overflow-wrap:anywhere]"><span className="font-medium tabular-nums">{t.number}</span>{` ${mine[0]?.patient.name ?? ""}`}
                       <span className="block text-xs text-muted-foreground">{[`${mine.length} barang siap`, t.called_at && `dipanggil ${clockAt(t.called_at, tz)}`].filter(Boolean).join(" · ")}</span></span>
-                    <CallForm ctx={d.ctx} visit={t.visit_id} number={t.number} name={mine[0]?.patient.name ?? ""} rooms={d.calls.rooms} called={t.called_at} />
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                      {ready.length >= 2 && (
+                        <Link href={`/apotek/serahkan/${ready[0].id}/semua`} prefetch={false} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>
+                          {`Serahkan Semua yang Siap (${ready.length})`}
+                        </Link>
+                      )}
+                      <CallForm ctx={d.ctx} visit={t.visit_id} number={t.number} name={mine[0]?.patient.name ?? ""} rooms={d.calls.rooms} called={t.called_at} />
+                    </div>
                   </li>
                 );
               })}

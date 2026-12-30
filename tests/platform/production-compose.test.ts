@@ -67,4 +67,52 @@ describe("production compose", () => {
     expect(residency).toHaveLength(15);
     for (const line of residency) expect(line).toMatch(/^(RESIDENCY_[A-Z_]+): \$\{\1:\?\}$/);
   });
+
+  it("requires APP_RELEASE_DIGEST on the production app service", () => {
+    const appService = app.split("\n  app:\n")[1].split("\n  worker:\n")[0];
+    expect(appService.match(/^ +APP_RELEASE_DIGEST: .+$/gm)?.map((l) => l.trim())).toEqual([
+      "APP_RELEASE_DIGEST: ${APP_RELEASE_DIGEST:?}",
+    ]);
+  });
+
+  it("wires and documents storage:confirm across worker build, production README and RELEASE.md", () => {
+    expect(read("deploy/production/README.md")).toContain("/app/migrate/worker/db/storage-confirm.js");
+    expect(JSON.parse(read("tsconfig.worker.json")).include).toContain("src/db/storage-confirm.ts");
+    const steps = read("RELEASE.md").split("\n## Steps of every release\n")[1]?.split("\n## ")[0] ?? "";
+    expect(steps).toContain("storage:confirm");
+  });
+
+  it("caps container logs on every service in production and staging compose files", () => {
+    const line = '    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }';
+    const missing: string[] = [];
+    let total = 0;
+    for (const file of [
+      "deploy/production/compose.yaml",
+      "deploy/production/database.compose.yaml",
+      "deploy/staging/compose.yaml",
+    ]) {
+      const src = code(read(file));
+      const start = src.indexOf("services:\n");
+      const rest = src.slice(start + "services:\n".length);
+      const end = rest.search(/\n(?:networks|volumes):/);
+      const block = end < 0 ? rest : rest.slice(0, end);
+      const parts = block.split(/^ {2}(?=[a-z-]+:$)/m).filter((p) => p.trim().length > 0);
+      for (const part of parts) {
+        const name = part.slice(0, part.indexOf(":"));
+        total++;
+        if (!part.split("\n").includes(line)) missing.push(`${file}:${name}`);
+      }
+    }
+    expect(total).toBe(8);
+    expect(missing).toEqual([]);
+  });
+
+  it("documents the three owner-role src/db commands in production README and copies them in Dockerfile", () => {
+    const readme = read("deploy/production/README.md");
+    const dockerfile = read("Dockerfile");
+    for (const file of ["src/db/vendor-bootstrap.ts", "src/db/vendor-allow-address.ts", "src/db/receipt-retry.ts"]) {
+      expect(readme, file).toContain(file);
+      expect(dockerfile, file).toContain(`COPY ${file} ./migrate/${file}`);
+    }
+  });
 });

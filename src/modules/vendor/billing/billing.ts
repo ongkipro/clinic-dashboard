@@ -52,12 +52,16 @@ export type Payer = { id: string; name: string; phone: string; email: string };
 // A replayed key returns the existing attempt without calling the provider again.
 // `unbound`: a pool on which no tenant context is ever set (the finish refuses a bound connection, a2-1) — the app's worker pool in the server.
 export async function bayar(app: pg.Pool, unbound: pg.Pool, ctx: TenantContext, port: AutolarisPort, o: {
-  key: string; invoiceId: string; channel: string; payer: Payer; now?: Date; service?: string;
+  key: string; invoiceId: string; channel: string; payer: Payer; now?: Date; service?: string; seen?: number;
 }): Promise<BayarResult> {
   const now = o.now ?? new Date();
   const offered = (await channels(port)).map((c) => c.channel_code);
-  const b = await withTenantContext(app, ctx, (db) => one<{ attempt_id: string; reff_id: string; amount: number; channel: string; expires_at: string;
-    generation: number; state: string; replayed: boolean; finish_token?: string }>(db, `select vendor_billing_bayar_begin($1, $2, $3, $4, $5)`, [o.key, o.invoiceId, o.channel, offered, now]));
+  const b = await withTenantContext(app, ctx, async (db) => {
+    const out = await one<{ attempt_id: string; reff_id: string; amount: number; channel: string; expires_at: string;
+      generation: number; state: string; replayed: boolean; finish_token?: string }>(db, `select vendor_billing_bayar_begin($1, $2, $3, $4, $5)`, [o.key, o.invoiceId, o.channel, offered, now]);
+    if (o.seen !== undefined && !out.replayed && Number(out.amount) !== o.seen) throw new BillingError("ERR_VERSION_CONFLICT", "payable_changed");
+    return out;
+  });
   // the key already made an attempt with another method: say so, never show that one as the answer to this choice (HYG-AUDIT-96)
   if (b.replayed && b.channel !== o.channel) throw new BillingError("ERR_IDEMPOTENCY_CONFLICT");
   // a replay never receives the one-time finish token (a2-1): it makes no provider call and cannot finish

@@ -80,6 +80,7 @@ describe("HYG-009 B2-1: a form rendered in another context (or without one) is r
       ["depot create", "pharmacist", "b1", (c) => depot.createDepotAction({}, form({ name: "Apotek Baru", kind: "apotek", branch: "", key: U(41), ...c }))],
       ["depot move", "pharmacist", "b1", (c) => depot.moveAction({}, form({ from: U(51), to: U(52), batch: U(53), quantity: "1", key: U(42), ...c }))],
       ["paket sharing", "owner", undefined, (c) => paket.sharingAction({}, form({ item: U(61), key: U(43), enabled: "1", reason: "Keluarga inti", ...c }))],
+      ["paket sale", "owner", undefined, (c) => paket.saleAction({}, form({ item: U(61), key: U(46), on: "0", reason: "Diganti paket baru", ...c }))],
       ["gabung merge", "records_officer", "b1", (c) => gabung.mergeAction({}, form({ pair_a: U(71), pair_b: U(72), survivor: U(71), reason: "Data ganda pendaftaran", key: U(44), ...c }))],
       ["gabung unmerge", "records_officer", "b1", (c) => batal.undoAction({}, form({ merge: U(73), reason: "Ternyata pasien berbeda", key: U(45), do: "batal", ...c }))],
     ];
@@ -125,6 +126,37 @@ describe("SharingForm: a fresh idempotency key per completed attempt (review r1 
     const { Key } = await import("../../src/components/ui/form-key");
     const v = (h: string) => /value="([^"]+)"/.exec(h)![1];
     expect(v(renderToStaticMarkup(React.createElement(Key)))).not.toBe(v(renderToStaticMarkup(React.createElement(Key))));
+  });
+});
+
+describe("SaleForm and saleAction: stop/resume package sale", () => {
+  it("stale context makes no SQL and keeps n; short reason gives sentence, keeps n and returns values.reason", async () => {
+    const { STALE_CONTEXT } = await import("../../src/modules/org/context/context");
+    const { saleAction } = await import("../../src/app/(app)/layanan/paket/actions");
+    io.ctx = ctx("owner");
+    io.sql = [];
+    const badCtx = await saleAction({ n: 3 }, form({ item: U(61), key: U(46), on: "0", reason: "Diganti paket baru", ctx_t: U(2), ctx_r: "owner", ctx_b: "" }));
+    expect(badCtx).toEqual({ error: STALE_CONTEXT, n: 3, values: { reason: "Diganti paket baru" } });
+    expect(io.sql).toEqual([]);
+    const shortReason = await saleAction({ n: 3 }, form({ item: U(61), key: U(46), on: "0", reason: "ab", ...rendered("owner") }));
+    expect(shortReason).toEqual({ error: "Tulis alasan, 3 sampai 200 huruf.", n: 3, values: { reason: "ab" } });
+    expect(io.sql).toEqual([]);
+  });
+
+  it("renders SaleForm for both states with the Indonesian button label and no English text", async () => {
+    const React = await import("react");
+    const { SaleForm } = await import("../../src/app/(app)/layanan/paket/forms");
+    const rc = { t: T, r: "owner", b: "" };
+    const stopHtml = renderToStaticMarkup(React.createElement(SaleForm, { ctx: rc, item: U(61), name: "Paket Cerah", onSale: true }));
+    const resumeHtml = renderToStaticMarkup(React.createElement(SaleForm, { ctx: rc, item: U(61), name: "Paket Cerah", onSale: false }));
+    expect(stopHtml).toContain("Hentikan Penjualan");
+    expect(stopHtml).not.toContain("Jual Lagi");
+    expect(resumeHtml).toContain("Jual Lagi");
+    expect(resumeHtml).not.toContain("Hentikan Penjualan");
+    const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    for (const shown of [text(stopHtml), text(resumeHtml)]) {
+      expect(shown).not.toMatch(/\b(stop|resume|sale|package|save|cancel|reason|active|inactive)\b/i);
+    }
   });
 });
 

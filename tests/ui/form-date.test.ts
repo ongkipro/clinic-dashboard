@@ -1,8 +1,37 @@
 import { describe, expect, it } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CalendarPanel } from "../../src/components/ui/form-date";
 import { buildDateRangePresets } from "../../src/components/ui/form-date-range";
 import { formatDateId, parseIsoDate, parseUserDateInput, shiftIsoDays } from "../../src/components/ui/form-date";
 import { formatDateTimeId, parseIsoDateTime, parseIsoTime, parseUserDateTimeInput, parseUserTimeInput, sanitizeTimeDraft } from "../../src/components/ui/form-time";
 import { formatMonthId, parseIsoMonth, parseUserMonthInput } from "../../src/components/ui/form-month";
+
+describe("calendar navigation", () => {
+  const calendar = (props: Partial<Parameters<typeof CalendarPanel>[0]>) => renderToStaticMarkup(h(CalendarPanel, {
+    viewY: 2026, viewM: 12, todayIso: "2026-12-29", onViewChange() {}, onSelectDate() {}, ...props,
+  }));
+  const buttons = (out: string) => out.match(/<button\b[^>]*>/g) ?? [];
+  const stops = (out: string) => buttons(out).filter((b) => !/disabled=|tabindex="-1"/i.test(b));
+  it("Tab reaches month after year, and leaves the date list in one step", () => {
+    const years = stops(calendar({ birth: true, max: "2026-12-29", viewY: 1996 }));
+    expect(years.filter((b) => b.includes("data-year="))).toEqual([expect.stringContaining('data-year="1996"')]);
+    expect(years.filter((b) => b.includes("aria-pressed="))).toHaveLength(2);
+    const days = stops(calendar({ selected: "2026-12-20" })).filter((b) => b.includes("data-date="));
+    expect(days).toEqual([expect.stringContaining('data-date="2026-12-20"')]);
+  });
+  it("the date group names its month and exposes today separately from the chosen day", () => {
+    const out = calendar({ selected: "2026-12-20" });
+    expect(out).toContain('role="group" aria-label="Desember 2026"');
+    expect(buttons(out).find((b) => b.includes('data-date="2026-12-29"'))).toContain('aria-current="date"');
+  });
+  it("arrows stop at the first and last available month, including across New Year", () => {
+    const allowed = (viewY: number, viewM: number) => stops(calendar({ viewY, viewM, min: "2026-12-29", max: "2027-01-03" }))
+      .flatMap((b) => b.match(/Bulan (?:sebelumnya|berikutnya)/g) ?? []);
+    expect(allowed(2026, 12)).toEqual(["Bulan berikutnya"]);
+    expect(allowed(2027, 1)).toEqual(["Bulan sebelumnya"]);
+  });
+});
 
 describe("FormDatePicker / FormDateRangePicker / FormMonthPicker helpers", () => {
   it("parses valid calendar dates and rejects impossible calendar days", () => {

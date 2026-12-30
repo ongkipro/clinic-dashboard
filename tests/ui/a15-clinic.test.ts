@@ -20,7 +20,13 @@ vi.mock("../../src/components/ui/announcer", () => ({ useAnnounce: () => (...a: 
 vi.mock("../../src/app/(app)/apotek/actions", async (o) => ({ ...(await o<object>()), prepareAction: async () => ({ ok: "Disiapkan." }) }));
 vi.mock("../../src/app/(app)/jadwal/janji-forms", () => ({ Slots: () => null }));
 vi.mock("../../src/app/(app)/jadwal/baru/caller-form", () => ({ CallerForm: () => null }));
-vi.mock("../../src/app/(app)/keuangan/biaya/data", () => ({ READERS: ["owner", "finance", "manager", "auditor"], loadExpense: async () => io.expense }));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("../../src/app/(app)/keuangan/biaya/data", () => ({
+  READERS: ["owner", "finance", "manager", "auditor"], loadExpense: async () => io.expense,
+  today: () => "2026-12-28", filters: (p: object) => ({ from: "2026-12-01", to: "2026-12-28", ...p }),
+  loadBiaya: async () => ({ kind: "ok", ctx: { b: "kemang" }, d: { role: "owner", categories: [], branches: [], rows: [], sums: [] } }),
+}));
+const { default: Expenses } = await import("../../src/app/(app)/keuangan/biaya/@daftar/page");
 
 const { StageForms } = await import("../../src/app/(app)/lead/forms");
 const { LeadBookForm } = await import("../../src/app/(app)/lead/[id]/janji/form");
@@ -49,6 +55,19 @@ const button = (out: string, name: string) => {
 };
 
 beforeEach(() => { io.acts = []; io.said = []; });
+
+it("no expenses: reset clears even a period alone, and the header branch alone offers no empty reset", async () => {
+  const list = async (p: Record<string, string>) => {
+    const stream = await renderToReadableStream(Expenses({ searchParams: Promise.resolve(p) }));
+    await stream.allReady;
+    return new Response(stream).text();
+  };
+  const past = { from: "2026-10-01", to: "2026-10-05" };
+  for (const filters of [past, { ...past, funding: "cash" }]) {
+    expect(await list(filters)).toMatch(/<a[^>]*href="\/keuangan\/biaya"[^>]*>Hapus Filter<\/a>/);
+  }
+  expect(await list({})).not.toContain("Hapus Filter");
+});
 
 describe("a step that cannot be taken yet", () => {
   const stage = (ready: boolean) => html(h(StageForms, { ctx, lead: U(2), stage: "arrived", next: { to: "converted", label: "Tandai Bayar" }, ready, blocker: ready ? null : "Pasien ini belum membayar." }));

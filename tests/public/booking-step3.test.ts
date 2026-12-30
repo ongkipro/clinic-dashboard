@@ -65,7 +65,7 @@ describe("what was typed survives a refusal (A4 F17)", () => {
   const draw = (over: object) => renderToStaticMarkup(createElement(BookingView, {
     brand: "Klinik Alpha", whatsapp: null, catalog: { slug: "klinik-alpha", brand: "Klinik Alpha", treatments: [], branches: [], doctors: [{ slug: "dr-sari", name: "dr. Sari", branchSlugs: ["kemang"], treatmentSlugs: [] }] },
     prefill: { treatmentSlug: "facial-oksigen", branchSlug: "kemang", doctorSlug: "dr-sari", source: "situs" }, step: 3, chosenDate: "2026-12-10", minDate: "2026-12-09", chosenSlot: SLOT, scan: { from: "2026-12-10", until: "2026-12-16" },
-    nextDates: [], slots: [], maskedPhone: null, wa: { kind: "none" }, actions: { step1: "/", step2: "/", step3: "/", step4: "/", resend: "/" }, state: { kind: "error", message: "x", retryHref: "/" }, privacyHref: "/", ...over,
+    nextDates: [], slots: [], maskedPhone: null, wa: null, actions: { step1: "/", step2: "/", step3: "/", step4: "/", resend: "/" }, state: { kind: "error", message: "x", retryHref: "/" }, privacyHref: "/", ...over,
   } as unknown as BookingViewProps));
   it("only the wrong field is marked, with its own sentence, and gets the focus (S-booking-2)", () => {
     const html = draw({ wrong: ["hp"], typed: { ...personal, hp: "123" } });
@@ -86,7 +86,7 @@ describe("what was typed survives a refusal (A4 F17)", () => {
   it("step 3 draws them back in", () => {
     const html = renderToStaticMarkup(createElement(BookingView, {
       brand: "Klinik Alpha", whatsapp: null, catalog: { slug: "klinik-alpha", brand: "Klinik Alpha", treatments: [], branches: [], doctors: [] }, prefill: { treatmentSlug: "facial-oksigen", branchSlug: "kemang", doctorSlug: null, source: "situs" },
-      step: 3, chosenDate: "2026-12-10", minDate: "2026-12-09", chosenSlot: SLOT, scan: { from: "2026-12-10", until: "2026-12-16" }, nextDates: [], slots: [], maskedPhone: null, wa: { kind: "none" },
+      step: 3, chosenDate: "2026-12-10", minDate: "2026-12-09", chosenSlot: SLOT, scan: { from: "2026-12-10", until: "2026-12-16" }, nextDates: [], slots: [], maskedPhone: null, wa: null,
       actions: { step1: "/", step2: "/", step3: "/", step4: "/", resend: "/" }, state: { kind: "error", message: "x", retryHref: "/" }, privacyHref: "/", typed: { ...personal, promo: "ya" },
     } as unknown as BookingViewProps));
     const input = (name: string) => html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";

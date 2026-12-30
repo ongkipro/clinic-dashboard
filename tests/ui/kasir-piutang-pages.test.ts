@@ -178,11 +178,12 @@ describe("refund, take off and payout forms", () => {
   it("Batalkan Item splits what is not paid, what covers the rest of the bill and what goes back", () => {
     const l = line({ line_total: 600_000, paid: 300_000, room: 0, methods: { cash: 300_000 } });
     const props = { ctx, invoice: "i", lines: [l], approver: "Owner", owner: false };
-    const some = text(h(TakeOffForm, { ...props, outstanding: 500_000 })); // the other item still owes Rp200.000
+    const some = text(h(TakeOffForm, { ...props, owed: 500_000 })); // the other item still owes Rp200.000
     expect(some).toContain("Rp300.000 tidak ditagih lagi. Rp200.000 yang sudah dibayar pindah ke item lain di tagihan ini. Rp100.000 dikembalikan ke pasien.");
     expect(some).toContain("Dikembalikan ke");
-    expect(text(h(TakeOffForm, { ...props, outstanding: 900_000 }))).not.toContain("Dikembalikan ke"); // nothing left over, nothing to choose
-    expect(text(h(TakeOffForm, { ...props, lines: [line({ take_off: "delivered" })], outstanding: 0 }))).toContain("Tidak ada item yang bisa dibatalkan");
+    expect(html(h(TakeOffForm, { ...props, owed: 500_000 }))).toMatch(/name="moved" value="0"\/><input type="hidden" name="total" value="600000"\/><input type="hidden" name="owed" value="500000"\/>/); // what the sums above were made from is sent along
+    expect(text(h(TakeOffForm, { ...props, owed: 900_000 }))).not.toContain("Dikembalikan ke"); // nothing left over, nothing to choose
+    expect(text(h(TakeOffForm, { ...props, lines: [line({ take_off: "delivered" })], owed: 0 }))).toContain("Tidak ada item yang bisa dibatalkan");
   });
   it("Cairkan Saldo and Bayar Refund follow the origin of the money", () => {
     const pay = (room: number, cash: number) => text(h(PayoutForm, { ctx, patient: "p", branch: null, room, cash, approver: "Owner" }));

@@ -1,6 +1,8 @@
 // Foto & Bandingkan pure helpers (HYG-AUDIT-43, PR-32, CLIN-015, 19:86–88): angle labels, grouping by angle, the default compare pair,
 // the next angle of a series and the compare warnings. No clinical content; no score (CLIN-013).
 import type { CompareReason, MediaRow, PhotoAngle, PhotoArea, PhotoMoment, PhotoSide, PhotoTreatment } from "../../../../modules/clinical/media/media";
+import { isIsoDate } from "../../../../modules/import/sheet";
+import { todayAt } from "../../branch-time";
 
 // In protocol order (PHOTO_ANGLES, schema.ts; a test pins it): client code reads the order from here, so the drizzle schema module never
 // reaches the browser bundle.
@@ -96,6 +98,11 @@ export function nextAngle(a: PhotoAngle): PhotoAngle {
 
 // The host paths an action may revalidate (the four hosts of the panel).
 export const HOST_PATH = /^\/(pemeriksaan|pendampingan|pasien|ruang)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/hasil)?$/i;
+
+// Clinical document date: must be a real calendar date not past today at the branch; stored as noon Jakarta so every Indonesian zone reads the same day.
+export function documentDate(on: string, tz: string, now = new Date()): Date | null {
+  return isIsoDate(on) && on <= todayAt(tz, now) ? new Date(`${on}T05:00:00Z`) : null;
+}
 
 /** The photos of one view (angle, side, area) from old to new; the view with the most photos first. An area nobody named is a view of its own. */
 export function viewsOf(photos: Photo[]): { id: string; label: string; photos: Photo[] }[] {

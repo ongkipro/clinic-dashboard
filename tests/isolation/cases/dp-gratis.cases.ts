@@ -4,7 +4,7 @@
 // caller's own branch: nothing of B is listed or found, every write is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
 import { forfeitTerms } from "../../cashier/dp-forfeit";
 import { CommandError } from "../../../src/lib/command";
-import { attachOpeningDeposit, receiveDeposit } from "../../../src/modules/cashier/deposits/deposits";
+import { attachOpeningDeposit, openingDeposits, receiveDeposit } from "../../../src/modules/cashier/deposits/deposits";
 import {
   chooseDeposit, closeVisited, correctForfeit, depositDesk, settleDeposit, stopOfVisit, stopVisit, undoCorrection, withdrawStop,
 } from "../../../src/modules/cashier/deposits/outcomes";
@@ -12,6 +12,7 @@ import { freeWork, touchUpOptions } from "../../../src/modules/cashier/discounts
 import { publish } from "../../../src/modules/catalog/catalog";
 import { flagComplaint } from "../../../src/modules/clinical/complaints/complaints";
 import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
+import { enableMockPort, pageDeposits } from "../../../src/modules/payments/payments";
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
 import { markNoShow, rescheduleByClinic } from "../../../src/modules/scheduling/appointments/appointments";
 import { changeSetting } from "../../../src/modules/settings/settings";
@@ -20,6 +21,7 @@ import { paidEarlier } from "../../../src/modules/treatment/paid-earlier";
 import { checkIn, closeVisit } from "../../../src/modules/visits/visits";
 import { defineCases, type IsolationEnv } from "../case";
 import { asStaff } from "../as-staff";
+import { agoToday } from "../../support/dates";
 
 process.env.DEPLOY_ENV = "local";
 type CaseRole = "doctor" | "owner" | "facility_head" | "fo_cashier" | "manager";
@@ -91,7 +93,6 @@ export const book = (env: IsolationEnv, s: Base, pid: string, at: Date) => guard
 const opening = (env: IsolationEnv, s: Base, pid: string) => guardOff(env, "booking_deposits", async () => (await env.owner.query(
   `insert into booking_deposits (tenant_id, branch_id, patient_id, is_opening, opening_batch_id, method, amount, tax_category, is_pkp_at_receipt, vat_base, vat_amount, cutoff_hours, command_key, received_by, received_as)
    values ($1, $2, $3, true, gen_random_uuid(), 'cash', 150000, 'exempt_medical', false, 150000, 0, 24, $4, $5, 'owner') returning id`, [s.t, s.b, pid, k(), s.fo])).rows[0].id as string);
-const soon = () => new Date(Date.now() + 60_000);
 
 // SET-10 (DP booking) is on in B only while a run seeds, so later case files book as before.
 async function dps(env: IsolationEnv) {
@@ -100,7 +101,8 @@ async function dps(env: IsolationEnv) {
   await dp(true);
   await s.of("owner", forfeitTerms);
   try {
-    const one = async (at = soon()) => {
+    // It starts now: a minute ahead is tomorrow's at 23:59, and check-in refuses it.
+    const one = async (at = new Date()) => {
       const pid = await s.patient();
       const apt = await book(env, s, pid, at);
       const { deposit_id } = await s.of("fo_cashier", (db) => receiveDeposit(db, k(), apt, { method: "cash", cashTendered: 200_000 }));
@@ -108,10 +110,11 @@ async function dps(env: IsolationEnv) {
       return { pid, apt, d: deposit_id };
     };
     const come = async () => { const x = await one(); return { ...x, v: (await s.of("fo_cashier", (db) => checkIn(db, k(), x.apt))).visitId }; };
-    // Yesterday's: on a day the branch is open (cabang.cases.ts leaves it Tuesday 10:00 to 11:00) a no-show with a DP waits for the last start of that day.
+    // miss(0) is of today, also in the first two minutes of the day. Yesterday's: on a day the branch is open (cabang.cases.ts leaves it Tuesday 10:00 to 11:00) a no-show with a DP waits for the last start of that day.
     const miss = async (daysAgo = 1) => {
       const x = await one();
-      await guardOff(env, "appointments", () => env.owner.query(`update appointments set starts_at = now() - interval '2 minutes' - make_interval(days => $2), ends_at = now() - interval '1 minute' - make_interval(days => $2) where id = $1`, [x.apt, daysAgo]));
+      await guardOff(env, "appointments", () => env.owner.query(`update appointments a set starts_at = x.at, ends_at = x.at + interval '1 second'
+        from (select ${agoToday("2 minutes")} - make_interval(days => $2) as at) x where a.id = $1`, [x.apt, daysAgo]));
       return x;
     };
     const arrived = await come(), noted = await come(), stopped = await come(), left = await come(), missed = await miss(), wrong = await miss(), move = await one(new Date(Date.now() + 3 * 3_600_000)), seen = await miss(0);
@@ -125,10 +128,21 @@ async function dps(env: IsolationEnv) {
     const old = await s.patient();
     const imported = await opening(env, s, old), link = await opening(env, s, old);
     const oldApt = await book(env, s, old, new Date(Date.now() + 5 * 3_600_000));
-    return { ...s, arrived, noted, stopped, left, missed, correction, seen, move, imported, link, oldApt };
+    return { ...s, arrived, noted, stopped, left, missed, correction, seen, move, old, imported, link, oldApt };
   } finally {
     await dp(false);
   }
+}
+// A DP paid from the Halaman Pasien (0650), as patient_page_pay and the webhook write it.
+async function paidOnPage(env: IsolationEnv, s: Base, apt: string): Promise<string> {
+  const port = await s.of("manager", (db) => enableMockPort(db));
+  const id = (await env.owner.query(
+    `insert into deposit_charges (tenant_id, branch_id, appointment_id, config_id, provider, provider_account, environment, channel, amount, order_ref, expires_at, is_simulated)
+     select c.tenant_id, $3, $4, c.id, c.provider, c.provider_account, c.environment, 'qris', 200000, c.order_prefix || '-' || replace($5, '-', ''), now() + interval '1 hour', true
+       from payment_port_configs c where c.tenant_id = $1 and c.id = $2 returning id`, [s.t, port.config_id, s.b, apt, k()])).rows[0].id as string;
+  await env.owner.query(`update deposit_charges set state = 'paid', settled_at = now() where id = $1`, [id]);
+  env.victimSecret(id);
+  return id;
 }
 async function free(env: IsolationEnv, started = false) {
   const s = await base(env);
@@ -149,7 +163,13 @@ const today = (n = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jaka
 const desk = (env: IsolationEnv) => mine(env, "owner", (db) => depositDesk(db, null)).then((x) => x.deposits.map((d) => d.patient.name).concat(x.forfeited.map((d) => d.patient.name)));
 
 export default defineCases(
-  { kind: "route", id: "/kasir/dp", expect: "filtered", marker, async run(env) { await dps(env); return mine(env, "manager", (db) => depositDesk(db, null)).then(ok); } },
+  { kind: "route", id: "/kasir/dp", expect: "filtered", marker, async run(env) {
+    const x = await dps(env);
+    const charge = await paidOnPage(env, x, x.oldApt);
+    const r = await mine(env, "manager", async (db) => ({ desk: await depositDesk(db, null), paid: await pageDeposits(db) }));
+    if (env.actor.tenantId === env.victim.tenantId && !r.paid.some((p) => p.id === charge)) throw new Error("deposit_charge_desk missing victim charge in positive control");
+    return ok(r);
+  } },
   { kind: "route", id: "/laporan/gratis", expect: "filtered", marker: (env) => `Staf DP doctor ${env.victim.tenantId}`, async run(env) {
     const f = await free(env, true);
     const label = `Staf DP doctor ${f.t}`;
@@ -163,6 +183,10 @@ export default defineCases(
   { kind: "action", id: "app/(app)/kasir/dp/actions", marker, async run(env) {
     const x = await dps(env);
     const attempts = {
+      options: await outcome(mine(env, "fo_cashier", async (db) => {
+        const rows = await openingDeposits(db, x.old);
+        if (!rows.some((r) => r.id === x.link && r.amount === null && r.appointments.some((a) => a.id === x.oldApt))) throw new Error("missing blind opening DP");
+      })),
       stop: await outcome(mine(env, "fo_cashier", (db) => stopVisit(db, k(), x.arrived.v, "doctor"))),
       withdraw: await outcome(mine(env, "manager", (db) => withdrawStop(db, k(), x.noted.v))),
       settle: await outcome(mine(env, "fo_cashier", (db) => settleDeposit(db, k(), x.arrived.d, "balance"))),

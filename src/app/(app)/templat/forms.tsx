@@ -181,17 +181,17 @@ export function RetireForm({ ctx, template, active }: { ctx: RenderedContext; te
 }
 
 export type LetterVisit = { visit_id: string; label: string; disabled: boolean };
-export function NewLetterForm({ ctx, visits, templates, preset }: {
-  ctx: RenderedContext; visits: LetterVisit[]; templates: { version_id: string; label: string }[]; preset: string | null;
+export function NewLetterForm({ ctx, visits, templates, preset, hasEarlier }: {
+  ctx: RenderedContext; visits: LetterVisit[]; templates: { version_id: string; label: string }[]; preset: string | null; hasEarlier?: boolean;
 }) {
   const [s, act] = useActionState<DocFormState, FormData>(createLetterAction, {});
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Buat surat" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <ContextFields ctx={ctx} /><Key />
       <FormSection title="Surat baru" description="Isi surat disusun dari templat dan masih dapat Anda ubah sebelum ditandatangani.">
-        <Field label="Pasien">{(c) => (
+        <Field label="Pasien" help={hasEarlier ? "Surat untuk kunjungan hari lain memakai tanggal hari ini dan menyebut tanggal kunjungannya." : undefined}>{(c) => (
           <FormCombobox {...c} name="visit" required defaultValue={s.values?.visit ?? preset ?? ""} searchPlaceholder="Cari pasien…">
-            <option value="" disabled>Pilih pasien kunjungan hari ini</option>
+            <option value="" disabled>Pilih pasien dan kunjungannya</option>
             {visits.map((v) => <option key={v.visit_id} value={v.visit_id} disabled={v.disabled}>{v.label}</option>)}
           </FormCombobox>
         )}</Field>

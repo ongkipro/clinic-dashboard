@@ -31,7 +31,7 @@ export default async function KlinikMuContact() {
   const origin = siteOrigin();
   return (
     <SiteShell active="/kontak" identity={identity} wide>
-      <Ld data={[...crumbs(["Kontak", "/kontak"]), { "@type": "ContactPage", name: "Kontak KlinikMu", inLanguage: "id-ID", ...(origin ? { url: `${origin}/kontak` } : {}) }]} />
+      <Ld data={[...crumbs(["Kontak", "/kontak"]), { "@type": "ContactPage", name: "Kontak KlinikMu", inLanguage: "id-ID", ...(origin ? { url: `${origin}/kontak`, isPartOf: { "@id": `${origin}/#website` } } : {}) }]} />
       <PageHead title="Hubungi KlinikMu" lead="Pilih jalur yang sesuai dengan pertanyaan Anda. Untuk owner klinik, formulir singkat adalah cara paling mudah."
         aside={
           <dl className="m-0 overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-panel)]">

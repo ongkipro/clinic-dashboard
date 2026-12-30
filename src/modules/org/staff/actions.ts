@@ -14,7 +14,7 @@ import { STALE_CONTEXT, staleContext } from "../context/context";
 import { appPool, requestContext } from "../context/store";
 import { assignRole, decideRoleRequest } from "../roles/roles";
 import { endMembershipOn, leftNow, type ReleaseKind, releaseLeft, replaceStaff, withdrawEnd } from "./leaving";
-import { cancelInvite, invite, inviteBack, listStaff, renewInvite, setStaffPhone } from "./staff";
+import { cancelInvite, invite, inviteBack, listStaff, renewInvite, setStaffName, setStaffPhone } from "./staff";
 import { normalisePhone } from "../../patients/patients";
 import { inviteMessage } from "../../../lib/invite-message";
 import { unsure } from "../../../lib/unsure";
@@ -125,6 +125,26 @@ export async function setPhoneAction(p: ActionState, f: FormData): Promise<Actio
   if (r) return r;
   revalidatePath(`/staf/${staffId}`);
   return { ok: phone ? "Nomor HP disimpan." : "Nomor HP dikosongkan.", n: (p.n ?? 0) + 1 };
+}
+
+export async function setNameAction(p: ActionState, f: FormData): Promise<ActionState> {
+  const staffId = str(f, "staff");
+  const seen = str(f, "seen");
+  const name = str(f, "name").trim();
+  const reason = str(f, "reason").trim();
+  if (!UUID.test(staffId)) return { error: MESSAGES.ERR_NOT_FOUND, n: (p.n ?? 0) + 1 };
+  if (name.length < 2 || name.length > 120) return { error: "Tulis nama 2 sampai 120 huruf.", n: (p.n ?? 0) + 1 };
+  if (reason.length < 5 || reason.length > 300) return { error: "Tulis alasannya, 5 sampai 300 huruf.", n: (p.n ?? 0) + 1 };
+  const r = await keyed(p, f, "staff_name_set", { staff: staffId, seen, name, reason }, (db) => setStaffName(db, staffId, { seen, name, reason }), {
+    name: "Tulis nama 2 sampai 120 huruf.",
+    reason: "Tulis alasannya, 5 sampai 300 huruf.",
+    same_name: "Nama ini sama dengan yang sekarang. Tulis nama yang benar.",
+    name_moved: "Nama ini baru saja diubah orang lain. Muat ulang halaman untuk melihat nama yang sekarang, lalu ubah lagi bila masih perlu.",
+  });
+  if (r) return r;
+  revalidatePath("/staf");
+  revalidatePath(`/staf/${staffId}`);
+  return { ok: "Nama diperbaiki.", n: (p.n ?? 0) + 1 };
 }
 
 // The link and the message of Salin Pesan; both stand in this one answer only.

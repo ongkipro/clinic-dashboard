@@ -22,11 +22,15 @@ type BranchFacts = import("../../src/app/(app)/ringkasan/admin-pusat/load").Bran
 
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const TODAY = "2026-12-05";
-const cred = (staffId: string, kind: string) => ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified" as const, validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false });
+const cred = (staffId: string, kind: BranchFacts["credentials"][number]["kind"]): BranchFacts["credentials"][number] => ({ staffId, kind, profession: "dokter", branchId: kind === "str" ? null : "a", state: "verified", validFrom: "2025-01-01", expiresOn: "2027-01-01", superseded: false });
 const branchFacts = (over: Partial<BranchFacts> = {}): BranchFacts => ({
   branches: [{ id: "a", code: "A01", name: "Cabang A", timezone: "Asia/Jakarta", licenceComplete: true, published: true }],
   hours: { a: 7 }, rooms: { a: 2 }, services: { a: ["s1"] }, activeServiceIds: ["s1"],
-  staff: [{ staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a"] }] }],
+  staff: [
+    { staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a"] }] },
+    { staffId: "f1", name: "Kasir A", active: true, roles: [{ role: "fo_cashier", branchIds: ["a"] }] },
+    { staffId: "p1", name: "Pembelian", active: true, roles: [{ role: "purchasing", branchIds: [] }] },
+  ],
   credentials: [cred("d1", "str"), cred("d1", "sip")], today: { a: TODAY }, ...over,
 });
 const complete = (over: Partial<Facts> = {}): Facts =>
@@ -75,6 +79,83 @@ describe("GAP-17 setup completeness (pure)", () => {
   it("a fact that could not be read is left out, never reported as missing", () => {
     expect(setupItems({ branch: null, taxProfileSet: null, paymentMethodsConfirmed: null, stockItems: null, branchesWithStock: null })).toEqual([]);
     expect(setupItems(complete({ branchesWithStock: null }))).toEqual([]);
+  });
+  it("names missing front desk and doctor roles per staffed branch, recognises central_cs, and points to /staf when no stock actor exists (row 5)", () => {
+    // Only a manager at branch a: both FO/Kasir and Dokter are missing.
+    const mgrOnly = setupItems(complete({
+      branch: branchFacts({
+        staff: [
+          { staffId: "m1", name: "Manajer A", active: true, roles: [{ role: "manager", branchIds: ["a"] }] },
+          { staffId: "p1", name: "Pembelian", active: true, roles: [{ role: "purchasing", branchIds: [] }] },
+        ],
+      }),
+    }));
+    expect(mgrOnly).toEqual([
+      { key: "a-peran", group: "Cabang A", text: "Belum ada FO/Kasir untuk mendaftarkan pasien dan Dokter untuk memeriksa pasien", href: "/staf" },
+    ]);
+
+    // central_cs in the clinic covers the front desk of every branch.
+    const b2 = { id: "b", code: "B01", name: "Cabang B", timezone: "Asia/Jakarta", licenceComplete: true, published: true };
+    const withCs = setupItems(complete({
+      branchesWithStock: ["a", "b"],
+      branch: branchFacts({
+        branches: [...branchFacts().branches, b2],
+        hours: { a: 7, b: 7 }, rooms: { a: 1, b: 1 }, services: { a: ["s1"], b: ["s1"] },
+        staff: [
+          { staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a"] }] },
+          { staffId: "m2", name: "Manajer B", active: true, roles: [{ role: "manager", branchIds: ["b"] }] },
+          { staffId: "cs1", name: "CS Pusat", active: true, roles: [{ role: "central_cs", branchIds: [] }] },
+          { staffId: "p1", name: "Pembelian", active: true, roles: [{ role: "purchasing", branchIds: [] }] },
+        ],
+      }),
+    }));
+    expect(withCs).toEqual([
+      { key: "b-peran", group: "Cabang B", text: "Belum ada Dokter untuk memeriksa pasien", href: "/staf" },
+    ]);
+
+    // No pharmacist or purchasing person changes bracket words and links to /staf for barang, stok, depot.
+    const noStockStaff = branchFacts({
+      staff: [
+        { staffId: "d1", name: "Dokter A", active: true, roles: [{ role: "doctor", branchIds: ["a"] }] },
+        { staffId: "f1", name: "Kasir A", active: true, roles: [{ role: "fo_cashier", branchIds: ["a"] }] },
+      ],
+    });
+    const barang = setupItems(complete({ stockItems: 0, branch: noStockStaff }));
+    expect(barang).toEqual([
+      { key: "barang", group: "Layanan dan stok", text: "Barang stok belum didaftarkan (undang dulu Apoteker atau Pembelian)", href: "/staf" },
+    ]);
+    const stokDepot = setupItems(complete({ branchesWithStock: [], branchesWithoutRoomDepot: ["a"], branch: noStockStaff }));
+    expect(stokDepot).toEqual([
+      { key: "a-stok", group: "Cabang A", text: "Stok awal belum diisi (undang dulu Apoteker atau Pembelian)", href: "/staf" },
+      { key: "a-depot", group: "Cabang A", text: "Depot ruang tindakan belum dibuat, jadi bahan tindakan belum bisa disiapkan (undang dulu Apoteker atau Pembelian)", href: "/staf" },
+    ]);
+  });
+  it("distinguishes services waiting for approval from an empty catalogue (row 6)", () => {
+    const empty = (servicesWaiting?: number | null) =>
+      setupItems(complete({ servicesWaiting, branch: branchFacts({ activeServiceIds: [], services: { a: [] } }) })).find((i) => i.key === "katalog")!;
+    expect(empty(0)).toMatchObject({ text: "Katalog layanan masih kosong", href: "/layanan" });
+    expect(empty(null)).toMatchObject({ text: "Katalog layanan masih kosong", href: "/layanan" });
+    expect(empty(2)).toMatchObject({ text: "2 layanan menunggu persetujuan, belum bisa dipakai", href: "/persetujuan" });
+  });
+  it("reports missing required room kinds, unpublished photo consent text, and forward-looking shifts wording (row 7)", () => {
+    const items = setupItems(complete({
+      roomsMissing: [{ branchId: "a", kind: "consultation" }, { branchId: "a", kind: "treatment" }],
+      careTextPublished: false,
+      photoTextPublished: false,
+      shiftsPlanned: false,
+    }));
+    expect(items.map((i) => [i.key, i.text, i.href])).toEqual([
+      ["teks-persetujuan", "Teks persetujuan pasien belum diterbitkan", "/privasi"],
+      ["teks-foto", "Teks persetujuan foto klinis belum diterbitkan", "/privasi"],
+      ["jadwal", "Jadwal kerja staf belum diisi untuk hari ini dan seterusnya", "/jadwal-staf"],
+      ["a-ruang-jenis", "Belum ada ruang konsultasi dan ruang tindakan, padahal layanan cabang ini memerlukannya", "/pengaturan/cabang/a#ruang"],
+    ]);
+    // Branch with 0 rooms reports "Ruang belum diisi" only, never duplicate room-kind item.
+    const noRooms = setupItems(complete({
+      roomsMissing: [{ branchId: "a", kind: "treatment" }],
+      branch: branchFacts({ rooms: { a: 0 } }),
+    }));
+    expect(noRooms.map((i) => i.key)).toEqual(["a-ruang"]);
   });
 });
 
@@ -145,7 +226,7 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
     const a = await world("A");
     const b = await world("B");
     const keys = async () => (await a.as()).map((i) => i.key.replace(a.branch, "br"));
-    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
+    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "teks-foto", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
     // tenant B confirms everything clinic-level: A's card is unchanged (RLS; TEN-1)
     const confirm = async (w: typeof a) => {
       await hn.admin.query(`insert into tax_profile_changes (tenant_id, is_pkp, reason, command_key, changed_by, changed_as) values ($1, false, 'Onboarding', $2, $3, 'owner')`, [w.t, `tax-key-${++seq}`, w.staffId]);
@@ -154,27 +235,58 @@ describe("GAP-17 reader on PostgreSQL (synthetic, RLS as the owner)", async () =
       const item = (await hn.admin.query(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'product', $2, $3) returning id`, [w.t, `PR-${++seq}`, w.staffId])).rows[0].id;
       await hn.admin.query(`insert into stock_items (tenant_id, catalog_item_id, unit, created_by, updated_by) values ($1, $2, 'botol', $3, $3)`, [w.t, item, w.staffId]);
     };
-    // tenant B also has a consent text, a planned shift and an active service nobody may do
+    // tenant B also has a consent text, photo consent text, a planned shift and an active service nobody may do
     const first = async (w: typeof a) => {
       await hn.admin.query(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as, created_at) values ($1, 'care_notice', 1, 'Teks contoh sintetis', clock_timestamp(), $2, 'owner', now())`, [w.t, w.staffId]);
+      await hn.admin.query(`insert into consent_texts (tenant_id, purpose, version, body, effective_from, created_by, created_as, created_at) values ($1, 'clinical_photo', 1, 'Teks foto sintetis', clock_timestamp(), $2, 'owner', now())`, [w.t, w.staffId]);
       await hn.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, (now() at time zone 'Asia/Jakarta')::date + 1, '09:00', '17:00', 'work', $3)`, [w.t, w.branch, w.staffId]);
     };
     await first(b);
     await confirm(b);
-    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
+    expect(await keys()).toEqual(["pajak", "metode-bayar", "katalog", "barang", "teks-persetujuan", "teks-foto", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin"]);
     expect(JSON.stringify(await a.as())).not.toContain(b.branch);
+    // A shift of last week does not satisfy shiftsPlanned (row 7c; seed past shift with roster triggers off, as rosters.test.ts).
+    await hn.admin.query(`alter table staff_shifts disable trigger staff_shifts_guard`);
+    await hn.admin.query(`alter table staff_shifts disable trigger staff_shifts_check_ins`);
+    try {
+      await hn.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, (now() at time zone 'Asia/Jakarta')::date - 7, '09:00', '17:00', 'work', $3)`, [a.t, a.branch, a.staffId]);
+    } finally {
+      await hn.admin.query(`alter table staff_shifts enable always trigger staff_shifts_guard`);
+      await hn.admin.query(`alter table staff_shifts enable always trigger staff_shifts_check_ins`);
+    }
+    expect(await keys()).toContain("jadwal");
+    // A service waiting for approval changes the katalog item text and href (row 6).
+    const pendSvc = (await hn.admin.query(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'PEND-1', $2) returning id`, [a.t, a.staffId])).rows[0].id as string;
+    const pendAp = (await hn.admin.query(`insert into approvals (tenant_id, type, subject_kind, subject_id, request_reason, state, requested_by, requested_as) values ($1, 'catalog_clinical_review', 'catalog_version', gen_random_uuid(), 'Uji menunggu', 'pending', $2, 'owner') returning id`, [a.t, a.staffId])).rows[0].id as string;
+    await hn.admin.query(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, contraindications, reason, created_by, created_as, approval_id)
+      values ($1, $2, 1, 'pending_review', 'Layanan Menunggu', 'taxable_service', 'Jasa estetika non-medis', 100000, '-', 'Menunggu', $3, 'owner', $4)`, [a.t, pendSvc, a.staffId, pendAp]);
+    expect((await a.as()).find((i) => i.key === "katalog")).toMatchObject({
+      text: "1 layanan menunggu persetujuan, belum bisa dipakai",
+      href: "/persetujuan",
+    });
     await confirm(a);
-    expect(await keys()).toEqual(["katalog", "golongan-produk", "teks-persetujuan", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
+    expect(await keys()).toEqual(["katalog", "golongan-produk", "teks-persetujuan", "teks-foto", "jadwal", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
     await first(a);
     expect(await keys()).toEqual(["katalog", "golongan-produk", "br-jam", "br-ruang", "br-layanan", "br-staf", "br-izin", "br-stok"]);
     // a treatment that uses material asks for a treatment-room depot in the branch; a gudang or another clinic's depot does not answer it
     const svc = (await hn.admin.query(`insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'SVC-1', $2) returning id`, [a.t, a.staffId])).rows[0].id;
-    await hn.admin.query(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, material_formula, contraindications, reason, created_by, created_as)
-      values ($1, $2, 1, 'active', 'Facial Sintetis', 'taxable_service', 'Jasa estetika non-medis', 100000, '[{"item":"Krim","qty":2.5,"unit":"gram"}]', '-', 'Seed', $3, 'owner')`, [a.t, svc, a.staffId]);
+    const ver = (await hn.admin.query(`insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, material_formula, contraindications, reason, created_by, created_as)
+      values ($1, $2, 1, 'active', 'Facial Sintetis', 'taxable_service', 'Jasa estetika non-medis', 100000, '[{"item":"Krim","qty":2.5,"unit":"gram"}]', '-', 'Seed', $3, 'owner') returning id`, [a.t, svc, a.staffId])).rows[0].id;
     const depot = (w: typeof a, kind: string) => hn.admin.query(`insert into depots (tenant_id, branch_id, name, kind) values ($1, $2, $3, $3)`, [w.t, w.branch, kind]);
     await depot(b, "ruang");
     expect(await keys()).toContain("br-depot");
     await depot(a, "ruang");
     expect(await keys()).not.toContain("br-depot");
+    // A consultation room does not answer a branch service that requires a treatment room (row 7a).
+    await hn.admin.query(`insert into branch_services (tenant_id, branch_id, item_id) values ($1, $2, $3)`, [a.t, a.branch, svc]);
+    await hn.admin.query(`insert into service_resources (tenant_id, version_id, kind, code, required) values ($1, $2, 'room', 'treatment', true)`, [a.t, ver]);
+    await hn.admin.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, 'Ruang Konsultasi 1', 'consultation')`, [a.t, a.branch]);
+    await hn.admin.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, 'Ruang Tindakan B', 'treatment')`, [b.t, b.branch]);
+    expect((await a.as()).find((i) => i.key === `${a.branch}-ruang-jenis`)).toMatchObject({
+      text: "Belum ada ruang tindakan, padahal layanan cabang ini memerlukannya",
+      href: `/pengaturan/cabang/${a.branch}#ruang`,
+    });
+    await hn.admin.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, 'Ruang Tindakan 1', 'treatment')`, [a.t, a.branch]);
+    expect(await keys()).not.toContain("br-ruang-jenis");
   });
 });

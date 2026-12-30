@@ -43,11 +43,15 @@ const REASON: Record<string, string> = {
   visit_closed: "Kunjungan sudah ditutup.",
   plan_closed: "Rencana sudah ditutup.",
   no_examination: "Pemeriksaan untuk kunjungan ini belum dimulai.",
+  // 0662: said to the doctor who approves, who can only approve or refuse
+  service_not_here: "Belum disetujui. Layanan ini belum tersedia di cabang ini. Tolak permintaan ini, atau minta Admin Pusat menambahkannya di Data Cabang, bagian Layanan Tersedia.",
+  item_stopped: "Belum disetujui. Produk ini sudah dihentikan di Stok. Tolak permintaan ini, lalu minta pengusul memilih produk lain.",
   decided: "Permintaan ini sudah diputuskan.",
   reason: "Tulis alasan penolakan (minimal 3 huruf).",
   // Tukar Sesi Paket (package_substitution_decide)
   substitution_decided: "Permintaan ini sudah diputuskan atau sesinya berubah. Muat ulang halaman.",
   session_changed: "Permintaan ini sudah diputuskan atau sesinya berubah. Muat ulang halaman.",
+  package_not_sold_now: "Paket di permintaan ini sudah tidak dijual. Tolak permintaannya, atau ajukan dengan item lain.",
 };
 const next = (p: RequestFormState, s: RequestFormState): RequestFormState => ({ saved: p.saved, ...s, n: (p.n ?? 0) + 1 });
 // HYG-AUDIT-95: a refusal before the database call keeps n, so the form keeps its key (unused, or the one to keep after an

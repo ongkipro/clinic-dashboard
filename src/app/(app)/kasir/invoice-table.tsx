@@ -4,7 +4,7 @@ import { type DataColumn, DataTable } from "../../../components/templates/data-t
 import { buttonVariants } from "../../../components/ui/button";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { KasirQueue } from "../../../modules/cashier/kasir/kasir";
-import { PatientCell } from "./frame";
+import { PatientCell } from "./patient-cell";
 import { payState, rp, when } from "./labels";
 
 type Row = KasirQueue["open"][number];

@@ -20,10 +20,17 @@ const muted = "m-0 text-sm text-muted-foreground";
 
 /** Whether the treatments can start. The signature alone never says so: the blockers are those of the room and of the start itself. */
 export async function BeforeStart({ visit, role, held }: { visit: string; role: string; held: string[] }) {
-  const d = await ownRead("open-points", (db) => treatmentOpenPoints(db, visit));
-  if (!d) return <p className={muted}>Belum dapat ditampilkan apakah tindakan sudah bisa dimulai. Lihat di Ruang Tindakan.</p>;
+  const [d, additions] = await Promise.all([
+    ownRead("open-points", (db) => treatmentOpenPoints(db, visit)),
+    ownRead("additions", async (db) => new Set((await db.query<{ id: string }>(
+      `select added_item_id as id from clinical_requests where visit_id = $1 and kind = 'addition' and state = 'approved' and added_item_id is not null`,
+      [visit],
+    )).rows.map((r) => r.id))),
+  ]);
+  // Without the additions nobody knows whether an unpaid treatment was left out by the patient or added later: then it is not called ready.
+  if (!d || (!additions && d.items.some((i) => withChoice(i.blockers, d.steps).includes("not_chosen")))) return <p className={muted}>Belum dapat ditampilkan apakah tindakan sudah bisa dimulai. Lihat di Ruang Tindakan.</p>;
   if (d.closed || d.items.length === 0) return null;
-  const p = openPoints(d, withChoice, held);
+  const p = openPoints(d, withChoice, held, additions ?? new Set());
   const links = [
     (p.consent || p.refused.length > 0 || p.held.length > 0) && { href: `/persetujuan-tindakan/${visit}?dari=/pemeriksaan/${visit}`, label: "Buka Persetujuan Tindakan" },
     p.choice && { href: `/pendampingan/${visit}`, label: "Buka Pendampingan" },

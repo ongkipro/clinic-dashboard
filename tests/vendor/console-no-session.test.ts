@@ -303,4 +303,20 @@ describe("TEN-17: the console without a running support session", { timeout: 300
     }
     for (const a of ["tenant-advance", "support-open", "audit-export"]) expect((await send(a, none)).status, a).toBe(401);
   });
+
+  it("Sesi Dukungan offers only kinds the console can show (UX-44)", async () => {
+    as("support");
+    const r = await open("sesi", none.tenant, {});
+    expect(r.how).toBe("ok");
+    const start = r.text.indexOf('aria-label="Ajukan sesi"');
+    const end = r.text.indexOf("</form>", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const form = r.text.slice(start, end);
+    const shown = (await h.admin.query<{ table_name: string }>(`select table_name from support_object_kinds where support_class <> 'never'`)).rows.filter((x) => viewable(x.table_name));
+    expect(shown.length).toBeGreaterThan(10);
+    expect([...form.matchAll(/type="checkbox"/g)]).toHaveLength(shown.length);
+    expect(form).toContain("Riwayat pengaturan");
+    expect(form).not.toContain("Shift kasir");
+  });
 });

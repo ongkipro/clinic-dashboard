@@ -684,6 +684,32 @@ describe("closing, voiding, merging, reading", () => {
     expect(await code(as(FO, (db) => db.query(`select close_reason from packages limit 1`)))).toBe("raw:42501");
     expect(await code(as(FO, (db) => db.query(`select package_open(null::invoices, null, null, now())`)))).toBe("raw:42501");
   });
+
+  it("package_patient_search returns at most 21 rows, best match first, finds typed MRN digits, and auditor never matches by name", async () => {
+    for (let i = 1; i <= 25; i++) await patient(A, A.b1, `Ayu Paket ${String(i).padStart(2, "0")}`);
+    const best = await patient(A, A.b1, "Paket Zubaidah");
+    const byName = await as(FO, (db) => searchPatients(db, "paket"));
+    expect(byName).toHaveLength(21);
+    expect(byName[0].id).toBe(best);
+
+    // Typed MRN digits ("134" -> RM-000134) match and rank ahead of a name prefix.
+    const id = crypto.randomUUID().replace(/-/g, "");
+    const mrnPt = (await h.admin.query(
+      `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation, education,
+                             marital_status, registered_branch_id, created_by, created_as)
+       values ($1, 'RM-000134', 'Zeta Seratus', '1990-01-01', 'female', 'nik', $3, $4, 'islam', 'Karyawan', 's1', 'kawin', $2,
+               (select s.id from staff s where s.tenant_id = $1 limit 1), 'fo_cashier') returning id`,
+      [A.tenantId, A.b1, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43)],
+    )).rows[0].id as string;
+    await patient(A, A.b1, "134 Awal Paket");
+    const byDigits = await as(FO, (db) => searchPatients(db, "134"));
+    expect(byDigits[0].id).toBe(mrnPt);
+
+    // Auditor still finds nothing by name, and still finds by MRN digits with masked name.
+    expect(await as(AU, (db) => searchPatients(db, "paket"))).toEqual([]);
+    const auDigits = await as(AU, (db) => searchPatients(db, "134"));
+    expect(auDigits.map((x) => ({ id: x.id, mrn: x.mrn, name: x.name }))).toEqual([{ id: mrnPt, mrn: "***134", name: null }]);
+  });
 });
 
 // HYG-AUDIT-2 E1-01 (0148 kasir_patient_sale_options): Jual Paket lists the active package items with the branch price for the Kasir

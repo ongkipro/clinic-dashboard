@@ -7,6 +7,7 @@ import { CalendarCheck, CalendarPlus, Ellipsis, Plus, Search, SlidersHorizontal,
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
+import { MORE_PATIENTS } from "../../../components/patients/label";
 import { PersonCell } from "../../../components/templates/person";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -55,6 +56,7 @@ export function FindPatient({ ctx, onPick, onQuery }: { ctx: RenderedContext; on
             ))}
           </ul>
         ))}
+      {s.more && <p className="m-0 text-xs text-muted-foreground">{MORE_PATIENTS}</p>}
     </div>
   );
 }

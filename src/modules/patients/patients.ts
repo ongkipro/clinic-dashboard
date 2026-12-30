@@ -144,10 +144,11 @@ export async function findMatches(
 
 // Stored types also include the two registrations made without staff (public booking 0137, opening import 0141).
 export type StoredIdentityType = IdentityType | "online_pending" | "opening_import";
+export type GuardianInput = { name: string; relation: string; phone: string | null; document: string | null };
 export type PatientView = {
   id: string; mrn: string; fullName: string; birthDate: string; sex: string; identityType: StoredIdentityType; religion: string; occupation: string;
   education: string; maritalStatus: string; address: string | null; registeredBranchId: string; createdAt: string; phone: string | null;
-  guardians: { name: string; relation: string; phone: string | null; document: string | null }[]; // document: which paper was seen
+  guardians: { id: string; name: string; relation: string; phone: string | null; document: string | null }[]; // document: which paper was seen
 };
 // One patient for an identity reader, or null (scenario PR-1: every not-found is audited in the caller's
 // tenant; the caller must let the transaction commit).
@@ -224,17 +225,53 @@ export async function correctIdentity(db: pg.ClientBase, key: string, tenantId: 
   return { revision: out.result.revision, rematch: out.result.rematch, completed: out.result.completed, masked: sealed.masked, replayed: out.replayed };
 }
 
+// ── Wali (wave 37, migration 0666) ───────────────────────────────────────────────────────────────────
+// Add (id null, fields object), correct (both) or end (id, fields null, reason) a guardian. History stays:
+// correcting ends the old row and inserts a new one; ending sets ended_at. Every write records a revision and an audit row.
+export async function writeGuardian(
+  db: pg.ClientBase,
+  key: string,
+  patientId: string,
+  g: { id: string | null; fields: GuardianInput | null; reason?: string },
+) {
+  await assertProductionGoLive(db);
+  await bindResidencyContext(db);
+  const out = await call(() =>
+    runCommand<{ guardian_id: string | null; revision: number }>(
+      db,
+      { command: "patient_guardian_write", key, body: { patient_id: patientId, guardian_id: g.id, fields: g.fields, reason: g.reason ?? null } },
+      async (c) =>
+        (await c.query(`select patient_guardian_write($1, $2, $3::jsonb, $4) as r`, [
+          patientId,
+          g.id,
+          g.fields ? JSON.stringify(g.fields) : null,
+          g.reason ?? null,
+        ])).rows[0].r,
+    ),
+  );
+  if (!out.ok) throw out.error;
+  return { guardianId: out.result.guardian_id, replayed: out.replayed };
+}
+
 // ── Lengkapi Data (front desk walk of 24 December) ───────────────────────────────────────────────────
-// What a caller or an online patient was not asked, filled in at the first visit in one step: the social data and address through patient_update
-// (kind "change") and the first NIK through patient_identity_correct ("complete"). Both rules stay in the database; one transaction, so a
-// refused NIK leaves nothing half saved. `keys`: one idempotency key per command.
+// What a caller or an online patient was not asked, filled in at the first visit in one step: the guardian (first, when under 18 without one),
+// the social data and address through patient_update (kind "change") and the first NIK through patient_identity_correct ("complete"). Both rules
+// stay in the database; one transaction, so a refused part leaves nothing half saved. `keys`: one idempotency key per command.
 export const COMPLETE_REASON = "Dilengkapi saat pasien datang";
 export async function completePatient(
-  db: pg.ClientBase, keys: { data: string; nik: string }, tenantId: string, patientId: string, before: PatientEdit, filled: Partial<PatientEdit>, rawNik: string | null,
+  db: pg.ClientBase,
+  keys: { data: string; nik: string; guardian?: string },
+  tenantId: string,
+  patientId: string,
+  before: PatientEdit,
+  filled: Partial<PatientEdit>,
+  rawNik: string | null,
+  guardian: GuardianInput | null = null,
 ) {
+  const g = guardian ? await writeGuardian(db, keys.guardian ?? "", patientId, { id: null, fields: guardian }) : null;
   const after = { ...before, ...filled };
   const data = (Object.keys(before) as (keyof PatientEdit)[]).some((k) => before[k] !== after[k])
     ? await updatePatient(db, keys.data, patientId, before, after, COMPLETE_REASON, "change") : null;
   const nik = rawNik ? await correctIdentity(db, keys.nik, tenantId, patientId, rawNik, COMPLETE_REASON, "complete") : null;
-  return { changed: data?.changed ?? [], masked: nik?.masked ?? null };
+  return { changed: data?.changed ?? [], masked: nik?.masked ?? null, guardianId: g?.guardianId ?? null };
 }

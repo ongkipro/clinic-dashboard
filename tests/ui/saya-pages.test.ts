@@ -4,7 +4,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ ctx: null as unknown, rows: ((): unknown[] => []) as (sql: string) => unknown[], answer: {} as object }));
+const io = vi.hoisted(() => ({ ctx: null as unknown, rows: ((): unknown[] => []) as (sql: string) => unknown[], answer: {} as object, site: {} as { phone?: string; email?: string } }));
 vi.mock("server-only", () => ({}));
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), useActionState: () => [io.answer, () => undefined, false] }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
@@ -12,6 +12,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() }));
 vi.mock("../../src/components/shell/shell", () => ({ SignOut: () => "Keluar" }));
+vi.mock("../../src/app/klinikmu/_shell", () => ({ siteIdentity: async () => io.site }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.ctx, appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", async (orig) => ({ ...(await orig<object>()), withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ query: async (sql: string) => ({ rows: io.rows(sql) }) }) }));
 
@@ -33,7 +34,7 @@ async function render(mod: { default: (p: never) => unknown }, q: Record<string,
 const switchBody = async (kind: "clinic" | "role" | "branch") =>
   renderToStaticMarkup((await (await import("../../src/app/(app)/saya/switch-page")).SwitchBody({ kind })) as never);
 
-beforeEach(() => { io.rows = () => []; io.answer = {}; as("finance"); });
+beforeEach(() => { io.rows = () => []; io.answer = {}; io.site = {}; as("finance"); });
 
 describe("Saya", () => {
   const saya = async () => render(await import("../../src/app/(app)/saya/page"));
@@ -101,6 +102,21 @@ describe("Bantuan and Profil & Keamanan", () => {
     const { default: Page, HELP } = await import("../../src/app/(app)/saya/bantuan/page");
     expect(HELP.at(-1)).toMatchObject({ title: "Pintasan papan ketik", wide: true });
     expect(renderToStaticMarkup(Page() as never).match(/max-\[700px\]:hidden/g)).toHaveLength(1);
+  });
+  it("Bantuan: KlinikMuContact renders phone and email links, phone only, or contract fallback", async () => {
+    const { KlinikMuContact } = await import("../../src/app/(app)/saya/bantuan/contact");
+    io.site = { phone: "+6281122334455", email: "bantuan@klinikmu.test" };
+    const both = renderToStaticMarkup((await KlinikMuContact()) as never);
+    expect(both).toContain('href="tel:+6281122334455"');
+    expect(both).toContain('href="mailto:bantuan@klinikmu.test"');
+    expect(text(both)).toContain(" · ");
+    io.site = { phone: "+6281122334455" };
+    const phoneOnly = renderToStaticMarkup((await KlinikMuContact()) as never);
+    expect(phoneOnly).toContain('href="tel:+6281122334455"');
+    expect(phoneOnly).not.toContain("mailto:");
+    expect(text(phoneOnly)).not.toContain(" · ");
+    io.site = {};
+    expect(text(renderToStaticMarkup((await KlinikMuContact()) as never))).toBe("Nomor dan email KlinikMu belum tersedia di aplikasi. Nomornya ada di kontrak klinik Anda.");
   });
 });
 
@@ -238,5 +254,29 @@ describe("Tagihan Server", () => {
     for (const x of ["Menunggu bukti potong", "Kirim paling lambat 20 Jan 2027", "Kirim Bukti Potong", "Tidak Jadi Memotong"]) expect(w).toContain(x);
     io.rows = () => view({ withholding_rate_bp: 200 }, { withholding: { ...held, held: 0, lapsed: true } });
     expect(text(await render(page, {}))).toContain("bagian ini kembali menjadi sisa tagihan");
+  });
+  it("an expired pending attempt hides stale VA/QRIS instructions; BayarForm posts the payable it showed", async () => {
+    as("finance");
+    const page = await import("../../src/app/(app)/saya/tagihan-server/page");
+    const att = (expires_at: string) => ({
+      attempts: [{ id: "00000000-0000-4000-8000-0000000000e4", reff_id: "SF2", channel: "VABNI", amount: 980_000, state: "pending", expires_at, admin: null, total: 980_000,
+        instruction: { virtual_account: "880012345678", payment_code: "PAY-99", url: "https://bayar.test/sf2" } }],
+    });
+    io.rows = () => view({}, att("2020-01-01T00:00:00Z"));
+    const expired = text(await render(page, {}));
+    expect(expired).toContain("Batas bayar lewat");
+    expect(expired).not.toContain("880012345678");
+    expect(expired).not.toContain("PAY-99");
+    expect(expired).not.toContain("Bayar sebelum");
+    expect(expired).not.toContain("Menunggu pembayaran");
+    io.rows = () => view({}, att("2999-01-01T00:00:00Z"));
+    const live = text(await render(page, {}));
+    expect(live).toContain("880012345678");
+    expect(live).toContain("Bayar sebelum");
+    expect(live).toContain("Menunggu pembayaran");
+    const { BayarForm } = await import("../../src/app/(app)/saya/tagihan-server/forms");
+    const { createElement } = await import("react");
+    const html = renderToStaticMarkup(createElement(BayarForm, { ctx: {} as never, invoice: invoice.id, number: "VND-1", channels: ["VABNI"], payable: 980_000 }));
+    expect(html).toContain('name="seen" value="980000"');
   });
 });

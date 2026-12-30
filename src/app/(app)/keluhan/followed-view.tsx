@@ -1,6 +1,7 @@
 // What stands beside a complaint until the patient is content (VF-2): the contact log with the day to call again, the photos, the treatment or product it is about.
 // Everything here is already cut to the reader by complaint_followed (0494): without the content right there is no note, no answer and no batch.
 import { ReadyText } from "../../../components/ui/ready-text";
+import { ContactLinks } from "../jadwal/janji-view";
 import { MessagePhoto } from "../pesan/photo";
 import type { DetailData } from "./data";
 import { ChatPhotoForm, ContactForm, More, PhotoForm, PhotoRemoveForm, SubjectForm } from "./followed-forms";
@@ -23,20 +24,25 @@ export function Contacts({ d }: { d: Ok }) {
   const open = t.state !== "resolved";
   return (
     <div className="@container grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      {open && f.can_act && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <ContactLinks contact={d.contact} patientId={t.patient_id} name={t.patient_name} />
+        </div>
+      )}
       {f.contacts.length === 0 ? <p className={quiet}>{open ? "Pasien belum dihubungi lagi sejak keluhan dilaporkan." : "Tidak ada kontak yang dicatat."}</p> : (
         <ol className={rows}>
           {f.contacts.map((c) => (
             <li key={c.id} className="grid min-w-0 gap-0.5 py-3 first:pt-0 last:pb-0">
               <span className="text-sm font-medium">{said(c)}</span>
               {c.note && <span className="text-sm [overflow-wrap:anywhere]">{c.note}</span>}
-              <span className={muted}>{[when(c.at), `${c.by_name} (${roleLabel(c.by_role)})`, c.next_on && `hubungi lagi ${dayName(c.next_on)}`].filter(Boolean).join(" · ")}</span>
+              <span className={muted}>{[when(c.at, d.tz), `${c.by_name} (${roleLabel(c.by_role)})`, c.next_on && `hubungi lagi ${dayName(c.next_on)}`].filter(Boolean).join(" · ")}</span>
             </li>
           ))}
         </ol>
       )}
       {open && f.can_act && (
         <>
-          <More summary="Teks untuk pasien"><ReadyText name="Tanya kabar pasien" text={d.text} phone={d.phone} note="Tidak terkirim sendiri. Isi keluhan tidak disebut." /></More>
+          <More summary="Teks untuk pasien"><ReadyText name="Tanya kabar pasien" text={d.text} phone={d.contact.phone} note="Tidak terkirim sendiri. Isi keluhan tidak disebut." /></More>
           <ContactForm ctx={d.ctx} task={t.id} today={f.today} klinis={t.kind === "klinis"} />
         </>
       )}
@@ -58,7 +64,7 @@ export function Photos({ d }: { d: Ok }) {
           {f.photos.map((p, i) => (
             <li key={p.id} className="grid min-w-0 gap-2 py-3 first:pt-0 last:pb-0">
               <span className="text-sm font-medium">{`Foto ${i + 1}, ${p.area === "face" ? "wajah" : "tubuh"}`}</span>
-              <span className={muted}>{`${when(p.at)} · ${p.by_name}${p.from_chat ? " · dari pesan pasien" : ""}`}</span>
+              <span className={muted}>{`${when(p.at, d.tz)} · ${p.by_name}${p.from_chat ? " · dari pesan pasien" : ""}`}</span>
               <MessagePhoto id={p.id} label={`Foto keluhan ${i + 1}`} from="/keluhan/foto" />
               {f.can_act && (p.mine || d.role === "doctor" || d.role === "facility_head") && <PhotoRemoveForm ctx={d.ctx} task={t.id} photo={p.id} />}
             </li>
@@ -69,7 +75,7 @@ export function Photos({ d }: { d: Ok }) {
       {take && f.photo_consent && <PhotoForm ctx={d.ctx} task={t.id} />}
       {add && f.photo_consent && d.chat.length > 0 && (
         <More summary={`Ambil dari pesan pasien (${d.chat.length})`}>
-          <ul className={rows}>{d.chat.map((m) => <ChatPhotoForm key={m.id} ctx={d.ctx} task={t.id} id={m.id} label={`Foto ${when(m.at)}`} />)}</ul>
+          <ul className={rows}>{d.chat.map((m) => <ChatPhotoForm key={m.id} ctx={d.ctx} task={t.id} id={m.id} label={`Foto ${when(m.at, d.tz)}`} />)}</ul>
         </More>
       )}
     </div>

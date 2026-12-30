@@ -1,6 +1,7 @@
 // Tutup Kasir data (UX-15; T-085). The database decides what each role reads: an FO/cashier its own shifts at the active branch, a
 // manager its branch, owner/finance/auditor any branch (the auditor masked); the count reasons only through cash_shift_get.
 import "server-only";
+import { branchZones } from "../../active-zone";
 import { type Db, withTenantContext } from "../../../../db/rls/context";
 import { CommandError } from "../../../../lib/command";
 import { floatWaiting, shiftCash, undivided } from "../../../../modules/accounting/cash/cash";
@@ -33,14 +34,18 @@ export const loadShifts = (o: { branch?: string; state?: string }) =>
   frame(async (db, role) => {
     const branch = role === "manager" || role === "fo_cashier" ? null : o.branch && UUID.test(o.branch) ? o.branch : null;
     const state = (STATES as readonly string[]).includes(o.state ?? "") ? (o.state as ShiftState) : null;
-    return { l: (await listShifts(db, { branchId: branch, state })) as ShiftList, mine: role === "auditor" ? null : await myShift(db, branch), waiting: role === "auditor" ? [] : await floatWaiting(db, branch), undivided: await undivided(db, branch), branch, state,
+    const l: ShiftList = await listShifts(db, { branchId: branch, state });
+    const zone = await branchZones(db);
+    const zones = Object.fromEntries(l.branches.map((b) => [b.id, zone(b.id)]));
+    const tz = zone(l.branch_id ?? (l.branches.length === 1 ? l.branches[0].id : null));
+    return { l, tz, zones, mine: role === "auditor" ? null : await myShift(db, branch), waiting: role === "auditor" ? [] : await floatWaiting(db, branch), undivided: await undivided(db, branch), branch, state,
       handover: role === "manager" || role === "fo_cashier" || branch ? await shiftHandover(db, branch) : null };
   });
 export async function loadShift(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
   return frame(async (db, role) => {
     const d = (await getShift(db, id)) as ShiftDetail;
-    return { d, unbilled: await unbilledVisits(db, id), cash: await shiftCash(db, id), machines: await shiftMachines(db, id), handover: await shiftHandover(db, role === "manager" || role === "fo_cashier" ? null : d.shift.branch.id) };
+    return { d, tz: (await branchZones(db))(d.shift.branch.id), unbilled: await unbilledVisits(db, id), cash: await shiftCash(db, id), machines: await shiftMachines(db, id), handover: await shiftHandover(db, role === "manager" || role === "fo_cashier" ? null : d.shift.branch.id) };
   });
 }
 // Rekap Harian (MF-3): one branch, or every branch one after the other for who reads them all.

@@ -55,6 +55,7 @@ export function FormSegmented({
   // FormSelect rule of HYG-AUDIT-86).
   const [internal, setInternal] = React.useState<string | null>(null);
   const [requiredInvalid, setRequiredInvalid] = React.useState(false);
+  const errorId = React.useId();
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   const current = isControlled ? value : (internal ?? initial);
@@ -98,6 +99,8 @@ export function FormSegmented({
     }
   };
 
+  const describedBy = requiredInvalid ? [errorId, ariaDescribedBy].filter(Boolean).join(" ") : ariaDescribedBy;
+
   return (
     <span data-slot="form-segmented-wrapper" className="inline-grid w-full min-w-0 gap-1">
       {name && <input type="hidden" name={name} value={current} disabled={disabled} />}
@@ -110,7 +113,7 @@ export function FormSegmented({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        aria-describedby={ariaDescribedBy}
+        aria-describedby={describedBy}
         aria-invalid={requiredInvalid || undefined}
         data-slot="form-segmented"
         className={cn(
@@ -134,7 +137,7 @@ export function FormSegmented({
         ))}
       </ToggleGroupPrimitive.Root>
       {requiredInvalid && (
-        <span role="alert" className="block text-xs text-destructive">
+        <span id={errorId} role="alert" className="block text-xs text-destructive">
           Pilih salah satu opsi.
         </span>
       )}

@@ -181,6 +181,7 @@ function TimeColumnsPanel({
 
   const colHeight = compactHeight ? "max-h-40" : touchLarge ? "max-h-56" : "max-h-48";
   const rowSize = touchLarge ? "min-h-11 text-base" : "min-h-8 text-sm";
+  const footSize = touchLarge ? "min-h-[44px]" : "min-h-8";
 
   return (
     <div className="grid min-w-0 gap-2.5 select-none" data-slot="time-columns-panel">
@@ -327,7 +328,7 @@ function TimeColumnsPanel({
             type="button"
             disabled={nowDisabled}
             onClick={onNow}
-            className="inline-flex min-h-8 cursor-pointer items-center rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-accent disabled:pointer-events-none disabled:text-muted-foreground"
+            className={cn(footSize, "inline-flex cursor-pointer items-center rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-accent disabled:pointer-events-none disabled:text-muted-foreground")}
           >
             Sekarang
           </button>
@@ -339,7 +340,7 @@ function TimeColumnsPanel({
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex min-h-8 cursor-pointer items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent active:bg-pressed hover:text-foreground"
+              className={cn(footSize, "inline-flex cursor-pointer items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent active:bg-pressed hover:text-foreground")}
             >
               Hapus
             </button>
@@ -348,7 +349,7 @@ function TimeColumnsPanel({
             <button
               type="button"
               onClick={onDone}
-              className="inline-flex min-h-8 cursor-pointer items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs transition-colors hover:bg-tint-pressed"
+              className={cn(footSize, "inline-flex cursor-pointer items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs transition-colors hover:bg-tint-pressed")}
             >
               Selesai
             </button>

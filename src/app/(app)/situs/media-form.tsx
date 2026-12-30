@@ -11,7 +11,8 @@ import { FileInput } from "../../../components/ui/file-input";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import type { RenderedContext } from "../../../modules/org/context/context";
-import { extension, preparePhoto } from "../pemeriksaan/_media/encode";
+import { extension } from "../pemeriksaan/_media/encode";
+import { selectedPhoto } from "./selected-photo";
 import { uploadSiteMediaAction, type SitusActionState } from "./actions";
 
 const TREATMENT_SIDE = 1120; // the photo of one treatment: one file for every screen, no second copy
@@ -29,7 +30,9 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => () => { if (prep) URL.revokeObjectURL(prep.url); }, [prep]);
 
-  async function choose(file: File | undefined) {
+  async function choose(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    setBusy(false);
     setErr(null);
     setPrep(null);
     if (!file) return;
@@ -40,7 +43,9 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
     setBusy(true);
     try {
       // lazy: the logo reuses the photo encoder (2048 px side, plus an unused thumbnail); upgrade = a 512 px logo encode.
-      const p = await preparePhoto(file, PHONE_SIDE);
+      const p = await selectedPhoto(input, file, PHONE_SIDE);
+      if (!p) return;
+      setBusy(false);
       // Where the canvas cannot write WebP it writes JPEG, which turns a transparent logo's background black: a PNG/WebP logo is then
       // sent as chosen (the server still sniffs it and refuses EXIF/XMP and anything over 5 MB).
       const blob = kind === "logo" && p.full.type === "image/jpeg" && file.type !== "image/jpeg" ? file : p.full;
@@ -51,7 +56,6 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
       setPrep({ blob, small: kind === "hero" ? p.thumb : null, url: URL.createObjectURL(blob) });
     } catch {
       setErr("Gambar ini tidak utuh atau tidak bisa dibaca. Pilih gambar lain.");
-    } finally {
       setBusy(false);
     }
   }
@@ -83,7 +87,7 @@ function MediaRow({ ctx, kind, current }: { ctx: RenderedContext; kind: "hero" |
       <div className="grid min-w-0 content-start gap-3">
         <label htmlFor={`${id}-f`} className="sr-only">{`Pilih berkas ${c.title}`}</label>
         <FileInput id={`${id}-f`} name="pick" accept="image/jpeg,image/png,image/webp" aria-describedby={`${id}-h`}
-          onChange={(e) => void choose(e.currentTarget.files?.[0])} />
+          onChange={(e) => void choose(e.currentTarget)} />
         {busy && <p role="status" className="m-0 text-sm text-muted-foreground">Menyiapkan gambar…</p>}
         {err && <p role="alert" className="m-0 text-sm text-destructive">{err}</p>}
         {prep && (
@@ -108,15 +112,17 @@ export function TreatmentPhotoPick({ label, onReady }: { label: string; onReady:
   const [url, setUrl] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  async function choose(file: File | undefined) {
+  async function choose(input: HTMLInputElement) {
+    const file = input.files?.[0];
     onReady(null);
     setUrl(null);
     setNote(null);
     if (!file) return;
     try {
-      const { thumb } = await preparePhoto(file, TREATMENT_SIDE);
-      onReady(thumb);
-      setUrl(URL.createObjectURL(thumb));
+      const photo = await selectedPhoto(input, file, TREATMENT_SIDE);
+      if (!photo) return;
+      onReady(photo.thumb);
+      setUrl(URL.createObjectURL(photo.thumb));
     } catch {
       setNote("Gambar ini tidak utuh atau tidak bisa dibaca. Pilih gambar lain.");
     }
@@ -124,7 +130,7 @@ export function TreatmentPhotoPick({ label, onReady }: { label: string; onReady:
   return (
     <div className="grid min-w-0 gap-2">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
-      <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" aria-describedby={`${id}-h`} onChange={(e) => void choose(e.currentTarget.files?.[0])} />
+      <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" aria-describedby={`${id}-h`} onChange={(e) => void choose(e.currentTarget)} />
       <p id={`${id}-h`} className="m-0 text-xs text-muted-foreground">Foto ruang, alat, atau suasana. Bukan foto pasien atau hasil perawatan.</p>
       {note && <p role="alert" className="m-0 text-sm text-destructive">{note}</p>}
       {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared photo */}

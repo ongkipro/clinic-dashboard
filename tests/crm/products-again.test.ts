@@ -145,8 +145,13 @@ describe("the request", () => {
   });
   it("a branch or a product of another clinic is refused", async () => {
     const { who } = await patient(cream);
+    const foreign = await w.as(w.BOWN, (db) => publish(db, { kind: "product", code: "PL-CRM" }, { name: "Krim Klinik Lain", tax_category: "non_object", tax_basis: "Barang", normal_price: 150_000 } as never, "Produk"));
     expect(await why(askProducts(w.app, who, key(), want(cream, 1, { branch_id: w.B.b1 })))).toBe("ERR_VERSION_CONFLICT:product_gone");
     expect(await why(askProducts(w.app, who, key(), want(key())))).toBe("ERR_VERSION_CONFLICT:product_gone");
+    expect(await why(askProducts(w.app, who, key(), want(foreign.itemId)))).toBe("ERR_VERSION_CONFLICT:product_gone");
+    expect((await page(who)).requests).toEqual([]);
+    await askProducts(w.app, who, key(), want(cream));
+    expect((await page(who)).requests).toHaveLength(1);
   });
   it("the page's own address takes it and answers in words", async () => {
     const { who } = await patient(cream);

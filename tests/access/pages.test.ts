@@ -13,8 +13,10 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { decideApproval } from "../../src/modules/approvals/approvals";
 import { publish } from "../../src/modules/catalog/catalog";
 import { setBranchPrice } from "../../src/modules/catalog/prices/prices";
+import { saveItem } from "../../src/modules/inventory/stock";
 import { setServices } from "../../src/modules/org/branches/branches";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
+import { setPackageSale } from "../../src/modules/packages/on-sale";
 import { REPORTS, type ReportId } from "../../src/modules/reporting/reports/dictionary";
 import { createHarness, type Harness, testPool } from "../rls/harness";
 
@@ -22,6 +24,7 @@ vi.mock("server-only", () => ({}));
 const gate = vi.hoisted(() => ({ pool: null as unknown, rc: null as unknown }));
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => gate.pool, requestContext: async () => gate.rc }));
 const { loadPriceList } = await import("../../src/app/(app)/katalog/harga/data");
+const { loadCatalog } = await import("../../src/app/(app)/katalog/data");
 const { loadAccessCheck, loadPolicyHead, months } = await import("../../src/app/(app)/audit/pemeriksaan-akses/data");
 
 const { KamusKpiView } = await import("../../src/app/(app)/laporan/kamus-kpi/view");
@@ -95,6 +98,7 @@ describe("pages on a real database", () => {
   }
 
   beforeAll(async () => {
+    process.env.DEPLOY_ENV = "local";
     h = await createHarness();
     app = await openAppPool({ connectionString: h.urlAs(await h.createLoginRole("", [APP_GROUP_ROLE])), max: 4 });
     owner = testPool({ connectionString: h.ownerUrl(), max: 2 });
@@ -122,6 +126,41 @@ describe("pages on a real database", () => {
       expect(await at(p, () => loadPriceList(B.b2))).toMatchObject(asked ? { kind: "choose" } : { branch: { id: A.b1 } }); // the branch of another clinic
       expect(JSON.stringify(own)).not.toMatch(/Bahan|Serum B|commission|material/i);
     }
+  });
+  it("Daftar Harga omits products with an inactive stock item and stopped packages; loadCatalog marks them stopped and reactivation restores them", async () => {
+    const T = await tenant("Klinik Stop Harga");
+    const own = await ctx(await person(T, "owner"));
+    const ph = await ctx(await person(T, "pharmacist"));
+    const fo = await person(T, "fo_cashier");
+    const mkProd = (code: string, name: string) =>
+      withTenantContext(app, own, (db) => publish(db, { kind: "product", code }, { name, tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 150_000 }, "Produk uji"));
+    const offProd = (await mkProd("P-OFF", "Serum Nonaktif")).itemId;
+    const onProd = (await mkProd("P-ON", "Serum Aktif")).itemId;
+    const plainProd = (await mkProd("P-PLN", "Serum Tanpa Stok")).itemId;
+    const offMat = (await withTenantContext(app, own, (db) =>
+      publish(db, { kind: "material", code: "M-OFF" }, { name: "Bahan Nonaktif", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan uji"))).itemId;
+    const offPkg = (await withTenantContext(app, own, (db) =>
+      publish(db, { kind: "package", code: "PK-OFF" }, { name: "Paket Dihentikan", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 900_000, installments_allowed: true } as never, "Paket uji"))).itemId;
+    const { itemId: offStockId } = await withTenantContext(app, ph, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: offProd, unit: "btl", storage: "ruang", highValue: false, active: false }));
+    await withTenantContext(app, ph, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: onProd, unit: "btl", storage: "ruang", highValue: false, active: true }));
+    await withTenantContext(app, ph, (db) => saveItem(db, crypto.randomUUID(), null, { catalogItemId: offMat, unit: "pcs", storage: "ruang", highValue: false, active: false }));
+    await withTenantContext(app, own, (db) => setPackageSale(db, crypto.randomUUID(), offPkg, false, "Tidak dijual lagi"));
+    const list = await at(fo, () => loadPriceList(T.b1));
+    expect(list.kind).toBe("ok");
+    if (list.kind === "ok") expect(list.rows.map((r) => r.code).sort()).toEqual(["P-ON", "P-PLN"]);
+    const cat = await at(fo, loadCatalog);
+    expect(cat.kind).toBe("ok");
+    if (cat.kind === "ok") {
+      expect(cat.stopped.has(offProd)).toBe(true);
+      expect(cat.stopped.has(offMat)).toBe(true);
+      expect(cat.stopped.has(offPkg)).toBe(true);
+      expect(cat.stopped.has(onProd)).toBe(false);
+      expect(cat.stopped.has(plainProd)).toBe(false);
+    }
+    await withTenantContext(app, ph, (db) => saveItem(db, crypto.randomUUID(), offStockId, { unit: "btl", storage: "ruang", highValue: false, active: true }));
+    const after = await at(fo, () => loadPriceList(T.b1));
+    expect(after.kind).toBe("ok");
+    if (after.kind === "ok") expect(after.rows.map((r) => r.code).sort()).toEqual(["P-OFF", "P-ON", "P-PLN"]);
   });
   it("Daftar Harga marks a service the branch does not offer; a branch without a list of its own marks nothing", async () => {
     const T = await tenant("Klinik Layanan");

@@ -75,6 +75,7 @@ async function victim(env: IsolationEnv): Promise<Seed> {
     const pk = await by("owner", (db) => publish(db, { kind: "package", code: `P18P-${t.slice(0, 6).toUpperCase()}` },
       { name: `Paket Koreksi ${t.slice(0, 8)}`, tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 400_000 } as never, "Baru"));
     await by("owner", (db) => setPackageContents(db, k(), pk.versionId, [{ serviceItemId: svc.itemId, count: 4 }]));
+    await env.owner.query(`insert into branch_services (tenant_id, branch_id, item_id) select $1, $2, $3 where exists (select 1 from branch_services where tenant_id = $1 and branch_id = $2) on conflict do nothing`, [t, b, svc.itemId]);
     tpl = { item: pk.itemId, service: svc.itemId, version: svc.versionId };
     templates.set(t, tpl);
   }

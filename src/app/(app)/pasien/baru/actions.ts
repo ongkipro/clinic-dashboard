@@ -25,7 +25,7 @@ import { faults } from "./fields";
 // Fields kept for a re-render after an error: never the identity number (plan r1 P1-2).
 const KEEP = ["full_name", "birth_date", "sex", "phone", "identity_type", "no_identity_reason", "religion", "occupation", "education", "marital_status", "address", "branch_id", "g_name", "g_relation", "g_phone", "g_document", "source", "inviter", "inviter_name", "inviter_may_know"];
 
-export type SearchState = { error?: string; matches?: Match[]; searched?: boolean; values?: Record<string, string> };
+export type SearchState = { error?: string; matches?: Match[]; more?: boolean; searched?: boolean; values?: Record<string, string> };
 export type RegisterState = {
   error?: string;
   // The refused inputs: name -> message (FormNotice and Field). The refusals and their rules are the same; this only locates them.
@@ -82,7 +82,7 @@ export async function searchAction(_p: SearchState, f: FormData): Promise<Search
     });
     // The query itself is never echoed back (PR-76: request body only, no logs).
     if (matches === null) return { error: by === "nik" ? "NIK terdiri dari 16 angka. Periksa lagi." : "Nomor HP belum benar. Contoh: 081234567890.", values };
-    return { matches, searched: true, values };
+    return { matches: matches.slice(0, 20), more: matches.length > 20, searched: true, values };
   } catch (e) {
     if (e instanceof EncryptionUnavailableError) return { error: COPY.keys, values };
     if (e instanceof CommandError) return { error: COPY[e.code] ?? COPY.ERR_FORBIDDEN, values };

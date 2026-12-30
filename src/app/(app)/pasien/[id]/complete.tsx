@@ -16,22 +16,25 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { NO_OCCUPATION, NOT_FILLED } from "../../../../modules/patients/empty";
 import type { PatientEdit } from "../../../../modules/patients/patients";
 import { useFocusBack } from "../_components/focus";
+import { GuardianFields } from "../_components/guardian-fields";
 import { completeAction, type EditState } from "./actions";
 import { EDUCATION, MARITAL, RELIGION } from "./labels";
 
-const two = () => ({ data: crypto.randomUUID(), nik: crypto.randomUUID() });
+const three = () => ({ data: crypto.randomUUID(), nik: crypto.randomUUID(), guardian: crypto.randomUUID() });
 
 export function CompleteData({ ctx, patient, before, missing, nik }: { ctx: RenderedContext; patient: string; before: PatientEdit; missing: string[]; nik: boolean }) {
   const [s, act, pending] = useActionState<EditState, FormData>(completeAction, {});
-  const [keys, setKeys] = useState(two);
+  const [keys, setKeys] = useState(three);
   const [seen, setSeen] = useState(0);
   if ((s.n ?? 0) !== seen) {
     setSeen(s.n ?? 0);
-    if (!s.keep) setKeys(two());
+    if (!s.keep) setKeys(three());
   }
   const at = useFocusBack(s.n ?? 0);
   if (missing.length === 0) return s.ok ? <FormNotice answer={{ ok: `${s.ok} Data pasien sudah lengkap.` }} /> : null;
   const v = s.values ?? {};
+  const needsGuardian = missing.includes("wali");
+  const hasOther = missing.some((m) => m !== "wali");
   const choice = (label: string, name: "religion" | "education" | "marital_status", map: Record<string, string>) => before[name] === NOT_FILLED && (
     <Field label={label}>
       {(c) => (
@@ -47,20 +50,32 @@ export function CompleteData({ ctx, patient, before, missing, nik }: { ctx: Rend
       <ContextFields ctx={ctx} />
       <input type="hidden" name="key" value={keys.data} />
       <input type="hidden" name="key_nik" value={keys.nik} />
+      <input type="hidden" name="key_guardian" value={keys.guardian} />
       <input type="hidden" name="patient" value={patient} />
       <input type="hidden" name="before" value={JSON.stringify(before)} />
       <div className="grid gap-1">
         <h3 className="m-0 text-sm font-semibold text-foreground">Lengkapi data pasien</h3>
         <p className={FIELD_HINT}>Tanyakan saat pasien datang. Yang belum dijawab boleh dikosongkan dan diisi nanti.</p>
       </div>
-      <div className="grid min-w-0 items-start gap-4 @min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
-        {nik && <Field label="NIK (16 angka, dari KTP atau KK)">{(c) => <FormInput {...c} lock="digitCode" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}</Field>}
-        {choice("Agama", "religion", RELIGION)}
-        {NO_OCCUPATION.includes(before.occupation) && <Field label="Pekerjaan">{(c) => <FormInput {...c} lock="letters" name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: karyawan swasta" autoComplete="off" />}</Field>}
-        {choice("Pendidikan", "education", EDUCATION)}
-        {choice("Status perkawinan", "marital_status", MARITAL)}
-        {!before.address && <Field label="Alamat (opsional)">{(c) => <input {...c} className={FIELD_INPUT} name="address" defaultValue={v.address ?? ""} maxLength={300} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>}
-      </div>
+      {needsGuardian && (
+        <div className="grid min-w-0 gap-3">
+          <div className="grid gap-1">
+            <h4 className="m-0 text-sm font-medium text-foreground">Wali</h4>
+            <p className={FIELD_HINT}>Wajib untuk pasien di bawah 18 tahun.</p>
+          </div>
+          <GuardianFields values={v} />
+        </div>
+      )}
+      {hasOther && (
+        <div className="grid min-w-0 items-start gap-4 @min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
+          {nik && <Field label="NIK (16 angka, dari KTP atau KK)">{(c) => <FormInput {...c} lock="digitCode" maxLength={16} name="nik" placeholder="Contoh: 3171012345670001" autoComplete="off" />}</Field>}
+          {choice("Agama", "religion", RELIGION)}
+          {NO_OCCUPATION.includes(before.occupation) && <Field label="Pekerjaan">{(c) => <FormInput {...c} lock="letters" name="occupation" defaultValue={v.occupation ?? ""} placeholder="Contoh: karyawan swasta" autoComplete="off" />}</Field>}
+          {choice("Pendidikan", "education", EDUCATION)}
+          {choice("Status perkawinan", "marital_status", MARITAL)}
+          {!before.address && <Field label="Alamat (opsional)">{(c) => <input {...c} className={FIELD_INPUT} name="address" defaultValue={v.address ?? ""} maxLength={300} placeholder="Masukkan alamat lengkap" autoComplete="off" />}</Field>}
+        </div>
+      )}
       <FormNotice answer={s} />
       <FormFoot><Button type="submit" variant="outline" disabled={pending} aria-disabled={pending}>Simpan Data</Button></FormFoot>
     </form>

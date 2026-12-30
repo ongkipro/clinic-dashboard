@@ -2,7 +2,7 @@
 // The point editor: many points on the drawings of face, neck and body, in one form field ("points"). Used by the plan of the doctor (points-plan.tsx) and by
 // Catat Titik yang Dikerjakan (ruang/points-form.tsx). The name of a point is proposed from the place tapped; a dose never is: a new point and a point from a
 // pattern have an empty dose. One dose may be typed for all points selected. The buttons and the position fields are the way without a pointer.
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { FormInput } from "../../../components/ui/form-input";
@@ -17,11 +17,22 @@ export type Products = { id: string; name: string }[];
 export type Place = { template: string; x: number; y: number; label: string };
 type Row = Place & { id: number; item: string; dose: string; unit: string };
 const KEEP = "tetap"; // the product of the selected points stays as it is
+const clamp = (v: number) => Math.min(1000, Math.max(0, Math.round(v)));
+
+/** Move a point within 0..1000; if its label is still the proposed placeName of the old spot, it follows to the new spot. */
+export function movedTo<T extends Place>(row: T, x: number, y: number): T {
+  const nx = clamp(x);
+  const ny = clamp(y);
+  const label = row.label === placeName(row.template, row.x, row.y) ? placeName(row.template, nx, ny) : row.label;
+  return { ...row, x: nx, y: ny, label };
+}
 
 export function PointsEditor({ products, first, patterns = [], noProducts = "" }: {
   products: Products; first: Point[]; patterns?: { id: string; name: string; points: Place[] }[]; /** said when there is no product to choose */ noProducts?: string;
 }) {
   const id = useId();
+  const hitPoint = useRef(false);
+  const dragRef = useRef<{ id: number; pointerId: number; x: number; y: number; dx: number; dy: number; moved: boolean } | null>(null); // dx, dy: from the finger to the middle of the point
   const [rows, setRows] = useState<Row[]>(() => first.map((p, i) => ({ id: i, template: p.template, x: p.x, y: p.y, label: p.label, item: p.item_id ?? "", dose: formatDose(p.dose_micro), unit: p.dose_unit })));
   const [next, setNext] = useState(first.length);
   const [template, setTemplate] = useState(first[0]?.template ?? "face_front");
@@ -50,10 +61,33 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
     setTemplate(points[0].template);
     setPattern("");
   };
+  const coords = (svg: SVGSVGElement, e: { clientX: number; clientY: number }) => {
+    const b = svg.getBoundingClientRect();
+    return { x: clamp(((e.clientX - b.left) / b.width) * 1000), y: clamp(((e.clientY - b.top) / b.height) * 1000) };
+  };
+  const startDrag = (row: Row, e: React.PointerEvent<SVGGElement>) => {
+    hitPoint.current = true;
+    setPicked(row.id);
+    e.stopPropagation(); // the sheet around the editor follows a finger too (vaul)
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = coords(e.currentTarget.ownerSVGElement!, e);
+    dragRef.current = { id: row.id, pointerId: e.pointerId, ...p, dx: row.x - p.x, dy: row.y - p.y, moved: false };
+  };
+  const moveDrag = (e: React.PointerEvent<SVGGElement>) => {
+    const d = dragRef.current;
+    if (d?.pointerId !== e.pointerId) return;
+    const p = coords(e.currentTarget.ownerSVGElement!, e);
+    if (!d.moved && Math.hypot(p.x - d.x, p.y - d.y) < 12) return;
+    d.moved = true;
+    setRows((old) => old.map((r) => (r.id === d.id ? movedTo(r, p.x + d.dx, p.y + d.dy) : r)));
+  };
+  const endDrag = (e: React.PointerEvent<SVGGElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
+  };
   const tap = (e: React.MouseEvent<SVGSVGElement>) => {
-    const b = e.currentTarget.getBoundingClientRect();
-    const at = (v: number) => Math.min(1000, Math.max(0, Math.round(v * 1000)));
-    add(at((e.clientX - b.left) / b.width), at((e.clientY - b.top) / b.height));
+    if (hitPoint.current) return;
+    const p = coords(e.currentTarget, e);
+    add(p.x, p.y);
   };
   const sel = rows.filter((r) => chosen.includes(r.id));
   const fill = () => setRows((old) => old.map((r) => (chosen.includes(r.id) ? { ...r, dose: all.dose, unit: all.unit, ...(all.item === KEEP ? {} : { item: all.item }) } : r)));
@@ -69,11 +103,18 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
         <div className="grid min-w-0 gap-2">
           <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-map`} className={FIELD_LABEL}>Gambar</label>
             <FormSelect id={`${id}-map`} value={template} onValueChange={setTemplate}>{Object.entries(MAP_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</FormSelect></div>
-          <svg viewBox="0 0 1000 1000" role="img" aria-label={`${MAP_LABEL[template]}: ${rows.filter((r) => r.template === template).length} titik`} onClick={tap} className={`${DRAWING} max-w-[22rem] cursor-crosshair`}>
+          <svg viewBox="0 0 1000 1000" role="img" aria-label={`${MAP_LABEL[template]}: ${rows.filter((r) => r.template === template).length} titik`}
+            onPointerDownCapture={() => { hitPoint.current = false; }} onClick={tap} className={`${DRAWING} max-w-[22rem] cursor-crosshair`}>
             <Outline template={template} />
-            {rows.map((r, i) => r.template === template && <Dot key={r.id} x={r.x} y={r.y} n={i + 1} picked={r.id === picked || chosen.includes(r.id)} />)}
+            {rows.map((r, i) => r.template === template && (
+              <g key={r.id} data-point={r.id} style={{ touchAction: "none" }} className="cursor-grab active:cursor-grabbing"
+                onPointerDown={(e) => startDrag(r, e)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+                {r.id === picked && <circle cx={r.x} cy={r.y} r="40" fill="transparent" />}
+                <Dot x={r.x} y={r.y} n={i + 1} picked={r.id === picked || chosen.includes(r.id)} />
+              </g>
+            ))}
           </svg>
-          <p className="m-0 text-xs text-muted-foreground">{`Ketuk gambar untuk menambah titik.${products.length ? "" : noProducts}`}</p>
+          <p className="m-0 text-xs text-muted-foreground">{`Ketuk gambar untuk menambah titik. Geser titik untuk memindahkannya.${products.length ? "" : noProducts}`}</p>
           <Button type="button" variant="outline" onClick={() => add(500, 500)}>Tambah Titik</Button>
       {patterns.length > 0 && (
         <div className="grid min-w-0 content-start gap-1"><label htmlFor={`${id}-pt`} className={FIELD_LABEL}>Pola titik</label>
@@ -141,7 +182,10 @@ export function PointsEditor({ products, first, patterns = [], noProducts = "" }
                       <div className="grid min-w-0 grid-cols-2 gap-2 pt-1">
                         {(["x", "y"] as const).map((k) => (
                           <div key={k} className="grid min-w-0 content-start gap-1"><label htmlFor={f(k)} className={FIELD_LABEL}>{k === "x" ? "Dari kiri (0 sampai 1000)" : "Dari atas (0 sampai 1000)"}</label>
-                            <FormInput id={f(k)} lock="digits" maxLength={4} value={r[k]} onChange={(e) => set(r.id, { [k]: Math.min(1000, Number(e.target.value) || 0) })} /></div>
+                            <FormInput id={f(k)} lock="digits" maxLength={4} value={r[k]} onChange={(e) => {
+                              const v = Number(e.target.value) || 0;
+                              setRows((old) => old.map((row) => (row.id === r.id ? movedTo(row, k === "x" ? v : row.x, k === "y" ? v : row.y) : row)));
+                            }} /></div>
                         ))}
                       </div>
                     </Disclosure>

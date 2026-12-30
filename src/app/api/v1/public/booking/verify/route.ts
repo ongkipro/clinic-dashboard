@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   if (!intentToken || publicBookingIntentRef(intentToken) !== ref) {
     const done = verifyBookingCookiePayload<{ slug?: string; intent?: string }>(request.cookies.get(CONFIRM_COOKIE)?.value);
     if (INTENT_REF_RE.test(ref) && done?.slug === slug && done.intent === ref) return redirectTo(`selesai=1&intent=${ref}`);
-    return redirectTo(`langkah=2&galat=sesi_berakhir&${choices}`);
+    return redirectTo(`langkah=2&galat=sesi_berakhir&${bookingChoices(form)}`);
   }
   const step4 = (code: string, left?: number) =>
     redirectTo(`langkah=4&galat=${code}${left ? `&sisa=${left}` : ""}&intent=${ref}&${bookingChoices(form, ["layanan", "cabang", "dokter", "tanggal", "mulai"])}`);
@@ -93,10 +93,10 @@ export async function POST(request: NextRequest) {
       return step4("otp_salah", res.attemptsRemaining);
     }
     if (res.state === "otp_expired") {
-      return clearIntentCookies(redirectTo("langkah=1&galat=otp_kedaluwarsa"));
+      return clearIntentCookies(redirectTo(`langkah=2&galat=otp_kedaluwarsa&${bookingChoices(form)}`));
     }
     if (res.state === "otp_locked") {
-      return clearIntentCookies(redirectTo("langkah=1&galat=otp_terkunci"));
+      return clearIntentCookies(redirectTo(`langkah=2&galat=otp_terkunci&${bookingChoices(form)}`));
     }
     if (res.state === "inactive") {
       return clearIntentCookies(redirectTo("langkah=1&galat=tidak_tersedia"));
@@ -125,6 +125,7 @@ export async function POST(request: NextRequest) {
         code,
         status: res.state,
         mulai: res.startsAt,
+        ...(res.endsAt ? { akhir: res.endsAt } : {}),
         ...(res.state === "held" && res.holdUntil ? { tahan: res.holdUntil } : {}),
         ...names,
         ...(page ? { halaman: page } : {}),

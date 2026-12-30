@@ -41,4 +41,9 @@ fi
 if docker run --rm --entrypoint sh "$image" -c 'find / -xdev -name ".env*" -not -path "/proc/*" 2>/dev/null | grep -q .'; then
   echo ".env found in image" >&2; exit 1
 fi
+sc_rc=0
+sc_out="$(docker run --rm -e DATABASE_URL=unused "$image" node /app/migrate/worker/db/storage-confirm.js 2>&1)" || sc_rc=$?
+if [ "$sc_rc" != "1" ] || ! grep -q "APP_RELEASE_DIGEST" <<<"$sc_out"; then
+  echo "storage-confirm image check failed (rc=$sc_rc): $sc_out" >&2; exit 1
+fi
 echo "IMAGE CHECK PASSED ($applied migrations)"

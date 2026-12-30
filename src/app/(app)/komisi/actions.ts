@@ -72,6 +72,7 @@ const REASON: Record<string, string> = {
   period: "Pilih bulan.",
   period_in_future: "Bulan ini belum bisa dibuka.",
   decided: "Piutang ini sudah diputuskan. Muat ulang halaman.",
+  debt_changed: "Sisa utang staf ini baru saja berubah di layar lain. Periksa sisa terbaru sebelum mencatat keputusan lagi.",
   debt_amounts: "Isi nominal yang diterima, yang dihapuskan, atau keduanya.",
   debt_method: "Pilih cara uang diterima.",
   debt_reference: "Isi nomor bukti: huruf, angka, titik, garis miring atau strip, paling banyak 40 karakter.",
@@ -117,7 +118,7 @@ async function run<R>(p: KomisiState, f: FormData, fn: (db: Db, key: string) => 
     // Unknown outcome: keep n (and so the form's key) so a retry replays (HYG-AUDIT-2 review MINOR-4).
     if (!known(e)) return { ...p, error: message(e), ok: undefined, values: keep(f), n: p.n ?? 0 };
     // the page shows the new amounts, or the days that may be picked today, beside the answer
-    if (["amounts_changed", "pay_date", "tax_changed"].includes((e as { reason?: string }).reason ?? "")) revalidatePath("/komisi", "layout");
+    if (["amounts_changed", "pay_date", "tax_changed", "debt_changed"].includes((e as { reason?: string }).reason ?? "")) revalidatePath("/komisi", "layout");
     return next(p, { error: message(e), values: keep(f) });
   }
   revalidatePath("/komisi", "layout");
@@ -187,7 +188,9 @@ export async function decideDebtAction(p: KomisiState, f: FormData): Promise<Kom
   if (collected > 0 && !isCalendarDate(receivedOn)) return stay(p, { error: "Isi tanggal terima.", values: keep(f) });
   if (collected > 0 && !reference) return stay(p, { error: REASON.debt_reference, values: keep(f) });
   if ((waived > 0 || reason) && (reason.length < 3 || reason.length > 500)) return stay(p, { error: "Tulis alasan (3 sampai 500 huruf).", values: keep(f) });
-  return run(p, f, (db, key) => decideStaffDebt(db, key, id, { collected, waived, method: method as DebtMethod, receivedOn, reference, reason }), () => ({ go: `/komisi/piutang/${id}?diputuskan=1` }));
+  const seen = f.has("seen") ? wholeOf(str(f, "seen")) : undefined;
+  if (seen !== undefined && !Number.isSafeInteger(seen)) return stay(p, { error: COPY.ERR_VERSION_CONFLICT, values: keep(f) });
+  return run(p, f, (db, key) => decideStaffDebt(db, key, id, { collected, waived, method: method as DebtMethod, receivedOn, reference, reason }, seen), () => ({ go: `/komisi/piutang/${id}?diputuskan=1` }));
 }
 
 // ── Koreksi Pelaksana (0255) ──

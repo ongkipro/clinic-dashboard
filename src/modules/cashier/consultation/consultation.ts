@@ -66,6 +66,15 @@ export type WaiverComplaint = { id: string; resolved_at: string; branch_id: stri
 export const listControls = (db: pg.ClientBase, patientId: string) =>
   call(async () => (await db.query(`select control_list($1) as r`, [patientId])).rows[0].r as { patient_id: string; controls: Control[]; complaints: WaiverComplaint[] });
 
+// Keep each input id: control_list returns the survivor's id for a merged patient.
+export async function controlsByPatient(db: pg.ClientBase, patientIds: string[]) {
+  type List = Awaited<ReturnType<typeof listControls>>;
+  if (!patientIds.length) return new Map<string, List>();
+  const { rows } = await call(() => db.query<{ id: string; r: List }>(
+    `select id, control_list(id) as r from unnest($1::uuid[]) as p(id)`, [[...new Set(patientIds)]]));
+  return new Map(rows.map(({ id, r }) => [id, r]));
+}
+
 export type ControlLine = {
   line_id: string; item: string; bought_on: string; branch_id: string; branch_name: string; here: boolean; number: string | null; allowed: number; left: number; until: string; moments: string[];
   controls: { id: string; control_date: string; valid_until: string; state: Control["state"]; moved: boolean }[];

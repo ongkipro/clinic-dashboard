@@ -359,7 +359,7 @@ const SHORT: Record<string, { item?: string; tab?: string }> = {
   kampanye: { item: "Kampanye & Promo", tab: "Kampanye" },
   "ringkasan-keuangan": { tab: "Ringkasan" },
   kewajiban: { item: "Piutang & Kewajiban" },
-  biaya: { item: "Biaya & Kas Kecil" },
+  biaya: { item: "Biaya & Kas Kecil", tab: "Biaya Operasional" },
   "buku-besar": { item: "Buku Besar", tab: "Buku Besar" },
   "rekap-komisi": { item: "Komisi", tab: "Rekap" },
   "audit-internal": { item: "Audit" },

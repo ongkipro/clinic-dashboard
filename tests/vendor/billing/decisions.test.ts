@@ -595,4 +595,20 @@ describe("V3: the clinic withholds PPh 23", () => {
     await paidBy(paid.inv, paid.total, plus(TODAY, -1));
     expect(await choose(paid.cl, paid.inv)).toMatchObject({ amount: paid.held });
   });
+  it("two tabs: Bayar from a stale page refuses when payable changed without calling the provider; replay still returns the attempt", async () => {
+    const { cl, inv, total } = await bill();
+    const { amount: withheld } = await choose(cl, inv);
+    const ctx = await resolveContext(app, cl.ownerAcc, { tenantId: cl.tenantId, actingRole: "owner" });
+    const port = mockAutolarisPort();
+    expect(await code(bayar(app, unbound, ctx, port, { key: crypto.randomUUID(), invoiceId: inv, channel: "VABNI", payer: PAYER, seen: total }))).toBe("ERR_VERSION_CONFLICT:payable_changed");
+    expect(port.count("create")).toBe(0);
+    expect((await h.admin.query(`select count(*)::int n from vendor_payment_attempts where invoice_id = $1`, [inv])).rows[0].n).toBe(0);
+    const key = crypto.randomUUID();
+    const ok = await bayar(app, unbound, ctx, port, { key, invoiceId: inv, channel: "VABNI", payer: PAYER, seen: total - withheld });
+    expect(ok).toMatchObject({ state: "pending", replayed: false });
+    expect(port.count("create")).toBe(1);
+    const replay = await bayar(app, unbound, ctx, port, { key, invoiceId: inv, channel: "VABNI", payer: PAYER, seen: total });
+    expect(replay).toMatchObject({ attemptId: ok.attemptId, replayed: true });
+    expect(port.count("create")).toBe(1);
+  });
 });

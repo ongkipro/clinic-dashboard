@@ -3,6 +3,7 @@
 import { PrintDocument } from "../../../components/print/print-document";
 import type { PrescriptionCopy } from "../../../modules/pharmacy/copy";
 import { amount, when } from "../ruang/sisa/labels";
+import { dayAt } from "../branch-time";
 import { date, rxNumber } from "./labels";
 import { handedText } from "./rx-model";
 
@@ -15,17 +16,17 @@ export const missingOn = (c: PrescriptionCopy): string[] => [
   !c.birth_date && "tanggal lahir pasien", !c.patient_address && "alamat pasien", c.weight_kg === null && needsWeight(c.age, c.items) && "berat badan pasien",
 ].filter((x): x is string => !!x);
 
-export function RxPrint({ c, title }: { c: PrescriptionCopy; title: string }) {
+export function RxPrint({ c, title, tz }: { c: PrescriptionCopy; title: string; tz: string }) {
   const doctor = c.role === "doctor";
   const handed = !doctor || c.items.some((i) => Number(i.handed_quantity ?? 0) > 0);
   const patient = [`${c.patient.name}${c.patient.mrn ? ` (${c.patient.mrn})` : ""}`, c.birth_date ? `lahir ${date(c.birth_date)}` : `lahir ${BLANK}`, c.age !== null && `${c.age} tahun`, c.sex === "male" ? "laki-laki" : "perempuan"].filter(Boolean).join(", ");
   return (
     <PrintDocument clinic={c.clinic} legal={c.legal} branch={c.branch} address={[c.address ?? BLANK, `Telepon: ${c.phone ?? BLANK}`, `Izin klinik: ${c.licence_number ?? BLANK}`].join(" · ")} title={title}
-      signatures={[doctor ? { role: `Dokter, SIP ${c.prescriber_sip ?? BLANK}`, name: c.prescriber ?? undefined } : { role: `Apoteker, SIPA ${c.pharmacist_sipa ?? BLANK}`, name: c.pharmacist }]} printedBy={c.pharmacist} printedAt={when(c.printed_at)}>
+      signatures={[doctor ? { role: `Dokter, SIP ${c.prescriber_sip ?? BLANK}`, name: c.prescriber ?? undefined } : { role: `Apoteker, SIPA ${c.pharmacist_sipa ?? BLANK}`, name: c.pharmacist }]} printedBy={c.pharmacist} printedAt={when(c.printed_at, tz)}>
       <table>
         <tbody>
           <tr><th scope="row">Nomor resep</th><td>{rxNumber(c.id)}</td></tr>
-          <tr><th scope="row">Tanggal resep</th><td>{date(c.signed_at)}</td></tr>
+          <tr><th scope="row">Tanggal resep</th><td>{dayAt(c.signed_at, tz)}</td></tr>
           <tr><th scope="row">Dokter</th><td>{`${c.prescriber ?? BLANK}, SIP ${c.prescriber_sip ?? BLANK}`}</td></tr>
           <tr><th scope="row">Pasien</th><td>{patient}</td></tr>
           <tr><th scope="row">Alamat pasien</th><td>{c.patient_address ?? BLANK}</td></tr>

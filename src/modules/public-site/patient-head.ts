@@ -26,11 +26,14 @@ export async function patientSite(db: pg.Pool, slug: string | null): Promise<Pat
   const site = await resolvePublicSiteBySlug(slug, db);
   if (site.state !== "published") return null;
   const file = site.dto.logo?.split("/").pop();
-  const image = file ? await readPublicMedia(db, slug, file).catch(() => null) : null; // a missing picture never closes her page
-  const main = (await resolveHostName({ kind: "sub", name: slug }, db))?.main;
+  const [image, host] = await Promise.all([
+    file ? readPublicMedia(db, slug, file, undefined, LOGO_MAX).catch(() => null) : null, // a missing picture never closes her page
+    resolveHostName({ kind: "sub", name: slug }, db),
+  ]);
+  const main = host?.main;
   return {
     origin: main ? siteUrl(main, "/").slice(0, -1) : null,
-    logo: image && image.bytes.length <= LOGO_MAX ? `data:${image.contentType};base64,${image.bytes.toString("base64")}` : null,
+    logo: image ? `data:${image.contentType};base64,${image.bytes.toString("base64")}` : null,
     mood: site.look.mood, accent: site.look.accent, line: site.dto.oneLine,
     branches: site.dto.sections.branches ? site.dto.branches.map((b) => ({ name: b.name, address: b.address, whatsapp: b.whatsapp })) : null,
   };
@@ -39,8 +42,8 @@ export async function patientSite(db: pg.Pool, slug: string | null): Promise<Pat
 /** The address of Buat Janji, or null while the clinic's site takes no booking online or no code can be sent. */
 export async function openBooking(db: pg.Pool, slug: string | null): Promise<string | null> {
   if (!slug) return null;
-  const catalog = await getPublicBookingCatalog(db, slug);
-  if (catalog.state !== "open" || catalog.treatments.length === 0 || !(await onlineBookingOpen(slug, db))) return null;
+  const [catalog, canBook] = await Promise.all([getPublicBookingCatalog(db, slug), onlineBookingOpen(slug, db)]);
+  if (catalog.state !== "open" || catalog.treatments.length === 0 || !canBook) return null;
   const main = (await resolveHostName({ kind: "sub", name: slug }, db))?.main;
   return main ? siteUrl(main, "/booking") : null;
 }

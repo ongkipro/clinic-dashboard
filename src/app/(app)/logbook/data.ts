@@ -7,12 +7,13 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { branchOf, listBranches } from "../../../modules/org/branches/branches";
 import { incidentPatientOptions, logbookOverview, type LogbookKind, type LogbookOverview, type PatientOption } from "../../../modules/safety/safety";
+import { branchZones } from "../active-zone";
 import { KIT_OPENERS, READERS, WIDE } from "./labels";
 
 export type LogbookPage =
   | { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" }
   | { kind: "choose"; branches: { id: string; name: string }[] } // "Semua Cabang": the page asks which one
-  | { kind: "ok"; ctx: RenderedContext; branch: { id: string; name: string }; branches: { id: string; name: string }[]; wide: boolean; ov: LogbookOverview;
+  | { kind: "ok"; ctx: RenderedContext; branch: { id: string; name: string }; tz: string; branches: { id: string; name: string }[]; wide: boolean; ov: LogbookOverview;
       // the patients of the last 7 days, for "Kit Dibuka" only
       patients: PatientOption[] };
 
@@ -31,8 +32,9 @@ export async function loadLogbook(cabang: string | undefined, kind: LogbookKind,
       if (branches.length > 1 && !branch) return { kind: "choose" as const, branches };
       if (!branch) return { kind: "no-branch" as const };
       const ov = await logbookOverview(db, branch.id, kind, page);
+      const tz = (await branchZones(db))(branch.id);
       const patients = kind === "emergency_kit" && KIT_OPENERS.has(c.actingRole) ? await incidentPatientOptions(db, branch.id) : [];
-      return { kind: "ok" as const, ctx: renderedContext(c), branch, branches, wide, ov, patients };
+      return { kind: "ok" as const, ctx: renderedContext(c), branch, tz, branches, wide, ov, patients };
     });
   } catch (e) {
     if (e instanceof CommandError && (e.code === "ERR_FORBIDDEN" || e.code === "ERR_NOT_FOUND")) return { kind: "forbidden" };

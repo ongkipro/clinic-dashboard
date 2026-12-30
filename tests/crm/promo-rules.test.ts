@@ -377,8 +377,20 @@ describe("P27 BERHENTI and STOP", () => {
   });
 });
 
+const born = (years: number, days = 0, now = Date.now()) => {
+  const d = new Date(wibDay(new Date(now + days * 86_400_000)));
+  const month = d.getUTCMonth();
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  if (d.getUTCMonth() !== month) d.setUTCDate(0); // 29 February becomes 28 February
+  return d.toISOString().slice(0, 10);
+};
+
 describe("P27 under 18", () => {
-  const born = (y: number, days = 0) => { const d = new Date(Date.now() + days * 86_400_000); return `${d.getUTCFullYear() - y}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`; };
+  it("uses valid birth dates even when today or ten days ago was 29 February in Jakarta", () => {
+    expect(born(17, 0, Date.parse("2028-03-01T00:05:00+07:00"))).toBe("2011-03-01");
+    expect(born(17, 0, Date.parse("2028-02-29T12:00:00+07:00"))).toBe("2011-02-28");
+    expect(born(18, -10, Date.parse("2028-03-10T12:00:00+07:00"))).toBe("2010-02-28");
+  });
   it("a 17-year-old cannot give the consent and gets no promo, whoever agreed; at 18 the own consent replaces the old one", async () => {
     const young = await patient(A, "Pasien Tujuh Belas", born(17));
     expect(await consent(young)).toMatchObject({ ok: false, code: "under_age" });
@@ -478,12 +490,14 @@ describe("P27 refill", () => {
     await runAutomationScan(worker, wib(1055, 9)); // 1000 + 60 - 5
     expect(await scenarios(two)).toEqual(["isi_ulang"]);
     expect([await scenarios(rx), await scenarios(med)]).toEqual([[], []]);
-    // ended now: the value of the day still counts for what was handed before; nothing for a handover before the first value
+    // Scan on the exact day a 30-day supply would be due (30 - 5), even before 07:00 WIB.
     const early = await go("Pasien Sebelum Aturan");
-    await handed(early, cream, new Date(Date.now() - 25 * 86_400_000));
-    const at = new Date(); at.setUTCHours(3, 0, 0, 0);
+    const at = new Date(`${wibDay(new Date())}T10:00:00+07:00`);
+    const handover = await handed(early, cream, new Date(at.getTime() - 25 * 86_400_000));
+    const due = await h.admin.query(`select ((handed_at at time zone 'Asia/Jakarta')::date + 25)::text as day from dispensings where id = $1`, [handover]);
+    expect(due.rows).toEqual([{ day: wibDay(at) }]);
     await runAutomationScan(worker, at);
-    expect(await scenarios(early)).toEqual([]);
+    expect(await scenarios(early)).toEqual([]); // the first supply rule was set after this handover
     expect(await as(PH, (db) => refillDays(db, si))).toEqual({ allowed: true, can_set: true, days: 30 });
   });
 
@@ -559,8 +573,7 @@ describe("P27 repairs", () => {
   });
 
   it("at 18 the patient signs the care notice again; an adult's care notice still cannot be ended", async () => {
-    const birth = (y: number, d: number) => new Date(Date.UTC(new Date().getUTCFullYear() - y, new Date().getUTCMonth(), new Date().getUTCDate() + d)).toISOString().slice(0, 10);
-    const [grown, young, adult] = [await patient(A, "Pasien Baru Dewasa", birth(18, -10)), await patient(A, "Pasien Masih Anak", birth(16, 0)), await patient(A, "Pasien Dewasa Lama")];
+    const [grown, young, adult] = [await patient(A, "Pasien Baru Dewasa", born(18, -10)), await patient(A, "Pasien Masih Anak", born(16)), await patient(A, "Pasien Dewasa Lama")];
     const care = (await as(OWN, (db) => publishConsentText(db, { purpose: "care_notice", body: "Pemberitahuan layanan." }))).id;
     const grant = (pt: string) => as(FO, (db) => grantConsent(db, key(), { patientId: pt, purpose: "care_notice", textId: care, channel: "in_person" }));
     await h.admin.query("set session_replication_role = replica");

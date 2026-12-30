@@ -10,6 +10,7 @@
 # every other secret is set once in Coolify's environment panel.
 #
 # Order: postgres (healthy) -> migrate (runs migrations, creates the login roles, exits 0) -> app.
+# `logging` on every service: at most 100 MB per container; Docker keeps logs only as long as the container lives.
 services:
   postgres:
     image: postgres:16.15-bookworm
@@ -29,6 +30,7 @@ services:
       timeout: 3s
       retries: 30
     shm_size: 256mb
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
   # One-shot: migrations (owner role) then the five login roles the app connects with (deploy/staging/roles.sh).
@@ -62,6 +64,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     # Coolify: do not count this one-shot service in the application's health.
     labels:
       - coolify.exclude_from_hc=true
@@ -164,6 +167,7 @@ services:
       resources:
         limits:
           memory: 2g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
   # Background worker scheduler (DEL-4, OBS-3, T-122, T-126): reuses the exact built app image,
@@ -229,6 +233,7 @@ services:
       resources:
         limits:
           memory: 512m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
 volumes:

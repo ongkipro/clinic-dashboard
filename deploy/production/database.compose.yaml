@@ -8,6 +8,7 @@
 # PostgreSQL 16 with pgBackRest (ops/pgbackrest, H-07, DR-1): WAL archived to every configured repository. repo1 = the local
 # volume below; repo2 = the off-server Biznet Gio bucket, configured in a host file readable only by uid 999 (postgres in the
 # image), mounted into conf.d (its S3 key and cipher pass never enter Coolify, deploy/object-storage.md). Scheduled backups: backup.sh via Coolify scheduled tasks (README).
+# `logging` on every service: at most 100 MB per container; Docker keeps logs only as long as the container lives.
 services:
   postgres:
     build: ops/pgbackrest
@@ -44,6 +45,7 @@ services:
       resources:
         limits:
           memory: 3g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     restart: unless-stopped
 
 networks:

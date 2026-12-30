@@ -15,7 +15,7 @@ import { type CredentialProof, credentialProofs } from "../licences/alone";
 import { type Credential, type Decidable, decidable, listCredentials } from "../licences/licences";
 import { type PendingRoleRequest, pendingRoleRequests, waitingOwnerGrants } from "../roles/roles";
 import { type LeavingCount, leavingCounts, leftNow, type LeftWork, leftWork, staffOptions } from "./leaving";
-import { adminMayTouch, CLINICAL_ROLES, consentableDoctor, type EarlierTime, earlierTimes, type InvitationRow, invitationsToShow, listInvitations, listStaff, manageableSessions, openReturn, type StaffContact, staffContact, type StaffRow } from "./staff";
+import { adminMayTouch, CLINICAL_ROLES, consentableDoctor, type EarlierTime, earlierTimes, type InvitationRow, invitationsToShow, listInvitations, listStaff, manageableSessions, type NameChange, openReturn, type StaffContact, staffContact, staffNameHistory, type StaffRow } from "./staff";
 import { credentialFiles } from "../licences/files";
 
 // T-050 (plan r1 P2-1): clinical roles, and the staff a branch-scoped viewer (manager, facility head) may
@@ -164,6 +164,7 @@ export type StaffDetail =
       files: Record<string, string>; // permits with a file: its name
       back: { startOn: string } | null; // somebody who left, with an open invitation to come back
       earlier: EarlierTime[]; // Owner, Admin Pusat: when they worked here before
+      names: NameChange[]; // Owner, Admin Pusat (for staff they may manage): name correction history (0665)
       clinicalBranchIds: string[]; // where the staff member holds a clinical role (a permit's branch choices)
     };
 
@@ -211,6 +212,7 @@ export async function loadStaffDetail(staffId: string): Promise<StaffDetail> {
       contact: role === "facility_head" ? null : await staffContact(db, staffId),
       back: sessions !== null && !staff.active ? await openReturn(db, staffId) : null,
       earlier: admin ? await earlierTimes(db, staffId) : [],
+      names: sessions !== null ? await staffNameHistory(db, staffId) : [],
       canRecord: admin && staff.active,
       canEnd: role === "facility_head" || role === "owner",
       clinicalBranchIds: staff.roles.filter((r) => CLINICAL_ROLES.includes(r.role)).flatMap((r) => r.branchIds),

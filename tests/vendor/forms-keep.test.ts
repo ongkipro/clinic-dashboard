@@ -76,6 +76,17 @@ it("Ubah status saves without a reload, empties only its note, and names the sta
   expect(sent[1]).toMatchObject({ state: "demo", expected: "dihubungi" });
 });
 
+it.each([
+  ["baru", "Menunggu telepon", "Catatan disimpan."],
+  ["dihubungi", "", "Status disimpan."],
+])("the demo form acknowledges only what changed (%s), until another edit", async (state, note, message) => {
+  const view = () => page(StateForm, { id: "a", state: "baru" });
+  await submit(view(), { state, note });
+  expect(words(view())).toContain(message);
+  (view().find((e) => e.type === "form")!.props.onChange as () => void)();
+  expect(words(view())).not.toContain("disimpan.");
+});
+
 it("Tindak lanjut saves without a reload and sends what this form saw or saved last", async () => {
   const P = { id: "a", staff: [{ id: "s1", name: "Rani" }], today: "2026-12-28", latest: "2027-12-28" };
   await submit(page(FollowForm, { ...P, on: null, assigned: null }), { on: "2026-12-30", who: "s1" });
