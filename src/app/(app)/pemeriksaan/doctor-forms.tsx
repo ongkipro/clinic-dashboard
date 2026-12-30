@@ -91,7 +91,7 @@ export function useDoctorSheet({ ctx, visit, name, doctor, doctors, give = false
             </div>
             <div className="grid min-w-0 gap-1.5">
               <label htmlFor={`${id}-r`} className={FIELD_LABEL}>Alasan (opsional)</label>
-              <input id={`${id}-r`} name="reason" minLength={3} maxLength={200} autoComplete="off" className={FIELD_INPUT} />
+              <input id={`${id}-r`} name="reason" minLength={3} maxLength={200} autoComplete="off" placeholder="Contoh: jadwal bentrok" className={FIELD_INPUT} />
             </div>
             {s.error && <FormNotice answer={s} />}
             <SheetButtons save={give ? "Serahkan" : "Simpan"} />

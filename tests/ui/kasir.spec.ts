@@ -530,6 +530,7 @@ try {
     await ask.p.waitForTimeout(250);
     await measure(ask.p, `diskon-ditolak-${w}`, `diskon-ditolak-${w}`);
   }
+  await half.getByLabel("Jumlah EDC").click(); // as a person does: until the next press, layer-press.ts lets a sent button rest when its words change
   await half.getByLabel("Jumlah EDC").fill("455000");
   await half.getByRole("button", { name: "Terima Rp455.000" }).click();
   await ask.p.getByRole("region", { name: "Pembayaran diterima" }).waitFor();

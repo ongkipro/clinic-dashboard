@@ -537,7 +537,8 @@ describe("step 2 opens on a free date (P22)", () => {
   });
 
   it("far ahead it says that booking may not be open yet, and past the widest window (90 days) no next week is offered", async () => {
-    const at = (n: number) => render({ layanan: "facial-oksigen", cabang: "dago", tanggal: day(n) });
+    // counted from the day of the branch: from 23.00 WIB on it is tomorrow there
+    const at = (n: number) => render({ layanan: "facial-oksigen", cabang: "dago", tanggal: addDays(todayIn("Asia/Makassar"), n) });
     expect(await at(84)).toContain("Janji online mungkin belum dibuka untuk tanggal sejauh ini.");
     expect((await at(83)).includes("Lihat minggu berikutnya")).toBe(true); // day 90 is the last one a clinic can open
     expect(await at(84)).not.toContain("Lihat minggu berikutnya");

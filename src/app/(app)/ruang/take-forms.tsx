@@ -66,7 +66,7 @@ export function HandForm({ ctx, visit, name, people, me }: { ctx: RenderedContex
             {people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </FormSelect>
         )}</Field>
-        <Field label="Pesan untuk rekan" optional help="Hanya terlihat di Ruang Tindakan. Paling banyak 200 huruf.">{(c) => <textarea {...c} name="note" maxLength={200} rows={3} defaultValue={typed("note")} className={FIELD_TEXTAREA} />}</Field>
+        <Field label="Pesan untuk rekan" optional help="Hanya terlihat di Ruang Tindakan. Paling banyak 200 huruf.">{(c) => <textarea {...c} name="note" maxLength={200} rows={3} placeholder="Contoh: masker dibuka pukul 14.30" defaultValue={typed("note")} className={FIELD_TEXTAREA} />}</Field>
       </>
     )}</PaperSheet>
   );
