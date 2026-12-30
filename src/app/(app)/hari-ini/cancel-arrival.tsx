@@ -46,7 +46,7 @@ export function useCancelArrival({ ctx, id, label, back }: { ctx: RenderedContex
         const el = back();
         (s.ok && rowName(el) || el)?.focus();
       }}>
-        <form onSubmit={(e) => { e.preventDefault(); if (pending) return; const f = new FormData(e.currentTarget); startTransition(() => act(f)); }} aria-label={`Batalkan kedatangan ${label}`} className="grid min-w-0 gap-4">
+        <form method="post" onSubmit={(e) => { e.preventDefault(); if (pending) return; const f = new FormData(e.currentTarget); startTransition(() => act(f)); }} aria-label={`Batalkan kedatangan ${label}`} className="grid min-w-0 gap-4">
           <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><input type="hidden" name="id" value={id} />
           <AlertDialogHeader>
             <AlertDialogTitle>{`Batalkan kedatangan ${label}?`}</AlertDialogTitle>
