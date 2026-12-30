@@ -260,6 +260,8 @@ try {
   // Without a slot the button stays in reach, says what is missing and sends nothing (the server's own refusal: tests/ui/a15-clinic.test.ts).
   const save = cs.p.getByRole("button", { name: "Simpan Janji" });
   const missing = () => save.evaluate((b: Element) => (b.getAttribute("aria-disabled") === "true" ? document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "" : "can be pressed"));
+  // The page reads by itself what the patient already has, as a POST (jadwal/baru/ahead-action.ts): it has answered before the press is counted.
+  await cs.p.locator("main:visible [data-slot=patient-ahead]").waitFor();
   let sent = 0;
   const count = (r: { method(): string; url(): string }) => { if (r.method() === "POST" && r.url().startsWith(`${BASE}/lead/`)) sent++; };
   cs.p.on("request", count);

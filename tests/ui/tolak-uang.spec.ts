@@ -6,7 +6,7 @@ import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
-import { loaded } from "./support/loaded.ts";
+import { hydrated, loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -132,6 +132,7 @@ step("medicine_unclear", async () => {
   const p = await as("fo");
   await go(p, `/kasir/kunjungan/${seed.unclear}`);
   // as a page that was opened before the doctor prescribed: the same product added by hand, without the name of its prescription
+  await hydrated(p, 'input[name^="rx:"]'); // before that React draws the form anew and puts the names back
   await p.locator('input[name^="rx:"]').evaluateAll((all: Element[]) => all.forEach((x) => x.remove()));
   await press(p, p, "Terbitkan Tagihan");
   await reads(p, "a medicine prescribed twice, billed by hand: not guessed", "Obat ini ada lebih dari satu di kunjungan ini", "8-obat-ganda");

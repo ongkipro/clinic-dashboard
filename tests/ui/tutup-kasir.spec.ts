@@ -177,7 +177,8 @@ try {
   await measure(fo.p, "shift-count-error-1440", "shift-count-error-1440");
   await f.getByLabel("Uang tunai di laci (Rp)").fill("480000");
   const typed = await f.innerText();
-  flow.push(["typing the count says nothing about a difference", !/Selisih|Rp\d/.test(typed)]);
+  // the field repeats what was typed (tests/ui/money-fields.test.ts); no other amount stands in the form
+  flow.push(["typing the count says nothing about a difference: the only amount is the typed one", !/Selisih/.test(typed) && (typed.match(/Rp\s*[\d.]+/g) ?? []).join() === "Rp480.000"]);
   // billing the named visit, then back
   await fo.p.getByRole("link", { name: "Tagih Dewi Lestari" }).click();
   await fo.p.waitForURL(`${BASE}/kasir/kunjungan/${seed.visit}`);
