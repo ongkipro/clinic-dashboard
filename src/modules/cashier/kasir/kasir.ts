@@ -191,6 +191,15 @@ export const kasirInvoice = (db: pg.ClientBase, invoiceId: string) =>
     return (await db.query(`select kasir_invoice_get($1) as r`, [invoiceId])).rows[0].r as KasirInvoice;
   });
 
+/** What payment_receive takes on this bill now: the figure of kasir_payable (0096), so without the lines whose discount still waits. The app role may not call
+ *  that function; the same rows are read here, on the server, and tests/cashier/discounts.test.ts holds the two equal. */
+export async function payableNow(db: pg.ClientBase, i: KasirInvoice): Promise<number> {
+  const waiting = i.lines.filter((l) => l.discount_requested != null);
+  if (i.state !== "issued" || waiting.length === 0) return i.outstanding;
+  const off = (await db.query<{ id: string; off: string }>(`select id, cancelled_amount + receivable_amount as off from invoice_lines where id = any($1::uuid[])`, [waiting.map((l) => l.id)])).rows;
+  return waiting.reduce((n, l) => n - Math.max(0, Number(l.line_total) - Number(off.find((x) => x.id === l.id)?.off ?? 0) - Number(l.paid)), Number(i.outstanding));
+}
+
 // 0232 (P03): one waiting or handed product or medicine of the visit as the cashier may see it: never why, never how it is used.
 export type VisitProduct = {
   dispensing_id: string; item_id: string; name: string; source: "prescription" | "selection"; selection_item_id: string | null /* only when a line can bill the whole row */; quantity: number; open: number; handed: boolean;

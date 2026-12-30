@@ -60,6 +60,7 @@ const BY_TYPE: Partial<Record<string, Rule>> = {
   medicine_refused: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true }, // P03: the patient did not take a prescribed medicine
   pickup_doctor: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true }, // 0354: sent back by the pharmacist at the rest or a repeat
   exam_handed_over: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true },
+  visit_doctor_changed: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true }, // 0673
   intake_ready: { href: (id) => `/pemeriksaan/${id}`, roles: SHEET, here: true },
   // A package session counted on the wrong patient (0225): the room answers for its own branch, the cashier side reads every branch.
   session_reversal_asked: { href: (id) => `/permintaan/koreksi-sesi/${id}`, roles: ROOM, here: true },
@@ -74,6 +75,7 @@ const BY_TYPE: Partial<Record<string, Rule>> = {
   // 0231: the supervising doctor opens the checklist of that visit.
   room_needs_doctor: { href: (id) => `/ruang/${id}`, roles: ROOM_PAGE, here: true }, // 0492
   room_time_over: { href: (id) => `/ruang/${id}`, roles: ROOM_PAGE, here: true }, // 0542
+  room_patient_changed: { href: (id) => `/ruang/${id}`, roles: ROOM_PAGE, here: true }, // 0674
   supervisor_chosen: { href: (id) => `/ruang/${id}`, roles: ROOM_PAGE, here: true },
   // 0241: the list of what is left. The branch in the address is read for Owner and Admin Pusat; a manager reads their active branch.
   resource_out: { href: (_id, branch) => `/jadwal/terdampak${branch ? `?cabang=${branch}` : ""}`, roles: BOOKERS, here: true }, // 0495

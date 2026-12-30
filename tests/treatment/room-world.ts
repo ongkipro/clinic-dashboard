@@ -51,14 +51,21 @@ export async function roomWorld() {
     await person(A, "fo_cashier"), await person(A, "bc"), await person(A, "manager"), await person(A, "pharmacist")];
   const [DOC2, NUR2, FO2, FH2] = [await person(A, "doctor", A.b2), await person(A, "nurse", A.b2), await person(A, "fo_cashier", A.b2), await person(A, "facility_head", A.b2)];
   const [BDOC, BNUR] = [await person(B, "doctor"), await person(B, "nurse")];
-  for (const [p, profession] of [[DOC, "dokter"], [DOC2, "dokter"], [NUR, "perawat"], [NUR2, "perawat"], [TH, "perawat"]] as const) {
+  const licence = async (p: P, profession: "dokter" | "perawat") => {
     for (const [kind, b] of [["str", null], [profession === "dokter" ? "sip" : "sipp", p.branch!]] as const) {
       const id = (await h.admin.query(
         `insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
          values ($1, $2, $3, $4, 'Konsil Kesehatan', $5, $6, '2024-01-01', $7, $8) returning id`, [A.tenantId, p.staffId, kind, `NO-${++n}`, profession, b, b ? "2099-12-31" : null, OWN.staffId])).rows[0].id as string;
       await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, FH.staffId]);
     }
-  }
+  };
+  for (const [p, profession] of [[DOC, "dokter"], [DOC2, "dokter"], [NUR, "perawat"], [NUR2, "perawat"], [TH, "perawat"]] as const) await licence(p, profession);
+  /** A second nurse and a second doctor at branch 1 (wave 40), only where a test asks: other tests list who is there. */
+  const colleagues = async () => {
+    const [NUR3, DOC3] = [await person(A, "nurse"), await person(A, "doctor")];
+    await licence(NUR3, "perawat"); await licence(DOC3, "dokter");
+    return { NUR3, DOC3 };
+  };
   const everyone = [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "performs" }, { role: "therapist", mode: "performs" }];
   const svc = async (code: string, name: string, category: string, eligibility: unknown[] = everyone) => {
     const v = await as(OWN, (db) => publish(db, { kind: "service", code }, {
@@ -114,6 +121,6 @@ export async function roomWorld() {
   const closeVisit = async (visit: string) => { await w0(`update visits set closed_at = clock_timestamp(), closed_by = $2 where id = $1`, [visit, FO.staffId]); };
   const w0 = (sql: string, args: unknown[]) => h.admin.query(sql, args);
   const close = async () => { await app.end(); await owner.end(); await h.close(); };
-  return { h, app, owner, as, A, B, OWN, FH, FH2, DOC, NUR, TH, FO, BC, MGR, PH, DOC2, NUR2, FO2, BDOC, BNUR, facial, facial2, laser, toxin, svc, person, patient, ready, start, finish, device, guardOff, closeVisit, close };
+  return { h, app, owner, as, A, B, OWN, FH, FH2, DOC, NUR, TH, FO, BC, MGR, PH, DOC2, NUR2, FO2, colleagues, BDOC, BNUR, facial, facial2, laser, toxin, svc, person, patient, ready, start, finish, device, guardOff, closeVisit, close };
 }
 export type World = Awaited<ReturnType<typeof roomWorld>>;

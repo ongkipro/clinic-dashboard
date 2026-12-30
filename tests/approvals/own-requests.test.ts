@@ -75,7 +75,8 @@ describe("the proposer is told, for every approval type of the registry", () => 
         await as(deciders.get(by)!, (db) => decideApproval(db, id, approve, approve ? undefined : "Bukti belum ada"));
         const mine = (await told(p)).filter((x) => x.subjectId === id);
         expect(mine.map((x) => [x.type, x.label, x.subjectKind]), `${t.key} ${approve}`).toEqual([[approve ? "request_approved" : "request_declined", approve ? "Permintaan Anda disetujui" : "Permintaan Anda ditolak", "approval"]]);
-        const all = (await h.admin.query(`select recipient_role, recipient_staff_id, raised_by from notifications where subject_id = $1`, [id])).rows;
+        // the notice of who decides (0675) is another matter: tests/approvals/waiting-at-desk.test.ts
+        const all = (await h.admin.query(`select recipient_role, recipient_staff_id, raised_by from notifications where subject_id = $1 and type <> 'approval_waiting_now'`, [id])).rows;
         expect(all).toEqual([{ recipient_role: null, recipient_staff_id: p.staffId, raised_by: deciders.get(by)!.staffId }]);
         const [row] = (await as(p, (db) => ownRequests(db, { ids: [id] }))).rows;
         expect(row).toMatchObject({ source: "approval", kind: t.key, state: approve ? "approved" : "declined", requestedAs: role, reason: "Alasan pengaju", amount: 250_000,
@@ -88,7 +89,9 @@ describe("the proposer is told, for every approval type of the registry", () => 
     const id = await as(fo, (db) => requestApproval(db, { type: "refund_exception", subjectKind: "refund", subjectId: crypto.randomUUID() }));
     await as(fo, (db) => cancelApproval(db, id));
     const self = await as(OWN, (db) => ownerSelfApprove(db, { type: "write_off", subjectKind: "receivable", subjectId: crypto.randomUUID(), reason: "Pasien pindah kota, piutang kecil" }));
-    expect((await h.admin.query(`select count(*)::int as n from notifications where subject_id = any($1)`, [[id, self]])).rows[0].n).toBe(0);
+    // the withdrawn request may have told who decides (0675); the Owner's own decision was never a request and tells nobody anything
+    expect((await h.admin.query(`select count(*)::int as n from notifications where subject_id = $1 and type <> 'approval_waiting_now'`, [id])).rows[0].n).toBe(0);
+    expect((await h.admin.query(`select count(*)::int as n from notifications where subject_id = $1`, [self])).rows[0].n).toBe(0);
     expect((await as(fo, (db) => ownRequests(db))).rows.map((r) => [r.id, r.state])).toEqual([[id, "cancelled"]]);
     expect((await as(OWN, (db) => ownRequests(db))).rows).toEqual([]); // never a request
   });

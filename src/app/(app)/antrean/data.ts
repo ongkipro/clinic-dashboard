@@ -41,7 +41,8 @@ export async function loadAntrean(q: { cabang?: string }): Promise<AntreanData> 
     const board = await queueBoard(db, pickBranch ? branch.id : null);
     const w = await visitWaitsOrNull(db, branch.id);
     const services = (await commercialCatalog(db, { servicesAt: branch.id })).map((r) => ({ versionId: r.versionId, itemId: r.itemId, name: r.name }));
+    const kinds = await branchRooms(db, branch.id);
     return { kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, branches: pickBranch ? branches : [branch], branch, pickBranch, services, waits: w ? waitsOf(w) : {}, people: w?.people ?? [],
-      openPack: PACKAGE_READERS.has(c.actingRole), board: { ...board, rooms: roomsToCallTo(board.rooms, await branchRooms(db, branch.id)) }, facts: await arrivalFactsOrNull(db, branch.id) };
+      openPack: PACKAGE_READERS.has(c.actingRole), board: { ...board, rooms: roomsToCallTo(board.rooms, kinds).map((r) => ({ ...r, kind: kinds.find((k) => k.id === r.id)?.kind })) }, facts: await arrivalFactsOrNull(db, branch.id) };
   });
 }

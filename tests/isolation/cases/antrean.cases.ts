@@ -141,13 +141,14 @@ export default defineCases(
       const found = await as(env, me, (db) => searchPatients(db, `${v.name} B`));
       const walk = await outcome(as(env, me, (db) => walkIn(db, crypto.randomUUID(), v.patient2, null)));
       const call = await outcome(as(env, me, (db) => callTicket(db, crypto.randomUUID(), v.ticket, v.room)));
+      const seen = await outcome(as(env, me, (db) => callTicket(db, crypto.randomUUID(), v.ticket, v.room, { at: null, room: null }, true))); // 0673
       const skip = await outcome(as(env, me, (db) => skipTicket(db, crypto.randomUUID(), v.ticket)));
       const revoke = await outcome(as(env, me, (db) => revokeDisplay(db, crypto.randomUUID(), v.display)));
       // FF-5 (0539): who waits, and somebody who runs late
       const waits = await outcome(as(env, me, (db) => visitWaits(db, env.victim.branchId)));
       const nurse = await nurseOf(env, env.victim.tenantId, env.victim.branchId);
       const delay = await outcome(as(env, me, (db) => setDelay(db, crypto.randomUUID(), env.victim.branchId, nurse, 15)));
-      const attempts = { walk, call, skip, revoke, waits, delay };
+      const attempts = { walk, call, seen, skip, revoke, waits, delay };
       return { attempts, body: { found: found.map((f) => f.id), ...attempts } };
     },
   },

@@ -38,6 +38,19 @@ describe("pages that renew by themselves", () => {
     expect(body.slice(lastList)).toContain("primaryAction=");
   });
 
+  it("Persetujuan, Kasir and Ringkasan Cabang follow the day; a bill only while a request waits (wave 40)", async () => {
+    for (const p of ["persetujuan/@daftar/page.tsx", "kasir/page.tsx"]) expect(await src(p), p).toMatch(/<>\n\s*<WorklistRefresh \/>\n\s*<ListPage /);
+    for (const p of ["persetujuan/@daftar/page.tsx", "kasir/page.tsx", "ringkasan/cabang/body.tsx", "kasir/[invoiceId]/page.tsx"]) expect((await src(p)).match(/<WorklistRefresh \/>/g), p).toHaveLength(1);
+    expect(await src("kasir/page.tsx")).toMatch(/d\.kind !== "ok"\) return <NotOkState[\s\S]*<WorklistRefresh \/>/);
+    expect(await src("ringkasan/cabang/body.tsx")).toContain('r.state.kind === "ok" && <WorklistRefresh />');
+    expect(await src("kasir/[invoiceId]/page.tsx")).toContain("{waits && <WorklistRefresh />}");
+    // one place for the lists of Kasir, with and without work: a refresh drops nothing typed in them
+    expect(await src("kasir/page.tsx")).toMatch(/\n\s*<FindPatient [^\n]*>\{lists\}<\/FindPatient>/);
+    // a reason typed in the open request stays, and what was decided does not change
+    expect(await src("persetujuan/[id]/page.tsx")).not.toContain("WorklistRefresh");
+    expect(await src("persetujuan/@daftar/page.tsx")).toMatch(/"diputuskan"\) return <Decided[\s\S]*<WorklistRefresh \/>/);
+  });
+
   it("layerOpen detects an open dialog or alertdialog, and a round asks it before and after the liveness request", async () => {
     const seen: string[] = [];
     expect(layerOpen({

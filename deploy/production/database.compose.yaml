@@ -13,7 +13,9 @@ services:
   postgres:
     build: ops/pgbackrest
     # A refused row never reaches the server log: without this PostgreSQL writes the whole row (a patient's name, birth date) as DETAIL.
-    command: ["postgres", "-c", "log_error_verbosity=terse"]
+    # Connections: 45 of the app and 6 of the worker, twice while a release runs the old and the new container, and 10 for backup and an administrator
+    # (tests/platform/production-compose.test.ts adds them up). Both defaults suit a server of 4 GB; README.md "Variables" has the values per server.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "max_connections=${DB_MAX_CONNECTIONS:-120}", "-c", "shared_buffers=${DB_SHARED_BUFFERS:-256MB}"]
     # tini is the image's PID 1 (HYG-005); no `init: true` here.
     stop_grace_period: 60s
     environment:

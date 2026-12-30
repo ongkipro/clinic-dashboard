@@ -17,7 +17,7 @@ export async function targetAction(p: PaperState, f: FormData): Promise<PaperSta
   if (off === "1") return runPaper(p, f, "Waktu dihapus.", { path, reasons }, (db, key) => setTarget(db, key, execution, null));
   const minutes = /^\d{1,3}$/.test(typed) ? Number(typed) : 0;
   if (minutes < 1 || minutes > 180) return stay(p, reasons.minutes);
-  return runPaper(p, f, `Waktu ${minutes} menit dihitung dari awal tahap ini.`, { path, reasons }, (db, key) => setTarget(db, key, execution, minutes));
+  return runPaper(p, f, `Waktu ${minutes} menit dihitung dari ${str(f, "drip") === "1" ? "Mulai Infus" : "awal tahap ini"}.`, { path, reasons }, (db, key) => setTarget(db, key, execution, minutes));
 }
 export async function waitAction(p: PaperState, f: FormData): Promise<PaperState> {
   const [execution, on] = [str(f, "execution"), str(f, "on") === "1"];

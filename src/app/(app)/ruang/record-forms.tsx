@@ -62,9 +62,9 @@ function NoteSheet({ ctx, r, step, own = false }: { ctx: RenderedContext; r: Not
 }
 
 type Choice = { id: string; name: string };
-export function VisitRoomForm({ ctx, visit, rooms, people, now }: { ctx: RenderedContext; visit: string; rooms: Choice[]; people: Choice[]; now: { room_id: string | null; staff_id: string | null } | null }) {
+export function VisitRoomForm({ ctx, visit, rooms, people, now, seen }: { ctx: RenderedContext; visit: string; rooms: Choice[]; people: Choice[]; now: { room_id: string | null; staff_id: string | null } | null; /** who has the patient on this screen; "": nobody */ seen?: string }) {
   return (
-    <PaperSheet ctx={ctx} action={visitRoomAction} label="Atur Ruang dan Petugas" note="Untuk pasien yang masih menunggu. Petugas melihatnya di Tugas saya." hidden={{ visit }}>{(typed) => (
+    <PaperSheet ctx={ctx} action={visitRoomAction} label="Atur Ruang dan Petugas" note="Untuk pasien yang masih menunggu. Petugas melihatnya di Tugas saya." hidden={{ visit, ...(seen === undefined ? {} : { seen }) }}>{(typed) => (
       <>
         <Field label="Ruang">{(c) => (
           <FormSelect {...c} name="room" defaultValue={typed("room", now?.room_id ?? "")}>

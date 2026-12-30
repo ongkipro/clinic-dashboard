@@ -12,7 +12,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { calendar } from "../../../modules/scheduling/appointments/appointments";
 import type { RoomVisit, Waits } from "../../../modules/treatment/treatment";
 import { clockAt } from "../branch-time";
-import { nextPatient } from "./order";
+import { bookedWith, canTake, nextPatient, toStart } from "./order";
 
 export type Booking = { at: string; patientName: string; serviceName: string; href: string };
 /** undefined: it could not be read; null for `booking`: nobody is booked later today. */
@@ -66,13 +66,16 @@ const LATER = "Belum bisa dibaca. Muat ulang halaman.";
 export function OwnFiguresRow({ own, visits, waits, additions, tz }: { own: OwnFigures; visits: RoomVisit[]; waits: Waits | null; additions?: ReadonlySet<string> | null; tz: string }) {
   const n = nextPatient(visits, waits, additions);
   const { booking: b, commission: c } = own;
+  const names = n && [...new Set((n.last_finished_at ? toStart(n, additions) : n.items).map((i) => i.name))].join(", ");
+  const left = visits.filter((v) => canTake(v, waits, additions));
+  const nobody = left.length === 0 ? "Tidak ada pasien yang menunggu tindakan." : left.every((v) => v.holder && !v.holder.me) ? "Semua pasien sudah ada petugasnya." : "Pasien yang menunggu perlu petugas lain.";
   // Integer rupiah only (11): anything else is no evidence.
   const money = c && Number.isSafeInteger(c.amount) ? c : undefined;
   return (
     <div className="@container min-w-0">
       <KpiGrid label="Hari ini" cols={3}>
         <KpiCard id="berikutnya" label="Pasien berikutnya" href={n ? `/ruang/${n.visit_id}` : undefined} value={n ? n.patient_name : "Tidak ada"}
-          note={n ? `Datang ${clockAt(n.checked_in_at, tz)} · ${[...new Set(n.items.map((i) => i.name))].join(", ")}` : "Tidak ada pasien yang menunggu tindakan."} />
+          note={n ? [`Datang ${clockAt(n.checked_in_at, tz)}`, n.last_finished_at ? `Lanjutan: ${names}` : names, !n.holder && !n.mine && n.booked && bookedWith(n.booked)].filter(Boolean).join(" · ") : nobody} />
         <KpiCard id="janji" label="Janji berikutnya" href={b?.href} value={b === undefined ? undefined : b ? clockAt(b.at, tz) : "Tidak ada"} unavailable={LATER}
           note={b ? `${b.patientName} · ${b.serviceName}. Belum datang.` : "Tidak ada janji lagi hari ini."} />
         <KpiCard id="komisi" label="Komisi saya bulan ini" href={money?.href} value={money && rupiah(money.amount)} unavailable={LATER}

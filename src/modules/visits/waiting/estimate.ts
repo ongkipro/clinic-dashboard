@@ -2,7 +2,7 @@
 // "belum bisa diperkirakan" when a duration or the person is not known. Pure: visit_waits gives the facts. No service name and no health word comes out of here.
 type Step = "not_started" | "in_progress" | "done" | "not_needed" | "blocked";
 export type WaitVisit = {
-  id: string; patientId: string; checkedInAt: Date; startsAt: Date | null; since: Date; mine: boolean; assigned: string | null;
+  id: string; patientId: string; checkedInAt: Date; startsAt: Date | null; since: Date; mine: boolean; assigned: string | null; doctorId?: string | null; // whose patient she is (0673)
   intake: Step; doctor: Step; selection: Step; consent: Step; payment: Step; preparation: Step; treatment: Step; dispensing: Step;
   for: { staffId: string; minutes: number | null }[]; with: { staffId: string; from: Date }[];
 };
@@ -19,10 +19,12 @@ const MIN = 60_000, FAR = 240;
 const clock = (d: Date, tz: string) => new Intl.DateTimeFormat("id-ID", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
 const open = (s: Step) => s === "in_progress" || s === "blocked";
 
-// Whom she waits for: who is set for her, else who was booked, else the only doctor of today when the doctor is next.
+// Whom she waits for: her own doctor while the doctor is next (0673), else who is set for her, else who was booked, else the only doctor of today when the doctor is next.
 function personOf(v: WaitVisit, w: Waits): Person | null {
   if (v.with.length > 0 || v.treatment === "done" || open(v.payment) || open(v.dispensing) || v.intake === "in_progress") return null;
   const by = (id: string | null | undefined) => w.people.find((p) => p.id === id) ?? null;
+  const own = v.doctor === "not_started" ? by(v.doctorId) : null;
+  if (own) return own;
   const booked = by(v.assigned) ?? by(v.for[0]?.staffId);
   if (booked && !(booked.doctor && v.doctor === "done" && v.treatment !== "not_started" && v.preparation !== "in_progress")) return booked;
   const doctors = w.people.filter((p) => p.doctor);

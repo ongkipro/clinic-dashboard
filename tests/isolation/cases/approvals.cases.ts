@@ -5,7 +5,7 @@
 // The waiting request of the read cases has a real stock count behind it (item, batch, system and counted quantity).
 import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
-import { decideApproval, requestApproval } from "../../../src/modules/approvals/approvals";
+import { cancelApproval, decideApproval, requestApproval } from "../../../src/modules/approvals/approvals";
 import { approvalSubject, approvalSubjects, inboxCounts, inboxDetail, listInbox } from "../../../src/modules/approvals/inbox";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { getCount, receiveStock, recordCount, saveItem, startCount, submitCount } from "../../../src/modules/inventory/stock";
@@ -133,6 +133,22 @@ export default defineCases(
       const decide = await asOwner(env, (db) => refused(decideApproval(db, v.id, false, "Ditolak uji")));
       const body: Record<string, string> = decide === "done" ? { decided: v.id } : { refused: decide };
       return { attempts: { decide }, body };
+    },
+  },
+  {
+    kind: "action",
+    id: "app/(app)/kasir/request-actions",
+    marker: (env) => waiting.get(`${env.victim.tenantId}:decide`)?.id ?? "",
+    async run(env) {
+      const v = await victimApproval(env, "decide");
+      await expectLive(env, "B's approval", `exists (select 1 from approvals where id = $1 and state = 'pending')`, [v.id]);
+      // Tarik Permintaan: only who asked may take it back. The positive control is B's requester; A's owner finds nothing.
+      const me = env.actor.tenantId === env.victim.tenantId ? pharmacists.get(env.victim.tenantId)! : null;
+      const withdraw = me
+        ? await withTenantContext(env.app, await resolveContext(env.app, me.acc, { tenantId: env.victim.tenantId, actingRole: "pharmacist", activeBranchId: env.victim.branchId }), (db) => refused(cancelApproval(db, v.id)))
+        : await asOwner(env, (db) => refused(cancelApproval(db, v.id)));
+      const body: Record<string, string> = withdraw === "done" ? { withdrawn: v.id } : { refused: withdraw };
+      return { attempts: { withdraw }, body };
     },
   },
 );

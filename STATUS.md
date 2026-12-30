@@ -1,6 +1,6 @@
 # Status — clinic-dashboard
 
-Checked: 2026-12-30 (blocks "Now" and "Next" only, against `main` `ef49cec8` and this branch; the results of the runs named there were read, nothing was run again for this text). Earlier: 2026-12-27 (block "Now"); 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
+Checked: 2026-12-30 (blocks "Now" and "Next" only, against `main` `351c6f64` and the branch of wave 40; the results of the runs named there were read, nothing was run again for this text). Earlier: 2026-12-27 (block "Now"); 2026-12-03 (audit port: waves 1–6 of `audit-fixes` cherry-picked onto the rewritten `main` `50ecb157` as branch `audit-port`, docs edits moved to `clinic-dashboard-docs` branch `audit-port`); earlier 2026-12-03 (wave 6 HYG-AUDIT-34/35/36 hand-off; HYG-AUDIT-22 hand-off) and 2026-12-02 against `main` `11c7a4df` (+ uncommitted `HYG-AUDIT-1`). Read this block first; everything below "Earlier status lines" is history
 kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). The ledger fields (`State`, `Review-Risk`,
 `Independent-Review*`) stay below, unchanged, because `delivery-ledger` and `production-gate` read them.
 
@@ -9,17 +9,23 @@ kept as written (the system audit of 2026-12-01, A-08, found it 7 days stale). T
 State of 2026-12-30, afternoon. Only this block and "Next" right below it are current; what follows is history kept as written.
 Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/` in older lines are in the private documentation repository now, without the `docs/`.
 
-- **`main`** = `ef49cec8` (PR 63), 667 migrations, the last one `0668_vendor_home_three_matters.sql`; CI green (run `52701763065`). `clinic-dashboard-docs` `main` = `2654603` (its PR 3).
+- **`main`** = `351c6f64` (PR 64), 671 migrations, the last one `0672_report_speed.sql`; CI green on the merged head `117d7a10` (run `52747928172`). `clinic-dashboard-docs` `main` = `c700d25` (its PR 4).
   Production is not deployed and `RELEASE.md` is `DRAFT`.
-- **On this branch, not merged** (a wave is one batch of work): wave 39. Migrations `0669` to `0672`, decisions `DEC-398` to `DEC-420`.
+- **Wave 39, merged with PR 64 on 30 December, not deployed** (a wave is one batch of work). Migrations `0669` to `0672`, decisions `DEC-398` to `DEC-420`.
   Done on the finished branch: production build, types, lint, 15 browser specs on a synthetic clinic, pictures at 390, 820 and 1440 px, and the test files of every changed part. An outside review (an AI model) read the four migrations and most of the changed code; what it found right was repaired, and it did not read the last repairs.
-  Before the merge: the whole test suite and all browser specs on GitHub. After it: the previous application on rows written by the new one is still not tried (see `RELEASE.md`).
+  On GitHub, on the merged head: the whole test suite (run `52747928172`) and the browser specs (run `52747933266`), both green. Open: the previous application on rows written by the new one is still not tried (see `RELEASE.md`).
   - Words of the public pages (no migration): the message with a code has its copy button; booking names KlinikMu as the sender; Ajukan Demo can correct a wrong number; Cara Mulai names six steps from the demo to the opening; one KlinikMu mark; no drawing before and after a treatment.
   - Jadwal (`0670`): a date can be picked on the pages that moved by arrows only; a day without a free hour says why; Janji Baru and the booking of a lead show the patient's coming appointments and paid sessions; more lists refresh themselves, and wait while a dialog is open.
   - Money (`0669`): Tagihan Terbuka counts and sums every open bill; the transactions behind one person's commission; a reminder text for a debt, copied by hand; typed amounts are repeated under the field; links that would be refused are gone.
   - Situs Klinik (`0671`): the home photo and the logo can be removed; Sebelum datang on a treatment page; practice hours proposed from the roster; the editor names what waits to be published; a closed booking prepares a WhatsApp message; the source of a visitor stays in the links.
   - Shared look and papers (no migration, `HYG-AUDIT-131`, `DEC-413` to `DEC-420`): logo and colour of the clinic in the staff app; one letterhead on every A4 paper, also the signed letter and its PDF; date and time fields without the screen keyboard; three tones of warnings; the parts of a record scroll on a tablet; one search field.
   - Speed (`0672`, `HYG-AUDIT-157`): the report of lost patients takes 0.9 s and no longer 23.7 s on 199,000 visits, the package report 0.2 s and no longer 15.7 s, with the same rows; the send queue refuses a code template by itself. About 1 s each is left in `contact_clearing_due`, `stock_journal_export`, `report_k23` and `subledger_rollforward`.
+- **Wave 40, branch `wave-40`, on top of wave 39; not deployed.** Migrations `0673` to `0676`, decisions `DEC-421` to `DEC-435`. In: four of five parts, each read twice by an outside AI model; `0676`, written when the parts were joined, was read three times; two findings were refused, the reasons stand in `DEC-435`. Built, and the changed pages driven in Chromium (30 specs); the full test and browser suites are left to GitHub.
+  - Dokter (`0673`): a visit has a doctor; Antrean Dokter opens on the doctor's own patients, with Ambil Alih, Serahkan and Lepas Pasien; a number that somebody else has just called is called again only after a question; the lists of the day read today by index.
+  - Ruang Tindakan (`0674`): several nurses share the room with Ambil, Ambil Alih, Lepas, Serahkan ke Rekan and Pindah Ruang; the clock tells who has the patient, then the room; a drip has a target; a room in use says so.
+  - Between the parts (`0676`): Ruang Tindakan names the doctor of the visit as Pemeriksaan does, also for a walk-in; a doctor from outside the appointments takes the place of the first booked doctor, and the other booked doctors keep the patient; the note about rooms booked soon reads the visit of the own branch only.
+  - Persetujuan at the desk (`0675`): a request that keeps a patient or the cashier waiting tells the manager of the branch or the Owner at once and stands first in Persetujuan; the bill says who decides, renews by itself and lets the requester take the request back.
+  - Server and roles (no migration): one clinic holds at most 12 of the 20 connections of the app, and the pools exist once per process; the Owner can invite all 16 roles.
 - **Merged**, newest first. A number such as `0661` is a migration; a line without one has no migration. The decisions stand in `DECISIONS.md`.
   - PR 63, 30 December (`0662` to `0668`, `DEC-386` to `DEC-397`): waves 35 and 37, with the documents of wave 38. The seven migrations belong together and go out in one release, in order. Read from outside in parts, findings repaired.
     - Wave 35 (no migration, no right changed): stale pages can no longer collect, write off, cancel or pay out twice; cashier, shift, refund and pharmacy pages use the branch's time zone; a paid visit shows its approved extra treatment; safety questions
@@ -48,7 +54,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   - PR 50, 27 December (`0647`, `DEC-368`): the staff's sign-in pages in the clinic's own look.
   - PR 45 to 49, 27 December (`0187` to `0646`, `DEC-221` to `DEC-367`): the system review and rebuild of 15 to 27 December and the repairs right after it.
 - **Browser.** All browser specs were green in one go on `6adf78cb` (PR 62): runs `52588260879` and `52642194790`. On the branch of PR 63 the full run `52691314229` failed in one spec, `katalog.spec.ts`, which still looked for an older form; the spec was repaired and passed alone in run `52699460342`.
-  Between those two runs only one form of Hari Ini and that spec with its data changed. **A full run on `ef49cec8` is still owed**, and wave 39 has had no browser run.
+  Between those two runs only one form of Hari Ini and that spec with its data changed. The browser run of wave 39, `52747933266` on `117d7a10`, was green.
 - **CI** runs on every change of `main`: types, lint, `pnpm audit --prod`, the documentation check, every test suite in eight parts with the backup and restore drill, the production build and the image with its migration check. The audit of the development tools
   had one moderate finding on 27 December: `esbuild` inside `drizzle-kit` (GHSA-67mh-4wv8-2f99, its own development server, not used here).
 - **Staging**, by the last record: `c73fef1e` (PR 48) since 27 December, 11:40, with the demo data of 8 December; nothing merged later is on it. Checked then: application healthy, `/api/health`, `/api/health/db` and `/api/health/worker` 200, both sign-in pages in a
@@ -65,7 +71,7 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   a paid choice of one visit can be marked free on a visit open at the same time at another branch, and the paid money stays held and refundable; a prescription medicine billed by hand in two
   lines for one hand-over is linked to one of them, the other stays "paid, not delivered"; a hand-over named on another visit's bill brings its cost and no revenue.
 
-Next, in this order: the parts "rupa" and "laju" of wave 39; then the build, the whole test suite, CI and all browser specs on this branch, with pictures of the changed pages; what stays open in the rows from `HYG-AUDIT-122` on in `TASKS.md`; the open checklist of `HYG-AUDIT-53`, `HYG-AUDIT-54` and `T-131`; then the go-live hardening. Deploy, DNS and live
+Next: the part of wave 40 that is still open, then its build, tests, browser specs and pictures. After that: what stays open in the rows from `HYG-AUDIT-122` on in `TASKS.md`; the open checklist of `HYG-AUDIT-53`, `HYG-AUDIT-54` and `T-131`; then the go-live hardening. Deploy, DNS and live
 providers only on the owner's word.
 
 ### Before 2026-12-25 (history)

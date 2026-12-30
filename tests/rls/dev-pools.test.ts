@@ -1,5 +1,5 @@
 // One pool per process under `next dev` (src/db/rls/pool.ts onePool): a saved file evaluates its importers again, and each evaluation opened pools
-// of its own until the database had no connection left. In production and in tests every evaluation still opens its own, with the same checks.
+// of its own until the database had no connection left. The built server evaluates it twice (pages, route handlers). In tests every evaluation opens its own.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type pg from "pg";
@@ -20,7 +20,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await Promise.all([...opened].map((p) => p.end().catch(() => {})));
   opened.clear();
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for("clinic-dashboard.dev-pools")];
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for("clinic-dashboard.pools")];
 });
 afterAll(() => h?.close());
 
@@ -66,11 +66,27 @@ describe("under next dev", () => {
   });
 });
 
-it.each(["production", "test"])("with NODE_ENV %s a name changes nothing: each evaluation opens its own pool, nothing is kept", async (env) => {
-  vi.stubEnv("NODE_ENV", env);
+it("the built server: pages and route handlers hold this module twice, and share the pool of a name and the count of its share", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  const share = { max: 1, waitMs: 50 };
+  const tenant = "00000000-0000-4000-8000-000000000001";
+  const pages = await (await saved())({ connectionString: url, max: 5 }, APP_GROUP_ROLE, "app", share);
+  const { enter: first } = await import("../../src/db/rls/share");
+  const routes = await (await saved())({ connectionString: url, max: 5 }, APP_GROUP_ROLE, "app", share);
+  const { enter: second } = await import("../../src/db/rls/share");
+  expect(second).not.toBe(first);
+  expect(routes).toBe(pages);
+  expect(await logins()).toBe(1);
+  const leave = await first(pages, tenant);
+  await expect(second(routes, tenant)).rejects.toMatchObject({ code: "POOL_BUSY" });
+  leave();
+  (await second(routes, tenant))();
+});
+
+it("in tests a name changes nothing: each evaluation opens its own pool, nothing is kept", async () => {
   for (let i = 0; i < 2; i++) await (await saved())({ connectionString: url, max: 5 }, APP_GROUP_ROLE, "app");
   expect(opened.size).toBe(2);
-  expect(Object.getOwnPropertySymbols(globalThis)).not.toContain(Symbol.for("clinic-dashboard.dev-pools"));
+  expect(Object.getOwnPropertySymbols(globalThis)).not.toContain(Symbol.for("clinic-dashboard.pools"));
 });
 
 it("every pool of the web server has a name, and no name is used twice", () => {
@@ -78,7 +94,7 @@ it("every pool of the web server has a name, and no name is used twice", () => {
   const calls = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.tsx?$/.test(f) && f !== "db/rls/pool.ts" && !f.startsWith("workers/")) // the worker is a process of its own, without hot reload
     .flatMap((f) => [...readFileSync(join(src, f), "utf8").matchAll(/\b(?:openAppPool|onePool)\((?!\.\.\.).*|new (?:pg\.)?Pool\(.*/g)].map((m) => ({ f, call: m[0] })));
-  const names = calls.filter((c) => !c.call.startsWith("new ")).map((c) => /onePool\("([a-z-]+)"/.exec(c.call)?.[1] ?? /_GROUP_ROLE, "([a-z-]+)"\)/.exec(c.call)?.[1] ?? `${c.f}: ${c.call}`);
+  const names = calls.filter((c) => !c.call.startsWith("new ")).map((c) => /onePool\("([a-z-]+)"/.exec(c.call)?.[1] ?? /_GROUP_ROLE, "([a-z-]+)"[,)]/.exec(c.call)?.[1] ?? `${c.f}: ${c.call}`);
   expect([...names].sort()).toEqual(["app", "auth", "auth-app", "import-executor", "proxy", "vendor", "vendor-auth", "vendor-support", "webhook"]);
   expect(calls.filter((c) => c.call.startsWith("new ")).map((c) => c.f)).toEqual(["app/(app)/pasien/impor/executor.ts"]); // inside its onePool
 });

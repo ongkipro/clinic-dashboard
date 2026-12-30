@@ -342,7 +342,17 @@ describe("rank 7: treatment_waits and the allergy answers of the queue", () => {
     expect(waits.get(ve)).toEqual(sheet.items[0].blockers);
     const mine = list.visits.filter((x) => x.visit_id === ve || x.visit_id === vr);
     expect(mine.map((x) => x.visit_id)).toEqual([ve, vr]);
-    expect(nextPatient(mine, waits)?.visit_id).toBe(vr);
+    // 0674: only who may treat her is offered her. This service is for doctors: the nurse is offered nobody, a licensed doctor the one who can start.
+    expect(nextPatient(mine, waits)).toBeNull();
+    const D = await person(A, "doctor");
+    for (const [kind, b] of [["str", null], ["sip", A.b1]]) {
+      const id = (await h.admin.query(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+        values ($1, $2, $3, $4, 'Konsil Kesehatan', 'dokter', $5, '2024-01-01', $6, $7) returning id`, [A.tenantId, D.staffId, kind, `CL-${kind}`, b, b && "2099-12-31", OWN.staffId])).rows[0].id;
+      await h.admin.query(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, FH.staffId]);
+    }
+    const [seen, open] = await as(D, async (db) => [(await roomList(db)).visits.filter((x) => x.visit_id === ve || x.visit_id === vr), await treatmentWaits(db)] as const);
+    expect(seen.map((x) => x.visit_id)).toEqual([ve, vr]);
+    expect(nextPatient(seen, open)?.visit_id).toBe(vr);
     await close(ve); await close(vr);
     expect([...(await as(NUR, (db) => treatmentWaits(db))).keys()].filter((x) => x === ve || x === vr)).toEqual([]);
   });

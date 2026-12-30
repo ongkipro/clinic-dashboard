@@ -17,6 +17,7 @@ import { HariTenangScene } from "../../../components/art/scenes";
 import { DayCard } from "../../../components/dashboard/day-card";
 import { BranchSelect } from "../../../components/shell/branch-select";
 import type { HeaderLink } from "../../../components/templates/header-menu";
+import { splitName } from "../../../components/shell/sidebar";
 import { RowMenu, WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
@@ -176,7 +177,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     const missing = v.closedAt ? undefined : p.facts?.missing[v.patientId];
     const owes = v.closedAt ? null : debt(v.patientId, v.patientName, v.id);
     const row = (
-      <WorkRow key={v.id} work={rowId(v)} person name={v.patientName} href={`/pasien/${v.patientId}`} detail={[v.patientMrn, why, !v.closedAt && wish(v.patientId)].filter(Boolean).join(" · ")}
+      <WorkRow key={v.id} work={rowId(v)} person name={v.patientName} href={`/pasien/${v.patientId}`} detail={[v.patientMrn, why, !v.closedAt && v.doctorName && v.doctor !== "done" && v.doctor !== "not_needed" && `Dokter: ${splitName(v.doctorName, "Dokter")[0]}`, !v.closedAt && wish(v.patientId)].filter(Boolean).join(" · ")}
         // The queue number of the visit (DEC-058), under it when the patient came. The time of the appointment stands in the opened part.
         lead={(
           <span className="grid min-w-14 gap-0">

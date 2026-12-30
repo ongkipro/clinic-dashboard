@@ -16,7 +16,9 @@ import { buttonVariants } from "../../../../components/ui/button";
 import { FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { FormMonthPicker } from "../../../../components/ui/form-month";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { FormSelect } from "../../../../components/ui/form-select";
+import { waitingText } from "../../../../modules/approvals/desk";
 import { INBOX_LIMIT, rupiah } from "../../../../modules/approvals/inbox";
 import { month as monthName } from "../../keuangan/buku-besar/labels";
 import { type DecidedPage, type InboxPage, loadDecided, loadInbox } from "../data";
@@ -28,12 +30,14 @@ const when = (d: Date) => `${fmt.format(d)} WIB`;
 // corrections; the page then carries that menu label as its title (D-26).
 const CORRECTION = "record_late_correction";
 
-type Item = Extract<InboxPage, { kind: "ok" }>["rows"][number];
+// `waits`: somebody stands at the desk for it now; it takes the place of the time.
+type Item = Extract<InboxPage, { kind: "ok" }>["rows"][number] & { waits?: string | null };
+const Waits = ({ children }: { children: React.ReactNode }) => <span className="block font-medium text-warning tabular-nums">{children}</span>;
 const roleOf = (r: Item) => ROLE_LABEL[r.requestedAs] ?? r.requestedAs;
 // The name without its own "(Perawat)": the role stands beside it.
 const requester = (r: Item) => splitName(r.requesterName ?? "Staf", roleOf(r))[0];
 const COLUMNS: [DataColumn<Item>, ...DataColumn<Item>[]] = [
-  { id: "permintaan", label: "Permintaan", cell: (r) => <ItemCell name={r.typeLabel} href={`/persetujuan/${r.id}`} code={<>{[r.what, r.reason].filter(Boolean).join(" · ")}<UntilTier at="t3">{`${requester(r)} · ${roleOf(r)}`}</UntilTier><UntilTier at="t4">{[r.branchName ?? "Semua cabang", when(r.requestedAt)].join(" · ")}</UntilTier></>} /> },
+  { id: "permintaan", label: "Permintaan", cell: (r) => <ItemCell name={r.typeLabel} href={`/persetujuan/${r.id}`} code={<>{[r.what, r.reason].filter(Boolean).join(" · ")}<UntilTier at="t3">{`${requester(r)} · ${roleOf(r)}`}</UntilTier><UntilTier at="t4">{[r.branchName ?? "Semua cabang", !r.waits && when(r.requestedAt)].filter(Boolean).join(" · ")}</UntilTier>{r.waits && <Waits>{r.waits}</Waits>}</>} /> },
   { id: "pengaju", label: "Pengaju", at: "t3", cell: (r) => <PersonCell name={r.requesterName ?? "Staf"} role={roleOf(r)} detail={roleOf(r)} /> },
   { id: "cabang", label: "Cabang", at: "t4", cell: (r) => r.branchName ?? "Semua cabang" },
   { id: "diajukan", label: "Diajukan", at: "t4", cell: (r) => <span className="tabular-nums">{when(r.requestedAt)}</span> },
@@ -108,6 +112,8 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const p = await loadInbox(typeof q.jenis === "string" ? q.jenis : undefined);
   if (p.kind === "redirect") redirect(p.to);
   if (p.kind === "forbidden") return <ListPage as="section" title="Persetujuan" state={{ kind: "permission", object: "persetujuan", page: "/persetujuan", role: p.role }} />;
+  const now = new Date();
+  const rows: Item[] = p.rows.map((x) => ({ ...x, waits: waitingText(x.type, x.requestedAt, now) }));
   const title = p.type === CORRECTION ? "Koreksi Rekam Medis" : "Persetujuan";
   const waiting = p.types.reduce((n, t) => n + t.count, 0);
   const chosen = p.types.find((t) => t.key === p.type);
@@ -115,7 +121,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     p.rows.length > 0 ? { kind: "rows" as const }
     : p.type ? { kind: "filtered-empty" as const, message: p.type === CORRECTION ? "Tidak ada koreksi rekam medis yang menunggu." : "Tidak ada permintaan jenis ini yang menunggu.", clearHref: "/persetujuan" }
     : { kind: "empty" as const, message: "Tidak ada permintaan yang menunggu persetujuan.", art: <BeresScene /> };
+  // The refresh stands beside the page of the list, never in the open request: a reason typed there stays.
   return (
+    <>
+    <WorklistRefresh />
     <ListPage noun="permintaan" pane as="section" title={title} subtitle={ABOUT} state={state} tabsLabel="Status" tabs={tabs(false)}
       secondary={p.copies === null ? undefined : [{ label: `Salinan Rekam Medis (${p.copies})`, href: "/salinan-rekam-medis" }]} toolbar={(p.types.length > 1 || p.type !== null) && (
       <form method="get" action="/persetujuan" aria-label="Filter persetujuan" className={FILTER_FORM}>
@@ -137,11 +146,11 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
           {p.type !== CORRECTION && <Link href={`/persetujuan?jenis=${CORRECTION}`} className="inline-flex min-h-[var(--target)] items-center font-medium text-primary">Lihat koreksi rekam medis</Link>}
         </p>
       )}
-      {p.more && <p role="status" className="m-0 text-sm text-muted-foreground">{`Menampilkan ${INBOX_LIMIT} permintaan yang paling lama menunggu.`}</p>}
+      {p.more && <p role="status" className="m-0 text-sm text-muted-foreground">{`Menampilkan ${INBOX_LIMIT} permintaan: yang ditunggu di kasir dulu, lalu yang paling lama menunggu.`}</p>}
       <TableOrRows
         label="Permintaan menunggu"
         columns={COLUMNS.filter((c) => c.id !== "nilai" || p.rows.some((r) => r.amountRupiah !== null)) as typeof COLUMNS}
-        rows={p.rows}
+        rows={rows}
         rowKey={(r) => r.id}
         row={(r) => (
           <Row
@@ -149,13 +158,15 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
             href={`/persetujuan/${r.id}`}
             title={r.what ? `${r.typeLabel}: ${r.what}` : r.typeLabel}
             trailing={r.amountRupiah !== null && <span className="text-sm font-medium tabular-nums text-foreground">{rupiah(r.amountRupiah)}</span>}
-            subtitle={[`${requester(r)} · ${roleOf(r)}`, r.branchName, when(r.requestedAt)].filter(Boolean).join(" · ")}
+            subtitle={[`${requester(r)} · ${roleOf(r)}`, r.branchName, !r.waits && when(r.requestedAt)].filter(Boolean).join(" · ")}
           >
+            {r.waits && <p className="m-0 text-xs"><Waits>{r.waits}</Waits></p>}
             {r.reason && <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.reason}</p>}
           </Row>
         )}
       />
     </ListPage>
+    </>
   );
 }
 

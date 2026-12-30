@@ -38,6 +38,7 @@ export function pageWidths(source: string): string[] {
 const OWN_SIZE: Record<string, string> = {
   "keuangan/biaya/forms.tsx": "the inside of a drawer",
   "keuangan/kewajiban/forms.tsx": "the inside of a drawer",
+  "pemeriksaan/doctor-forms.tsx": "the inside of a drawer",
   "pemeriksaan/_media/photos.tsx": "a picture: the before and after slider",
   "persetujuan-tindakan/forms.tsx": "the signature pad",
   "pasien/[id]/hasil/maker.tsx": "a picture: before and after, side by side",

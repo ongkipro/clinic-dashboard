@@ -29,6 +29,7 @@ import { Disclosure } from "../../../../components/ui/disclosure";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { visitCameFor } from "../../../../modules/clinical/exam/exam";
+import { visitDoctor } from "../../../../modules/visits/doctor";
 import { patientPlans } from "../../../../modules/clinical/plans/plans";
 import { goalLines } from "../../../../modules/clinical/plans/words";
 import type { SignedRecord } from "../../../../modules/clinical/records/records";
@@ -65,7 +66,8 @@ import { Timeline } from "../earlier";
 import { Addenda, ReadOnlyExam } from "../read-only-exam";
 import { doctorQuestions, isNotKnown } from "../safety";
 import { given, NOTHING_LEFT, nothingLeft } from "../../../../modules/clinical/exam/plan-state";
-import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, OpenExam, PlanCard, PointsToPlan, SendToKasir, SignExam, SoapForm, VerifyAll, VerifyFact } from "../forms";
+import { AddendumForm, ClearedAllergies, FaceMap, NewPlan, PlanCard, PointsToPlan, SendToKasir, SignExam, SoapForm, VerifyAll, VerifyFact } from "../forms";
+import { StartExam } from "../doctor-forms";
 import { MediaPanel, PhotoCount } from "../_media/panel";
 import { ResepPanel } from "../resep";
 import { rxUses } from "../../../../modules/pharmacy/pharmacy";
@@ -138,6 +140,8 @@ async function Body({ params, searchParams }: Props) {
   const running = d.isDoctor ? await ownRead("patient-plans", (db) => patientPlans(db, d.sheet.patient.id)) : null;
   const came = cameFor((await ownRead("came-for", (db) => visitCameFor(db, visit.id))) ?? {}); // as on the list
   const own = !!exam && d.isDoctor && exam.author_id === d.staffId;
+  // Before an examination the sheet names no doctor: whose patient she is then (0673).
+  const holder = !exam && !visit.closed ? await ownRead("visit doctor", (db) => visitDoctor(db, visit.id)) : null;
   // Only the author's draft is editable: a signed examination is locked for everyone (PR-13). The author completes and signs it after the
   // visit closed too (rule 111, 0219); the care plan and the prescription end with the visit (`planning`).
   const editable = own && exam.state === "draft";
@@ -391,9 +395,9 @@ async function Body({ params, searchParams }: Props) {
   return (
     <>
       <PageTitle avatar title={patient.name} back={d.role === "records_officer" ? { label: "Salinan Rekam Medis", href: "/salinan-rekam-medis" } : { label: "Antrean Dokter", href: "/pemeriksaan" }} subtitle={[patient.mrn, age != null ? `${age} tahun` : ""].filter(Boolean).join(" · ")}
-        facts={[...(came ? [["Keperluan", came] as [string, string]] : []), ["Datang", momentAt(visit.checked_in_at, tz)], ["Catatan Beauty Consultant", intake?.state === "sent" ? "Sudah dikirim" : "Belum dikirim"], ["Dokter pemeriksa", exam ? <PersonName key="d" name={exam.author_name} role="Dokter" /> : "Belum ada"]]}
+        facts={[...(came ? [["Keperluan", came] as [string, string]] : []), ["Datang", momentAt(visit.checked_in_at, tz)], ["Catatan Beauty Consultant", intake?.state === "sent" ? "Sudah dikirim" : "Belum dikirim"], holder ? ["Dokter", <PersonName key="d" name={holder.name} role="Dokter" />] : ["Dokter pemeriksa", exam ? <PersonName key="d" name={exam.author_name} role="Dokter" /> : "Belum ada"]]}
         secondary={[...(d.isDoctor && !visit.closed ? [{ label: "Ringkasan untuk Dokter Baru", href: `/pemeriksaan/${visit.id}/ringkasan`, icon: <ScrollText aria-hidden="true" /> }] : []), ...visitLinks(d.role, visit.id, patient.id, "pemeriksaan")]}
-        actionSlot={!exam && !visit.closed && d.isDoctor ? <OpenExam ctx={d.ctx} visit={visit.id} label={patient.name} /> : undefined} />
+        actionSlot={!exam && !visit.closed && d.isDoctor ? <StartExam ctx={d.ctx} visit={visit.id} label={patient.name} doctor={holder} me={d.staffId} /> : undefined} />
       {d.unlicensed && <UnlicensedNote />}
       <Suspense fallback={null}><OpenComplaint patient={patient.id} name={patient.name} /></Suspense>
       <div className="grid min-w-0 gap-3" role="group" aria-label="Peringatan dan rencana aktif">

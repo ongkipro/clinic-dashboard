@@ -138,6 +138,11 @@ describe("the estimate", () => {
     const w = all([visit("a", { startsAt: m(0) })], { coming: [{ id: "x", staffId: "w", startsAt: m(-15), minutes: 40 }] }).a;
     expect(w.range).toEqual({ from: 0, to: 50 });
   });
+  it("waits for her own doctor while the doctor is next, and for whoever serves her after that (0673)", () => {
+    const w = all([visit("a", { doctorId: "d" }), visit("b", { doctorId: "d", doctor: "done" }), visit("c", { doctorId: "gone" }), visit("n", { doctorId: null }), visit("o")]);
+    expect([w.a.what, w.b.what]).toEqual(["Menunggu dr. Maya", "Menunggu Wulan Sari"]);
+    expect([w.c.what, w.n.what]).toEqual([w.o.what, w.o.what]); // somebody who is not at work today, or nobody: as before
+  });
   it("after the person: pay, product, done; the colour follows the minutes", () => {
     const w = all([visit("a", { payment: "in_progress" }), visit("b", { dispensing: "in_progress" }), visit("c", { treatment: "done" }), visit("d", { since: m(-70) }), visit("e", { since: m(-35) })]);
     expect([w.a.what, w.b.what, w.c.what]).toEqual(["Menunggu pembayaran", "Menunggu produk diserahkan", "Selesai dilayani"]);

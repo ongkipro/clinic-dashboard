@@ -45,6 +45,7 @@ const kredensial = await import("../../src/app/(app)/staf/kredensial-actions"); 
 const pendampingan = await import("../../src/app/(app)/pendampingan/actions"); // T-051
 const choices = await import("../../src/app/(app)/pendampingan/choices-actions"); // N01
 const pemeriksaan = await import("../../src/app/(app)/pemeriksaan/actions"); // T-052
+const dokter = await import("../../src/app/(app)/pemeriksaan/doctor-actions"); // 0673
 const persetujuanTindakan = await import("../../src/app/(app)/persetujuan-tindakan/actions"); // T-054
 const keluhan = await import("../../src/app/(app)/keluhan/actions"); // T-057
 const templat = await import("../../src/app/(app)/templat/actions"); // T-058
@@ -147,6 +148,9 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["pendampingan withdrawNoPurchaseAction", (f) => choices.withdrawNoPurchaseAction({}, f), () => ({ key: U(95), visit: U(96) })],
   ["pendampingan saveAction", (f) => pendampingan.saveAction({}, f), () => ({ key: U(97), send_key: U(98), visit: U(96), intake: U(99), intent: "save", complaint: "Uji konteks" })],
   ["pemeriksaan openAction", (f) => pemeriksaan.openAction({}, f), () => ({ key: U(100), visit: U(101) })],
+  ["pemeriksaan startAction", (f) => dokter.startAction({}, f), () => ({ key: U(7011), visit: U(101), seen: "" })],
+  ["pemeriksaan setDoctorAction", (f) => dokter.setDoctorAction({}, f), () => ({ key: U(7012), visit: U(101), doctor: "lepas", seen: U(7013) })],
+  ["pemeriksaan roomCallAction", (f) => dokter.roomCallAction({}, f), () => ({ key: U(7014), visit: U(101), room: U(72), seen_at: "", seen_room: "" })],
   ["pemeriksaan saveAction", (f) => pemeriksaan.saveAction({}, f), () => ({ key: U(102), visit: U(101), exam: U(103), assessment: "Uji konteks" })],
   ["pemeriksaan verifyAction", (f) => pemeriksaan.verifyAction({}, f), () => ({ key: U(104), visit: U(101), exam: U(103), fact: U(105), decision: "confirmed", shown: "2026-10-01T00:00:00.000+00:00" })],
   ["pemeriksaan markAction", (f) => pemeriksaan.markAction({}, f), () => ({ key: U(106), visit: U(101), exam: U(103), template: "face_front", layer: "keluhan", x: "10", y: "10", label: "Uji" })],

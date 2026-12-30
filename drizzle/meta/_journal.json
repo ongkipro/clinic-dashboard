@@ -4698,6 +4698,34 @@
       "when": 1798100672000,
       "tag": "0672_report_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 673,
+      "version": "7",
+      "when": 1798100673000,
+      "tag": "0673_visit_doctors",
+      "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1798100674000,
+      "tag": "0674_room_holders",
+      "breakpoints": true
+    },
+    {
+      "idx": 675,
+      "version": "7",
+      "when": 1798100675000,
+      "tag": "0675_waiting_at_desk",
+      "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1798100676000,
+      "tag": "0676_doctor_in_the_room",
+      "breakpoints": true
     }
   ]
 }

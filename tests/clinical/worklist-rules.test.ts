@@ -4,7 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { queueOrder, waitMinutes, waitText } from "../../src/app/(app)/pemeriksaan/worklist";
+import { defaultTab, groupOf, mineOrder, needsDoctor, queueOrder, tabsOf, waitMinutes, waitText } from "../../src/app/(app)/pemeriksaan/worklist";
 import { PatientHeader } from "../../src/app/(app)/persetujuan-tindakan/patient-header";
 import { UnsignedSection } from "../../src/app/(app)/pemeriksaan/unsigned";
 import { finished, needsStart, nextPatient, roomOrder, roomReadiness, waitWords } from "../../src/app/(app)/ruang/order";
@@ -32,6 +32,33 @@ describe("Antrean Dokter", () => {
     expect(waitMinutes("2026-12-23T01:32:05Z", "2026-12-23T02:12:30Z")).toBe(waitMinutes("2026-12-23T01:32:55Z", "2026-12-23T02:12:30Z"));
     expect(waitMinutes("2026-12-23T01:00:00Z", "2026-12-23T00:59:00Z")).toBe(0);
     expect([0, 12, 60, 125].map(waitText)).toEqual(["baru datang", "menunggu 12 menit", "menunggu 1 jam", "menunggu 2 jam 5 menit"]);
+  });
+});
+
+describe("Antrean Dokter: whose patients (0673)", () => {
+  const v = (id: string, doctor_id: string | null, o: Partial<QueueVisit> = {}) => q(id, "01:00", { closed: false, doctor: "not_started", doctor_id, ...o });
+  it("own, free, a colleague's; without the doctor step nobody is missing", () => {
+    expect([v("a", "me"), v("b", null), v("c", "you"), v("d", null, { doctor: "not_needed" }), v("e", null, { doctor: "done" })].map((x) => groupOf(x, "me"))).toEqual(["saya", "bebas", "lain", "lain", "lain"]);
+    expect([v("a", null), v("b", null, { closed: true }), v("c", null, { doctor: "not_needed" })].map(needsDoctor)).toEqual([true, false, false]);
+  });
+  it("starts with her own, else the free ones, else all; a closed visit opens no tab", () => {
+    expect(defaultTab([v("a", null), v("b", "me")], "me")).toBe("saya");
+    expect(defaultTab([v("a", null), v("b", "me", { closed: true })], "me")).toBe("bebas");
+    expect(defaultTab([v("a", "you")], "me")).toBe("semua");
+    expect(defaultTab([], "me")).toBe("semua");
+  });
+  it("one doctor sees no tabs; the facility head has no own list unless she is a doctor too", () => {
+    const r = { isDoctor: true, alsoDoctor: false, me: "me", doctors: [{ id: "me" }] };
+    expect(tabsOf(r)).toEqual([]);
+    expect(tabsOf({ ...r, doctors: [{ id: "me" }, { id: "you" }] })).toEqual(["saya", "bebas", "semua"]);
+    expect(tabsOf({ ...r, doctors: [{ id: "you" }] })).toEqual(["saya", "bebas", "semua"]); // her licence lapsed: her own patients stay
+    const head = { ...r, isDoctor: false, me: "head", doctors: [{ id: "me" }, { id: "you" }] };
+    expect([tabsOf(head), tabsOf({ ...head, alsoDoctor: true }), tabsOf({ ...head, doctors: [{ id: "me" }] })]).toEqual([["bebas", "semua"], ["saya", "bebas", "semua"], []]);
+  });
+  it("her own list: by state, then by the hour of the booking, or of the arrival without one", () => {
+    const list = [v("late", "me", { starts_at: "2026-12-23T04:00:00Z" }), v("walk", "me", { checked_in_at: "2026-12-23T03:00:00Z" }), v("early", "me", { checked_in_at: "2026-12-23T03:30:00Z", starts_at: "2026-12-23T02:00:00Z" }),
+      v("draft", "me", { exam_id: "e", exam_state: "draft", starts_at: "2026-12-23T01:00:00Z" })];
+    expect(mineOrder(list).map((x) => x.id)).toEqual(["early", "walk", "late", "draft"]);
   });
 });
 

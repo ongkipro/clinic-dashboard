@@ -8,6 +8,8 @@ import { type StepUp, verifyStepUp } from "../../../auth/server";
 import { CommandError, type Json } from "../../../lib/command";
 import type { ALLERGY_ROLES, DOSE_UNITS, DRAFT_EVENTS, FACT_KINDS, MAP_LAYERS, MAP_TEMPLATES, PLAN_STATES, VERIFY_DECISIONS } from "../schema";
 import { refusals } from "../../refusals";
+import type { DoctorChoice } from "../../visits/doctor";
+import type { TicketState } from "../../visits/queue/queue";
 import type { ItemState, OffReason } from "./plan-state";
 
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
@@ -27,6 +29,13 @@ export type PlanState = (typeof PLAN_STATES)[number];
 // ── Writers ──────────────────────────────────────────────────────────────────────────────────────
 export async function openExam(db: pg.ClientBase, key: string, visitId: string) {
   const out = await command<string>(db, "exam_open", key, { visit_id: visitId }, `select exam_open($1) as r`, [visitId]);
+  return { examId: out.result, replayed: out.replayed };
+}
+
+// Mulai Pemeriksaan (0673): starting takes a free patient. A colleague's patient is refused other_doctor, unless `take` was answered on the doctor the page
+// showed (`seen`); one whose examination a colleague began is exam_of_colleague. openExam above stays for the former app and the tests.
+export async function startExam(db: pg.ClientBase, key: string, visitId: string, seen: string | null = null, take = false) {
+  const out = await command<string>(db, "exam.start", key, { visit_id: visitId, seen, take }, `select exam_start($1, $2, $3) as r`, [visitId, seen, take]);
   return { examId: out.result, replayed: out.replayed };
 }
 
@@ -148,8 +157,11 @@ export type QueueVisit = {
   intake: string; doctor: string; closed: boolean; intake_state: "draft" | "sent" | null;
   exam_id: string | null; exam_state: "draft" | "signed" | "unfinished" | null; author_id: string | null; author_name: string | null; cautions: number;
   service: string | null; purpose: string | null; // what was booked, or why a walk-in came (0583)
+  // 0673: whose patient she is (null: nobody's yet), her hour (null: no appointment) and today's number.
+  doctor_id?: string | null; doctor_name?: string | null; doctor_how?: "exam" | "desk" | "taken" | "handed" | "released" | "booked" | null; doctor_since?: string | null; starts_at?: string | null;
+  ticket?: null | { id: string; number: string; state: TicketState; called_at: string | null; room_id: string | null; room_name: string | null; called_by_name: string | null };
 };
-export type Queue = { today: string; branch_name: string; visits: QueueVisit[] };
+export type Queue = { today: string; branch_name: string; visits: QueueVisit[]; doctors?: DoctorChoice[]; rooms?: { id: string; name: string }[] }; // `rooms`: the consultation rooms
 export const examQueue = (db: pg.ClientBase, branchId: string) => read<Queue>(db, `select pemeriksaan_visits($1) as r`, [branchId]);
 
 /** Why the patient came, on the sheet as on the list: read by who may open the sheet (0626). */

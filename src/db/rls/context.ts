@@ -3,6 +3,7 @@
 // context per transaction on a client it holds exclusively.
 import type pg from "pg";
 import { active, failedIn } from "./active";
+import { hasShare, noteCommit, nothingStored, PoolBusyError, take, track } from "./share";
 
 export const APP_GROUP_ROLE = "clinic_app";
 // Better Auth's login tables only (T-006); same startup rules, other group.
@@ -195,14 +196,19 @@ export async function withTenantContext<T>(
   fn: (client: pg.PoolClient) => Promise<T>,
   o: { oneSnapshot?: boolean } = {},
 ): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await once(pool, ctx, fn, o.oneSnapshot);
-    } catch (error) {
-      if (attempt >= TRIES || !collided(error)) throw error;
-      console.warn("database: transaction collided, running it again", { code: (error as { code?: string }).code, attempt });
-      await new Promise((again) => setTimeout(again, attempt * 40 + Math.random() * 80)); // not in step with the other one
+  const over = track(ctx.session);
+  try {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await once(pool, ctx, fn, o.oneSnapshot);
+      } catch (error) {
+        if (attempt >= TRIES || !collided(error)) throw error;
+        console.warn("database: transaction collided, running it again", { code: (error as { code?: string }).code, attempt });
+        await new Promise((again) => setTimeout(again, attempt * 40 + Math.random() * 80)); // not in step with the other one
+      }
     }
+  } finally {
+    over();
   }
 }
 
@@ -218,7 +224,7 @@ async function once<T>(pool: pg.Pool, ctx: TenantContext, fn: (client: pg.PoolCl
     if (!ROLE.test(role)) throw new TypeError("roles must match /^[a-z][a-z_]*$/");
   }
 
-  const client = await pool.connect();
+  const { client, leave } = await take(pool, ctx.tenantId).catch((error) => { throw busy(pool, ctx.session, error); });
   let broken: Error | undefined;
   // A checked-out client has no pool idle listener: without this, a backend that dies
   // while held emits an unhandled 'error' and crashes the process.
@@ -244,6 +250,7 @@ async function once<T>(pool: pg.Pool, ctx: TenantContext, fn: (client: pg.PoolCl
         ],
       );
       const result = await active.run({ session: ctx.session, tenantId: ctx.tenantId }, () => fn(client));
+      if (ctx.session) noteCommit(ctx.session); // before the answer: a commit whose answer got lost may be stored
       // A statement that failed inside fn and was caught there leaves the transaction aborted: PostgreSQL answers this commit with ROLLBACK, not
       // with an error, and nothing is stored. The person must not hear "tersimpan" (a context without a
       // session is a job or a test that reads the refusal inside fn and returns its code).
@@ -274,5 +281,16 @@ async function once<T>(pool: pg.Pool, ctx: TenantContext, fn: (client: pg.PoolCl
   } finally {
     client.removeListener("error", onError);
     client.release(broken);
+    leave();
   }
+}
+
+// Nobody gave a connection in time. pg-pool's own error for that has no code; only a pool with a share (the app's) says it in ours. "Nothing is
+// stored" is true only while the same request has committed nothing and no other transaction of it is under way; one that only read counts as well,
+// which errs on the careful side.
+function busy(pool: pg.Pool, session: SessionBinding | undefined, error: unknown): unknown {
+  const late = hasShare(pool) && (error as Error | null)?.message === "timeout exceeded when trying to connect";
+  const e = late ? new PoolBusyError() : error;
+  if (e instanceof PoolBusyError) e.nothingSaved = session !== undefined && nothingStored(session);
+  return e;
 }

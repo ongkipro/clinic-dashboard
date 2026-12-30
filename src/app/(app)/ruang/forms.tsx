@@ -11,7 +11,7 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Outcome, Stage } from "../../../modules/treatment/treatment";
 import { cancelMaterialAction, extraMaterialAction, finishAction, type RoomFormState, startAction, timerAction } from "./actions";
-import { CLINICAL_CONTROL, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
+import { CLINICAL_CONTROL, OTHER_DEVICE, OUTCOME_LABEL, OUTCOME_NOTE, STAGE_LABEL } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT_CLINICAL, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
@@ -175,7 +175,7 @@ export function FinishForm({ ctx, execution, lines, signer, points, factor = tru
           <label key={o} className={`grid min-h-[64px] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-lg border px-4 py-2.5 transition-colors ${outcome === o ? "border-primary bg-tint-select" : "border-border bg-background hover:bg-accent"}`}>
             <input type="radio" name="outcome" value={o} defaultChecked={outcome === o} onChange={() => setOutcome(o)} className="row-span-2 size-5 accent-primary" />
             <span className="text-sm font-semibold text-foreground">{OUTCOME_LABEL[o]}</span>
-            <span className={hint}>{OUTCOME_NOTE[o]}</span>
+            <span className={hint}>{OUTCOME_NOTE[o]}{o === "clinic_stop" && outcome === o && <span className="block pt-1 text-foreground">{OTHER_DEVICE}</span>}</span>
           </label>
         ))}
       </fieldset>

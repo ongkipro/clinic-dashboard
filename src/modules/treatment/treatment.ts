@@ -62,9 +62,12 @@ export async function finishTreatment(db: pg.ClientBase, key: string, executionI
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────
 export type Steps = Record<"intake" | "doctor" | "selection" | "consent" | "payment" | "preparation" | "treatment" | "dispensing", string>;
 export type ExecutionBrief = { id: string; state: ExecutionState; stage: Stage; stage_started_at: string; paused_at: string | null; outcome: Outcome | null };
+/** Who has the patient now (0674 visit_holder_now); `me`: the reader. */
+export type Holder = { id: string; name: string; since: string; note: string | null; me: boolean };
 export type RoomVisit = { visit_id: string; checked_in_at: string; closed: boolean; patient_name: string; patient_mrn: string; blocker: string | null; steps: Steps;
-  room: { id: string; name: string } | null; taken_by: string | null; mine: boolean; items: { plan_item_id: string; name: string; stage: number; execution: ExecutionBrief | null }[] };
-export type RoomList = { now: string; today: string; branch_name: string; visits: RoomVisit[] };
+  room: { id: string; name: string } | null; taken_by: string | null; mine: boolean; items: { plan_item_id: string; name: string; stage: number; execution: ExecutionBrief | null; /** the reader may perform it; only of what has not begun */ may?: boolean }[];
+  holder?: Holder | null; /** the person of the appointment, or the doctor the visit was given to instead (`assigned`, 0676) */ booked?: { id: string; name: string; assigned?: boolean } | null; last_finished_at?: string | null };
+export type RoomList = { now: string; today: string; branch_name: string; visits: RoomVisit[]; me?: string; /** the end of the reader's own shift of today at this branch */ shift_end?: string | null };
 export type Execution = ExecutionBrief & { visit_id: string; plan_item_id: string; room_id: string | null; material_request_id: string | null; performer_staff_id: string;
   assisting_staff_id: string | null; supervisor_staff_id: string | null; started_at: string; finished_at: string | null; counted: boolean | null; stop_reason: string | null };
 export type TreatmentView = {
@@ -74,6 +77,8 @@ export type TreatmentView = {
   items: { plan_item_id: string; name: string; kind: "service" | "product"; stage: number; qty: number; /** how many of qty this visit gives (0641) */ today?: number; blockers: string[];
     performers: { staff_id: string; name: string; mode: "performs" | "supervised"; credential_ok: boolean }[]; execution: Execution | null }[];
   assigned: { room_id: string | null; staff_id: string | null } | null; // 0238: set for a waiting patient
+  /** Who has the patient now, the message of the hand-over and the room (0674); null: nobody touched the visit yet. */
+  held?: { staff_id: string | null; name: string | null; since: string; note: string | null; note_by: string | null; room_id: string | null } | null;
   supervisors: { staff_id: string; name: string }[];
   assistants: { staff_id: string; name: string }[];
   rooms: { id: string; name: string }[];

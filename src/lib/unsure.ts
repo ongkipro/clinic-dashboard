@@ -7,9 +7,12 @@ import { logFailure } from "./log";
 export const UNSURE = "Perubahan belum pasti tersimpan. Muat ulang untuk melihat keadaannya.";
 /** Nothing was to be stored: a search, a trial run. */
 export const NOT_READ = "Data belum bisa dibaca. Coba lagi.";
+/** No connection in time, and this request had stored nothing before (PoolBusyError, src/db/rls/share.ts). */
+export const BUSY = "Sistem sedang ramai. Belum ada yang tersimpan. Coba lagi.";
 
 export function unsure(area: string, e: unknown, say: string = UNSURE): string {
   unstable_rethrow(e);
   logFailure(`${area}: action failed`, e);
-  return say;
+  const busy = e as { code?: unknown; nothingSaved?: unknown } | null | undefined;
+  return busy?.code === "POOL_BUSY" && busy.nothingSaved === true && say !== NOT_READ ? BUSY : say;
 }

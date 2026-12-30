@@ -5,6 +5,7 @@
 import type pg from "pg";
 import type { Role } from "../../auth/policy";
 import type { Approval } from "./approvals";
+import { DESK_TYPES, queueOrder } from "./desk";
 
 // Mirror of the approval_types registry (platform table; clinic_app has no grant on it).
 // tests/approvals/inbox.test.ts keeps it equal to the database rows; a task that adds a
@@ -156,15 +157,16 @@ export async function inboxCounts(db: pg.ClientBase, role: Role): Promise<Record
   return Object.fromEntries(rows.map((x) => [x.type, x.n]));
 }
 
-// Waiting approvals the role decides, oldest first (a queue: the longest wait on top),
-// optionally of one type. An unknown or foreign type lists nothing, never an error.
+// Waiting approvals the role decides: what waits at the desk since today first (queueOrder, 0675), then
+// oldest first (a queue: the longest wait on top), optionally of one type. An unknown or foreign type lists nothing, never an error.
 // `more` says the list stopped at INBOX_LIMIT.
 export async function listInbox(db: pg.ClientBase, role: Role, filter: { type?: string; limit?: number } = {}): Promise<{ rows: InboxRow[]; more: boolean }> {
   const limit = filter.limit ?? INBOX_LIMIT;
   const types = decidableTypes(role).filter((t) => !filter.type || t === filter.type);
   const { rows } = await db.query(
-    `${SELECT} where ${WAITING} order by a.requested_at, a.id limit $4`,
-    [types, role, OWNER_FALLBACK_TYPES, limit + 1],
+    `${SELECT} where ${WAITING}
+      order by (a.type = any($5::text[]) and a.requested_at >= date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta') desc, a.requested_at, a.id limit $4`,
+    [types, role, OWNER_FALLBACK_TYPES, limit + 1, DESK_TYPES],
   );
   return { rows: rows.slice(0, limit).map(row), more: rows.length > limit };
 }
@@ -226,12 +228,11 @@ export async function inboxDetail(db: pg.ClientBase, actor: { staffId: string; r
   };
 }
 
-// The request to decide after `current` (FLOW-01): the next one in the queue order of listInbox that this person may decide, starting
-// again at the oldest after the last. Null when nothing else waits.
-export function nextInQueue(rows: Pick<InboxRow, "id" | "requestedAt" | "own">[], current: { id: string; requestedAt: Date }): string | null {
+// The request to decide after `current` (FLOW-01): the next one in the order of listInbox that this person may decide, starting again at
+// the first after the last. The decided one has left the list, so its place is found by the order, not by its id. Null when nothing else waits.
+export function nextInQueue(rows: (Pick<InboxRow, "id" | "requestedAt" | "own"> & { type?: string })[], current: { id: string; type?: string; requestedAt: Date }, now = new Date()): string | null {
   const open = rows.filter((r) => !r.own && r.id !== current.id);
-  const after = open.find((r) => r.requestedAt > current.requestedAt || (+r.requestedAt === +current.requestedAt && r.id > current.id));
-  return (after ?? open[0])?.id ?? null;
+  return (open.find((r) => queueOrder(r, current, now) > 0) ?? open[0])?.id ?? null;
 }
 
 // What one approval decides (approval_subject, 0196): the record behind it with its old and new values. Null when the caller may not

@@ -166,7 +166,13 @@ try {
   });
 
   await part("antrean-dokter", doc.p, async () => { // Rank 7 and 8, Antrean Dokter; rank 10 section
+  // Two people may examine here, so the page opens on the doctor's own patients (0673); the whole queue is the tab Semua.
   await doc.p.goto(`${BASE}/pemeriksaan`);
+  await doc.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(doc.p);
+  const own = await doc.p.getByRole("table", { name: "Pasien hari ini" }).locator("tbody tr").allInnerTexts();
+  check("Antrean Dokter: Pasien Saya holds her own five; a patient without a doctor is counted in the tab beside it",
+    own.length === 5 && !own.some((x) => /Ayu Paket|Eka Baru/.test(x)) && /Belum Ada Dokter\s*\(2\)/.test(await main(doc.p)), own);
+  await doc.p.goto(`${BASE}/pemeriksaan?tampil=semua`);
   await doc.p.getByRole("heading", { level: 1 }).waitFor(); await loaded(doc.p);
   const list = doc.p.getByRole("table", { name: "Pasien hari ini" }); // a table from 672 px of its own width
   await list.waitFor();
@@ -181,7 +187,7 @@ try {
   check("Antrean Dokter: a recorded allergy is red", (await allergyTone("Ayu Paket")) === "danger");
   check("Antrean Dokter: no package price in the answer", !priced(await doc.p.content()) && !/Rp\s?\d/.test(await doc.p.content()));
   check("Belum Ditandatangani: yesterday's draft is listed, not in today's queue", /Belum Ditandatangani \(1\)[\s\S]*Citra Kemarin/.test(q0) && !names.includes("Citra Kemarin"), q0);
-  await layouts(doc.p, "/pemeriksaan", "antrean-dokter");
+  await layouts(doc.p, "/pemeriksaan?tampil=semua", "antrean-dokter");
 
   // Rank 7: the BC sends Eka's intake in the other session; the doctor's list changes by itself
   await doc.p.evaluate("window.__same = 1");

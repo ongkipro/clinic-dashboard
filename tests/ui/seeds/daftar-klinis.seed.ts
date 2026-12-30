@@ -31,6 +31,12 @@ it("seeds the clinical lists browser check", { timeout: 300_000 }, async () => {
   const nur = await staff("nur", "Ners Dita", "nurse");
   const bc = await staff("bc", "Bela Pendamping", "bc");
   const fo = await staff("fo", "Lina Front Office", "fo_cashier");
+  // Pasien berikutnya offers only whom this person may treat (0674): the nurse has her licences.
+  for (const [kind, br] of [["str", null], ["sipp", b]] as const) {
+    const id = (await q(`insert into staff_credentials (tenant_id, staff_id, kind, number, issuer, profession, branch_id, valid_from, expires_on, recorded_by)
+      values ($1, $2, $3, $4, 'Konsil Kesehatan', 'perawat', $5, '2024-01-01', $6, $7) returning id`, [t, nur.staffId, kind, `DK-${kind}`, br, br && "2099-12-31", own.staffId])).rows[0].id;
+    await q(`update staff_credentials set state = 'verified', decided_by = $2, decided_at = now() where id = $1`, [id, fh.staffId]);
+  }
 
   const svc = await s.as(own, (db) => publish(db, { kind: "service", code: "UI-FAC" }, {
     name: "Facial Hidrasi", tax_category: "exempt_medical", tax_basis: "Jasa medis", normal_price: 250_000, category: "facial", prep_min: 10, treatment_min: 30, buffer_min: 10,

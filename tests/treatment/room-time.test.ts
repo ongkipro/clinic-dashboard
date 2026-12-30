@@ -37,8 +37,12 @@ describe("time in the room", () => {
     await w.as(w.NUR, (db) => resumeTreatment(db, key(), ea));
     await runRoomTimeScan(w.app, later(91));
     await runRoomTimeScan(w.app, later(92));
-    expect(await notices("room_time_over", a.visit)).toEqual([{ s: w.NUR.staffId, r: null }]);
-    expect(await notices("room_time_over", b.visit)).toHaveLength(1);
+    // to who has the patient once, and five minutes later once to each role of the room (0674)
+    for (const [visit, holder] of [[a.visit, w.NUR], [b.visit, w.TH]] as const) {
+      const got = await notices("room_time_over", visit);
+      expect(got.filter((n) => n.s)).toEqual([{ s: holder.staffId, r: null }]);
+      expect(got.filter((n) => !n.s).map((n) => n.r).sort()).toEqual(["nurse", "therapist"]);
+    }
     await w.finish(w.NUR, ea);
     const c = await w.ready([w.laser]);
     const ec = await w.start(w.NUR, c.visit, c.items[0]);

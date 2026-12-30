@@ -5,8 +5,10 @@
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { CommandError, type Json } from "../../../lib/command";
+import { UUID } from "../../../lib/form";
 import { hashToken } from "../../org/staff/staff";
 import { refusals } from "../../refusals";
+import type { DoctorChoice } from "../doctor";
 
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED"]);
 
@@ -17,7 +19,13 @@ export type TicketState = "waiting" | "called" | "skipped" | "done";
 export type Ticket = {
   id: string; number: string; seq: number; state: TicketState; calledAt: Date | null; roomId: string | null; roomName: string | null;
   visitId: string; kind: "booked" | "walk_in"; patientId: string; patientName: string; patientMrn: string;
+  // 0673. `calledText`: called_at as the database wrote it, microseconds kept, posted back as what this page showed (SeenCall).
+  calledText?: string | null; calledBy?: string | null; doctorId?: string | null; doctorName?: string | null; needsDoctor?: boolean; bookedRoom?: { id: string; name: string } | null;
 };
+/** The call a page showed when somebody pressed Panggil. Never through `new Date()`: it would lose the microseconds. */
+export type SeenCall = { at: string | null; room: string | null };
+const AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)$/;
+export const seenCall = (at: string, room: string): SeenCall => ({ at: AT.test(at) ? at : null, room: UUID.test(room) ? room : null });
 // A number is served when the intake, the examination or a treatment of its visit started and nobody called it to another room since (0229):
 // called since, it is Dipanggil; called since and not there, it is Dilewati.
 export const beingServed = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined): boolean =>
@@ -27,7 +35,7 @@ export const LIST_OF = { waiting: "menunggu", called: "dipanggil", skipped: "dil
 export const listOf = (t: Pick<Ticket, "state" | "calledAt">, servedAt: Date | null | undefined) => (beingServed(t, servedAt) ? "dilayani" : LIST_OF[t.state]);
 export type Board = {
   now: Date; timezone: string; today: string; branchId: string; tickets: Ticket[];
-  rooms: { id: string; name: string }[]; displays: { id: string; label: string; createdAt: Date }[];
+  rooms: { id: string; name: string }[]; displays: { id: string; label: string; createdAt: Date }[]; doctors?: DoctorChoice[];
 };
 
 // The room list of Panggil opens on its first room: a patient from the waiting room goes to the doctor or a treatment room, and to the
@@ -36,6 +44,14 @@ const ROOM_ORDER = ["consultation", "treatment", undefined, "pharmacy"];
 export function roomsToCallTo<R extends { id: string }>(rooms: readonly R[], kinds: readonly { id: string; kind: string }[]): R[] {
   const place = (r: R) => { const at = ROOM_ORDER.indexOf(kinds.find((k) => k.id === r.id)?.kind); return at < 0 ? 2 : at; };
   return [...rooms].sort((a, b) => place(a) - place(b));
+}
+/** The same list for one number: the room of her booking first, or under the consultation rooms while she still goes to the doctor. */
+export function roomsFor<R extends { id: string; kind?: string }>(rooms: readonly R[], t: Pick<Ticket, "bookedRoom" | "needsDoctor">): R[] {
+  const booked = rooms.find((r) => r.id === t.bookedRoom?.id);
+  if (!booked) return [...rooms];
+  const rest = rooms.filter((r) => r !== booked);
+  const at = t.needsDoctor ? rest.filter((r) => r.kind === "consultation").length : 0;
+  return [...rest.slice(0, at), booked, ...rest.slice(at)];
 }
 
 // Antrean of the branch acted on: the active branch, or the named one for Owner and Admin Pusat.
@@ -47,8 +63,10 @@ export async function queueBoard(db: pg.ClientBase, branchId: string | null): Pr
       id: x.id as string, number: x.number as string, seq: x.seq as number, state: x.state as TicketState, calledAt: x.called_at ? new Date(x.called_at as string) : null,
       roomId: (x.room_id as string | null) ?? null, roomName: (x.room_name as string | null) ?? null, visitId: x.visit_id as string, kind: x.kind as Ticket["kind"],
       patientId: x.patient_id as string, patientName: x.patient_name as string, patientMrn: x.patient_mrn as string,
+      calledText: (x.called_at as string | null) ?? null, calledBy: (x.called_by_name as string | null) ?? null, doctorId: (x.doctor_id as string | null) ?? null, doctorName: (x.doctor_name as string | null) ?? null,
+      needsDoctor: x.needs_doctor === true, bookedRoom: (x.booked_room as Ticket["bookedRoom"]) ?? null,
     })),
-    rooms: r.rooms as { id: string; name: string }[],
+    rooms: r.rooms as { id: string; name: string }[], doctors: (r.doctors as DoctorChoice[] | undefined) ?? [],
     displays: (r.displays as Record<string, unknown>[]).map((x) => ({ id: x.id as string, label: x.label as string, createdAt: new Date(x.created_at as string) })),
   };
 }
@@ -69,8 +87,11 @@ export async function walkIn(db: pg.ClientBase, key: string, patientId: string, 
     `select visit_walk_in(${args.map((_, i) => `$${i + 1}`).join(", ")}) as r`, args);
   return { visitId: out.result!.visit_id as string, number: out.result!.number as string, replayed: out.replayed };
 }
-export const callTicket = (db: pg.ClientBase, key: string, ticketId: string, roomId: string) =>
-  command<null>(db, "queue.call", key, { ticket: ticketId, room: roomId }, `select queue_call($1, $2) as r`, [ticketId, roomId]);
+// `seen`: the call the page showed (0673). A call made since by somebody else is refused called_meanwhile, unless `again`. Without it (tests) nothing is compared.
+export const callTicket = (db: pg.ClientBase, key: string, ticketId: string, roomId: string, seen?: SeenCall, again = false) =>
+  seen === undefined
+    ? command<null>(db, "queue.call", key, { ticket: ticketId, room: roomId }, `select queue_call($1, $2) as r`, [ticketId, roomId])
+    : command<null>(db, "queue.call", key, { ticket: ticketId, room: roomId, seen, again }, `select queue_call_seen($1, $2, $3::timestamptz, $4, $5) as r`, [ticketId, roomId, seen.at, seen.room, again]);
 export const skipTicket = (db: pg.ClientBase, key: string, ticketId: string) =>
   command<null>(db, "queue.skip", key, { ticket: ticketId }, `select queue_skip($1) as r`, [ticketId]);
 

@@ -87,22 +87,30 @@ const GroupError = ({ id, children }: { id: string; children?: string }) => chil
 
 type RoleChoice = { value: string; label: string; branch: boolean; hint?: string };
 // What a new or returning person will do, and where. before: the roles of somebody who comes back, chosen beforehand.
-function RolesAndBranches({ roles, branches, typed, before, wrong }: { wrong?: Record<string, string>; roles: RoleChoice[]; branches: { id: string; name: string }[]; typed?: FormData; before?: { roles: string[]; branchIds: string[] } }) {
+export function RolesAndBranches({ roles, branches, typed, before, wrong }: { wrong?: Record<string, string>; roles: RoleChoice[]; branches: { id: string; name: string }[]; typed?: FormData; before?: { roles: string[]; branchIds: string[] } }) {
   const id = useId();
+  const box = (r: RoleChoice) => (
+    <label key={r.value} className="flex min-h-[var(--target)] items-start gap-3 py-1">
+      <input type="checkbox" name="roles" value={r.value} aria-invalid={wrong?.roles ? true : undefined} defaultChecked={typed?.getAll("roles").includes(r.value) ?? before?.roles.includes(r.value) ?? false} className="mt-0.5 size-5 shrink-0" />
+      <span className="grid min-w-0">
+        {r.label}
+        {r.hint && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.hint}</span>}
+      </span>
+    </label>
+  );
+  const central = roles.filter((r) => !r.branch);
   return (
     <>
       <fieldset aria-describedby={wrong?.roles && `${id}-r`} className="m-0 grid gap-1 border-0 p-0">
         <legend className={`mb-1 ${FIELD_LABEL}`}>Peran</legend>
         <GroupError id={`${id}-r`}>{wrong?.roles}</GroupError>
-        {roles.map((r) => (
-          <label key={r.value} className="flex min-h-[var(--target)] items-start gap-3 py-1">
-            <input type="checkbox" name="roles" value={r.value} aria-invalid={wrong?.roles ? true : undefined} defaultChecked={typed?.getAll("roles").includes(r.value) ?? before?.roles.includes(r.value) ?? false} className="mt-0.5 size-5 shrink-0" />
-            <span className="grid min-w-0">
-              {r.label}
-              {r.hint && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.hint}</span>}
-            </span>
-          </label>
-        ))}
+        {roles.filter((r) => r.branch).map(box)}
+        {central.length > 0 && (
+          <div role="group" aria-labelledby={`${id}-c`} className="mt-2 grid gap-1">
+            <p id={`${id}-c`} className="m-0 text-sm text-muted-foreground">Pusat</p>
+            {central.map(box)}
+          </div>
+        )}
       </fieldset>
       <fieldset aria-describedby={wrong?.branches && `${id}-b`} className="m-0 grid gap-1 border-0 p-0">
         <legend className={`mb-1 ${FIELD_LABEL}`}>Cabang (untuk peran cabang)</legend>
