@@ -332,6 +332,11 @@ async function run() {
     await site.waitForURL(`${SITE}/ajukan-demo?terkirim=1`);
     await site.getByRole("heading", { name: "Terima kasih, pengajuan Anda sudah kami terima", exact: true }).waitFor();
     flow.push(["a valid application lands on the thank-you state", true]);
+    flow.push(["thank-you names the WhatsApp number", await site.getByText("+62 812-3456-7890").isVisible()]);
+    await site.getByRole("button", { name: "Perbaiki Nomor" }).click();
+    flow.push(["Perbaiki Nomor reopens the form with typed values", (await site.getByLabel("Nama klinik").inputValue()) === APPLICANT.klinik]);
+    await site.getByRole("button", { name: "Nomornya Sudah Benar" }).click();
+    await site.getByRole("heading", { name: "Terima kasih, pengajuan Anda sudah kami terima", exact: true }).waitFor();
     await layouts(site, `${SITE}/ajukan-demo`, "Ajukan demo KlinikMu", "form", "body");
     await layouts(site, `${SITE}/ajukan-demo?terkirim=1`, "Terima kasih, pengajuan Anda sudah kami terima", "thanks", "body");
     const foreign = requests.filter((u) => !u.startsWith(`${SITE}/`) && !u.startsWith("data:"));

@@ -282,7 +282,7 @@ export function SettingEditor({
       {now.error && <FormNotice answer={now} />}
       <FormFoot note={draftMode && !confirmRestore ? `Usulan berlaku setelah disetujui ${draftMode}.` : undefined}>
         {!isDefault && !confirmRestore && <Button type="button" variant="ghost" onClick={() => { setTold(state); setConfirmRestore(true); formRef.current?.focus(); }}>Kembalikan ke default</Button>}
-        <Button type="button" variant="ghost" onClick={close}>Batal</Button>
+        <Button type="button" variant="outline" onClick={close}>Batal</Button>
         <SubmitButton>{draftMode ? "Kirim Usulan" : confirmRestore ? "Kembalikan ke default" : "Simpan"}</SubmitButton>
       </FormFoot>
     </EditForm>
@@ -374,7 +374,7 @@ export function TaxProfileForm({ isPkp, from, npwp, address = null, ctx, review,
       </Field>
       {now.error && <FormNotice answer={now} />}
       <FormFoot>
-        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
         <SubmitButton>Simpan</SubmitButton>
       </FormFoot>
     </EditForm>

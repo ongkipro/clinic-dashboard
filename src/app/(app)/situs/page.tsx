@@ -5,19 +5,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { TriangleAlert } from "lucide-react";
 import { DataTable, UntilTier } from "../../../components/templates/data-table";
 import { FormSection } from "../../../components/templates/form-page";
 import { ItemCell } from "../../../components/templates/person";
 import { Row, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
-import { CopyText } from "../../../components/ui/copy-text";
+import { Notice } from "../../../components/ui/notice";
 import { SecondTrack } from "../../../components/templates/own-tabs";
 import { EmptyState, LoadingList, PermissionState } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { checklist, checkTreatment, type SiteAdminView } from "../../../modules/public-site";
-import { CHANNEL_LABEL, LINK_CHANNELS } from "../../../modules/crm/sources/labels";
-import { channelLink } from "../../../modules/public-site/booking/model";
 import { loadSitus } from "./data";
 import { when } from "./dokter/labels";
 import { PublishControls, SiteSettingsForm } from "./forms";
@@ -46,7 +43,7 @@ async function Body({ searchParams }: { searchParams: Promise<SP> }) {
 
 // Beside the identity form from t5, under it before. HYG-AUDIT-10: an upload needs the stored site.
 function Media({ d: { ctx, view } }: { d: SitusOk }) {
-  return view.site ? <SiteMediaForms ctx={ctx} heroPhoto={Boolean(view.site.heroPhoto)} logo={Boolean(view.site.logo)} />
+  return view.site ? <SiteMediaForms ctx={ctx} heroPhoto={view.site.heroPhoto} logo={view.site.logo ?? null} />
     : <FormSection title="Foto Utama & Logo" description="Bisa diunggah setelah identitas situs disimpan.">{null}</FormSection>;
 }
 
@@ -91,9 +88,8 @@ function Treatments({ d: { view, canEdit }, status }: { d: SitusOk; status: SP[s
 
 function BlockerNotice({ items, live }: { items: Blocker[]; live: boolean }) {
   return (
-    <section role="status" aria-label="Yang masih menghalangi penerbitan" className="flex min-w-0 items-start gap-3 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 p-4">
-      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-      <div className="grid min-w-0 flex-1 gap-1 text-sm">
+    <Notice tone="todo" role="status" aria-label="Yang masih menghalangi penerbitan">
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
         <p className="m-0 font-medium text-foreground">{live ? "Situs sedang tidak bisa dibuka calon pasien" : "Situs belum bisa diterbitkan"}</p>
         <ul className="m-0 grid min-w-0 list-none divide-y divide-warning/20 p-0">
           {items.map((b) => (
@@ -104,7 +100,7 @@ function BlockerNotice({ items, live }: { items: Blocker[]; live: boolean }) {
           ))}
         </ul>
       </div>
-    </section>
+    </Notice>
   );
 }
 
@@ -129,6 +125,7 @@ function checksOf(view: SiteAdminView) {
             sessions: wf.sessions,
             intervalDays: wf.intervalDays,
             contraindications: s.contraindications,
+            preparation: s.preparation ?? null,
             priceNote: wf.priceNote,
             heroPhoto: wf.heroPhoto,
             heroAlt: wf.heroAlt,
@@ -156,29 +153,7 @@ function Publishing({ d: { ctx, view, role, canEdit, address } }: { d: SitusOk }
         <PublishControls ctx={ctx} state={view.site?.state ?? "draft"} address={address} blocked={blocked.length > 0} offline={offline(view)}
           last={view.recentVersions[0] ? when(view.recentVersions[0].publishedAt) : null} />
       )}
-      {canEdit && <ChannelLinks origin={view.site?.state === "published" && !offline(view) ? address : null} />}
     </>
-  );
-}
-
-// One booking link per channel (x-b-growth): a patient who books through it is counted under that source in Laporan Atribusi. The link holds the channel only.
-function ChannelLinks({ origin }: { origin: string | null }) {
-  return (
-    <FormSection title="Tautan booking per saluran" description="Pasang di profil atau iklan saluran itu. Pasien baru dari tautan ini terhitung sendiri di Laporan Atribusi.">
-      {!origin ? <p className="m-0 text-sm text-muted-foreground">Tautan muncul setelah situs terbit dan bisa dibuka calon pasien.</p> : (
-        <ul aria-label="Tautan booking per saluran" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
-          {LINK_CHANNELS.map((c) => (
-            <li key={c} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-              <span className="grid min-w-0 flex-[1_1_16rem] gap-0.5 text-sm">
-                <span className="font-medium">{CHANNEL_LABEL[c]}</span>
-                <span className="text-muted-foreground [overflow-wrap:anywhere]">{channelLink(origin, c)}</span>
-              </span>
-              <CopyText text={channelLink(origin, c)} name={`Tautan ${CHANNEL_LABEL[c]}`} label="Salin Tautan" size="sm" />
-            </li>
-          ))}
-        </ul>
-      )}
-    </FormSection>
   );
 }
 

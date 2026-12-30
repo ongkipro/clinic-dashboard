@@ -14,6 +14,7 @@ import { assignBranch, assignRole, createMembership } from "../../src/modules/or
 import { consentableDoctor } from "../../src/modules/org/staff/staff";
 import {
   approvePublicWebReview,
+  doctorListingHours,
   endDoctorConsent,
   getPublicWebReviewSource,
   grantDoctorListingConsent,
@@ -21,6 +22,7 @@ import {
   publishPublicSite,
   recordDoctorConsent,
   resolvePublicDoctorDetail,
+  resolvePublicDoctorPhoto,
   resolvePublicDoctorsBySlug,
   savePublicWebField,
   saveSiteSettings,
@@ -83,6 +85,7 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
 
   // Tenant B fixtures (cross-tenant isolation)
   let tenantB: string;
+  let slugB: string;
   let ownerB: string;
   let docB1: string;
   let docB2: string;
@@ -296,6 +299,7 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
 
     const b = await seedClinic("beta");
     tenantB = b.t;
+    slugB = b.slug;
     ownerB = b.ow;
     docB1 = b.d1.staffId;
     docB2 = b.d2.staffId;
@@ -1332,5 +1336,159 @@ describe("T-125: Doctor listing with consent & immediate purge (PR-66)", () => {
     expect(consentableDoctor(s, "facility_head", undefined)).toBe(false);
     expect(consentableDoctor(s, "owner", undefined)).toBe(true);
     expect(consentableDoctor({ ...s, active: false }, "owner", undefined)).toBe(false);
+  });
+
+  it("G5: keepPhoto preserves bytes under a new consent URL, clears old row, handles edge cases, and keeps 11-arg SQL compatible", async () => {
+    const branchB1 = (await h.admin.query<{ id: string }>(`SELECT id FROM branches WHERE tenant_id = $1 AND code = 'senopati'`, [tenantB])).rows[0].id;
+    const asDoc = <T,>(fn: Parameters<typeof withTenantContext<T>>[2]) =>
+      withTenantContext<T>(appPool, { tenantId: tenantB, staffId: docB1, roles: ["doctor"], activeBranchId: branchB1, allowedBranchIds: [branchB1] }, fn);
+
+    // Ensure docB1 has no active consent first
+    await asDoc((db) => withdrawDoctorListingConsent(db, docB1, "clean")).catch(() => {});
+
+    // 1. keepPhoto without any active consent -> photo_missing
+    await expect(asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", showPhoto: true, keepPhoto: true,
+    }))).rejects.toThrow(/photo_missing/);
+
+    // 2. Grant without photo, then keepPhoto -> photo_missing
+    await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", showPhoto: false,
+    }));
+    await expect(asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", showPhoto: true, keepPhoto: true,
+    }))).rejects.toThrow(/photo_missing/);
+
+    // 3. Grant with photo, then update schedule with keepPhoto: true -> same bytes, new URL, old URL 404, old row cleared
+    const first = await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", scheduleSummary: "Senin 09.00–12.00",
+      showPhoto: true, photoBytes: VALID_PHOTO_BYTES, photoMediaType: "image/png",
+    }));
+    expect(first.photoUrl).toBeTruthy();
+    const kept = await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", scheduleSummary: "Selasa 10.00–14.00",
+      showPhoto: true, keepPhoto: true,
+    }));
+    expect(kept.photoUrl).toBeTruthy();
+    expect(kept.photoUrl).not.toBe(first.photoUrl);
+
+    const oldVer = new URL(`http://x${first.photoUrl}`).searchParams.get("v")!;
+    const newVer = new URL(`http://x${kept.photoUrl}`).searchParams.get("v")!;
+    expect(await resolvePublicDoctorPhoto(slugB, "dr-keep-b1", oldVer, appPool)).toEqual({ state: "not_found" });
+    const newPhoto = await resolvePublicDoctorPhoto(slugB, "dr-keep-b1", newVer, appPool);
+    expect(newPhoto.state).toBe("found");
+    if (newPhoto.state === "found") expect(newPhoto.bytes.equals(VALID_PHOTO_BYTES)).toBe(true);
+    const oldRow = (await h.admin.query(`SELECT photo_ref, photo_bytes, photo_media_type FROM doctor_listing_consents WHERE id = $1`, [first.id])).rows[0];
+    expect(oldRow).toEqual({ photo_ref: null, photo_bytes: null, photo_media_type: null });
+
+    // 4. keepPhoto together with new bytes -> new bytes win
+    const replaced = await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta",
+      showPhoto: true, keepPhoto: true, photoBytes: REPLACEMENT_PHOTO_BYTES, photoMediaType: "image/png",
+    }));
+    const repVer = new URL(`http://x${replaced.photoUrl}`).searchParams.get("v")!;
+    const repPhoto = await resolvePublicDoctorPhoto(slugB, "dr-keep-b1", repVer, appPool);
+    expect(repPhoto.state === "found" && repPhoto.bytes.equals(REPLACEMENT_PHOTO_BYTES)).toBe(true);
+
+    // 5. keepPhoto without showPhoto -> no photo
+    const hidden = await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", showPhoto: false, keepPhoto: true,
+    }));
+    expect(hidden.photoUrl).toBeNull();
+
+    // 6. Keep after withdrawal -> photo_missing
+    await asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta",
+      showPhoto: true, photoBytes: VALID_PHOTO_BYTES, photoMediaType: "image/png",
+    }));
+    await asDoc((db) => withdrawDoctorListingConsent(db, docB1, "doctor_requested"));
+    await expect(asDoc((db) => grantDoctorListingConsent(db, {
+      staffId: docB1, publicSlug: "dr-keep-b1", displayName: "dr. Keep Beta", showPhoto: true, keepPhoto: true,
+    }))).rejects.toThrow(/photo_missing/);
+
+    // 7. Calling with 11 SQL arguments still works (DEFAULT false)
+    const legacy = await asDoc((db) => db.query<{ r: { state: string; photoUrl: string | null } }>(
+      `SELECT public.doctor_listing_grant($1::uuid, $2::text, $3::text, null, null, array[]::text[], false, null, null, false, null) AS r`,
+      [docB1, "dr-keep-b1", "dr. Keep Legacy"],
+    ));
+    expect(legacy.rows[0].r).toMatchObject({ state: "granted", photoUrl: null });
+    await asDoc((db) => withdrawDoctorListingConsent(db, docB1, "clean_after_g5"));
+  });
+
+  it("G7 (Row 10): doctor_listing_hours enforces role scope, excludes leave, unpublished branches, breaks, colleagues, and dates beyond 27 days", async () => {
+    const as = <T,>(tenantId: string, staffId: string, role: "owner" | "admin_pusat" | "facility_head" | "doctor" | "fo_cashier" | "marketing", branches: "*" | string[], fn: Parameters<typeof withTenantContext<T>>[2]) =>
+      withTenantContext(appPool, { tenantId, staffId, roles: [role], allowedBranchIds: branches, ...(branches === "*" ? {} : { activeBranchId: branches[0] }) }, fn);
+
+    // Add an admin_pusat and a marketing staff in tenant A
+    const makeStaffA = async (role: "admin_pusat" | "marketing") => {
+      const acc = (await h.admin.query<{ id: string }>(`insert into auth_user (name, email, two_factor_enabled) values ($1, $2, true) returning id`, [role, `${role}-g7-${Date.now()}@doc.test`])).rows[0].id;
+      const { staffId } = await createMembership(ownerPool, { tenantId: tenantA, accountId: acc, displayName: role });
+      await assignRole(h.admin, { tenantId: tenantA, staffId, role });
+      return staffId;
+    };
+    const admA = await makeStaffA("admin_pusat");
+    const mktA = await makeStaffA("marketing");
+
+    // Create an unpublished branch in tenant A
+    const unpubBranch = (await h.admin.query<{ id: string }>(
+      `insert into branches (tenant_id, code, name, timezone, address, publish_from) values ($1, 'draftbr', 'Cabang Belum Tayang', 'Asia/Jakarta', 'Jl. Draft', null) returning id`,
+      [tenantA],
+    )).rows[0].id;
+
+    // Seed clean shifts for docA1 in branchA1 (published) and unpubBranch (unpublished), plus a colleague docA2, a break, a leave day, and day +28
+    await h.admin.query(`delete from staff_shifts where tenant_id = $1 and staff_id in ($2, $3)`, [tenantA, docA1, docA2]);
+    await h.admin.query(`delete from staff_leave where tenant_id = $1 and staff_id = $2`, [tenantA, docA1]);
+    const todayA = (await h.admin.query<{ d: string }>(`select to_char((clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD') as d`)).rows[0].d;
+    const plus = (n: number) => new Date(Date.parse(`${todayA}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+    await h.admin.query(
+      `insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values
+       ($1, $2, $3, $6::date, '09:00', '17:00', 'work', $5),
+       ($1, $2, $3, $6::date, '12:00', '13:00', 'break', $5),
+       ($1, $2, $3, $7::date, '09:00', '17:00', 'work', $5),
+       ($1, $2, $3, $8::date, '09:00', '17:00', 'work', $5),
+       ($1, $4, $3, $10::date, '10:00', '14:00', 'work', $5),
+       ($1, $2, $9, $6::date, '08:00', '16:00', 'work', $5)`,
+      [tenantA, branchA1, docA1, unpubBranch, ownerA, plus(1), plus(2), plus(28), docA2, plus(3)],
+    );
+    // Leave on plus(2)
+    await h.admin.query(
+      `insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'leave', $4::date, $4::date, 'Cuti uji', $5)`,
+      [tenantA, branchA1, docA1, plus(2), ownerA],
+    );
+
+    const expected = [{ branch: "Cabang Senopati", from: todayA, date: plus(1), starts: "09:00", ends: "17:00" }];
+    const rowsOf = async (...a: [string, string, Parameters<typeof as>[2], "*" | string[]]) => (await as(a[0], a[1], a[2], a[3], (db) => doctorListingHours(db, docA1))).rows;
+    // Allowed roles: owner, admin_pusat, facility_head of branchA1, doctor self
+    expect(await rowsOf(tenantA, ownerA, "owner", "*")).toEqual(expected);
+    expect(await rowsOf(tenantA, admA, "admin_pusat", "*")).toEqual(expected);
+    expect(await rowsOf(tenantA, fhA1, "facility_head", [branchA1])).toEqual(expected);
+    expect(await rowsOf(tenantA, docA1, "doctor", [branchA1])).toEqual(expected);
+
+    // A shift at the other published branch: the facility head of the first sees that branch only, the rest see both
+    await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) values ($1, $2, $3, $4::date, '10:00', '15:00', 'work', $5)`,
+      [tenantA, branchA2, docA1, plus(4), ownerA]);
+    const readBy = (staff: string, role: "owner" | "facility_head" | "doctor", branches: "*" | string[]) => as(tenantA, staff, role, branches, (db) => doctorListingHours(db, docA1));
+    expect((await readBy(fhA1, "facility_head", [branchA1])).elsewhere).toBe(true);
+    expect((await readBy(fhA1, "facility_head", [branchA1])).rows).toEqual(expected);
+    for (const full of [await readBy(ownerA, "owner", "*"), await readBy(docA1, "doctor", [branchA1])]) {
+      expect(full.elsewhere).toBe(false);
+      expect(full.rows.map((r) => r.date).sort()).toEqual([plus(1), plus(4)]);
+    }
+    // Leave at the other branch changes nothing in the answer, so it gives no leave away
+    await h.admin.query(`insert into staff_leave (tenant_id, branch_id, staff_id, kind, from_date, to_date, reason, created_by) values ($1, $2, $3, 'leave', $4::date, $4::date, 'Cuti uji', $5)`,
+      [tenantA, branchA2, docA1, plus(4), ownerA]);
+    expect((await readBy(fhA1, "facility_head", [branchA1])).elsewhere).toBe(true);
+
+    // Refused: facility_head of branchA2, another doctor, fo_cashier, marketing, other tenant's owner
+    for (const run of [
+      () => as(tenantA, fhA2, "facility_head", [branchA2], (db) => doctorListingHours(db, docA1)),
+      () => as(tenantA, docA2, "doctor", [branchA2], (db) => doctorListingHours(db, docA1)),
+      () => as(tenantA, foA, "fo_cashier", [branchA1], (db) => doctorListingHours(db, docA1)),
+      () => as(tenantA, mktA, "marketing", "*", (db) => doctorListingHours(db, docA1)),
+      () => as(tenantB, ownerB, "owner", "*", (db) => doctorListingHours(db, docA1)),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ code: "42501" });
+    }
   });
 });

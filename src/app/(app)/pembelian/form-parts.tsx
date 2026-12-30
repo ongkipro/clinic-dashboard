@@ -21,7 +21,7 @@ export function FormEnd({ answer, back, note, children }: { answer: BuyFormState
   return (
     <div className="grid min-w-0 gap-3">
       <FormNotice answer={answer} />
-      <FormFoot note={note}><Link href={back} className={cn(buttonVariants({ variant: "ghost" }), "no-underline")}>Batal</Link>{children}</FormFoot>
+      <FormFoot note={note}><Link href={back} className={cn(buttonVariants({ variant: "outline" }), "no-underline")}>Batal</Link>{children}</FormFoot>
     </div>
   );
 }

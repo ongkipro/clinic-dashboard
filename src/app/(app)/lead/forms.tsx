@@ -1,7 +1,7 @@
 "use client";
 // Lead forms (UX-18; T-092). Every write form posts its rendered context (HYG-009 B2-1) and, where the command is keyed, a fresh idempotency
 // key (remounted after every answer: n). The database decides authority and the facts behind each step (DEC-104).
-import { Check, MessageCircle, Phone, Plus, Search } from "lucide-react";
+import { Check, MessageCircle, Phone, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useActionState, useId, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { ContextFields } from "../../../components/context-fields";
 import { PersonCell } from "../../../components/templates/person";
 import { RowMenu, WorkRow } from "../../../components/templates/rows";
 import { Button } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import { Disclosure } from "../../../components/ui/disclosure";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../components/ui/drawer";
 import { DropdownMenuItem } from "../../../components/ui/dropdown-menu";
@@ -28,6 +29,7 @@ import { CHANNEL, CONTACT_RESULT, DONE_OUTCOME, LOST, SOURCE } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_LABEL, FIELD_TEXTAREA } from "../../../components/ui/form-styles";
 import { FormInput } from "../../../components/ui/form-input";
+import { SearchInput } from "../../../components/ui/search-input";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormNotice } from "../../../components/ui/form-notice";
@@ -196,7 +198,7 @@ export function StageForms({ ctx, lead, stage, next, ready, blocker, held, after
       {next && (
         <form action={act} key={`n${s.n ?? 0}`} aria-label="Tahap berikutnya" className="grid min-w-0 gap-2">
           <ContextFields ctx={ctx} /><Key /><input type="hidden" name="lead" value={lead} /><input type="hidden" name="to" value={next.to} />
-          {(!ready || held) && blocker && <p id={`${id}-blk`} role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm">{blocker}</p>}
+          {(!ready || held) && blocker && <Notice id={`${id}-blk`} tone="todo" role="status">{blocker}</Notice>}
           <FormNotice answer={s} />
           <SubmitButton variant={after ? "outline" : "default"} aria-disabled={pending || held || !ready} aria-describedby={(!ready || held) && blocker ? `${id}-blk` : undefined} className="justify-self-start">{next.label}</SubmitButton>
         </form>
@@ -258,9 +260,9 @@ export function MatchSearch({ ctx, lead }: { ctx: RenderedContext; lead: string 
         <ContextFields ctx={ctx} />
         <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Cari pasien</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={`${id}-q`} name="q" type="search" defaultValue={s.q ?? ""} minLength={2} maxLength={80} autoComplete="off"
-            placeholder="Nama, No. RM atau nomor HP" className={`${input} flex-[1_1_14rem]`} />
-          <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" />Cari</Button>
+          <SearchInput id={`${id}-q`} name="q" defaultValue={s.q ?? ""} minLength={2} maxLength={80} autoComplete="off"
+            placeholder="Nama, No. RM atau nomor HP" wrapperClassName="flex-[1_1_14rem]" />
+          <Button type="submit" variant="outline" aria-disabled={pending}>Cari</Button>
         </div>
       </form>
       {s.error && <p role="alert" className="m-0 text-sm text-destructive [overflow-wrap:anywhere]">{s.error}</p>}
@@ -335,7 +337,7 @@ export function FollowupItem({ ctx, id, name, href, badge, detail, cells, compla
       {open === "text" && text && (
         <div className="grid w-full max-w-xl min-w-0 gap-2">
           <ReadyText name={`Pesan untuk ${name}`} text={text} phone={contact?.phone ?? tel.phone} note={hiddenNumber && !tel.phone ? "Nomor pasien disamarkan. Tekan Tampilkan Nomor untuk membuka WhatsApp." : undefined} />
-          <Button type="button" variant="ghost" size="sm" className="justify-self-end" onClick={(e) => closeRowForm(e, () => setOpen(""))}>Tutup</Button>
+          <Button type="button" variant="outline" size="sm" className="justify-self-end" onClick={(e) => closeRowForm(e, () => setOpen(""))}>Tutup</Button>
         </div>
       )}
       {open === "done" && (
@@ -545,11 +547,11 @@ export function RecordSurveyForm({ ctx, visits, total = visits.length }: { ctx: 
             <div className="grid min-w-0 gap-2">
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                 <Field label="Cari pasien atau No. RM">{(c) => (
-                  <input {...c} className={input} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Nama pasien atau No. RM"
+                  <SearchInput {...c} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" placeholder="Nama pasien atau No. RM"
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void search(e.currentTarget.form); } }} />
                 )}</Field>
                 <Button type="button" variant="outline" aria-disabled={searching} onClick={(e) => void search(e.currentTarget.form)}>
-                  <Search aria-hidden="true" />{searching ? "Mencari…" : "Cari"}
+                  {searching ? "Mencari…" : "Cari"}
                 </Button>
               </div>
               {searchErr && <p role="alert" className="m-0 text-xs text-destructive [overflow-wrap:anywhere]">{searchErr}</p>}

@@ -1,6 +1,5 @@
 // Kepatuhan & Pendapat Ahli (UX-58, PR-97): opens on what ends, is late, was refused or waits for this reader (AU-people-settings-32); under Semua every
 // obligation with its status, validity and the features that need it, as a table where there is room and as compact rows below that. Vendor obligations are folded and show status only.
-import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -11,6 +10,7 @@ import { SecondTrack } from "../../../components/templates/own-tabs";
 import { ItemCell } from "../../../components/templates/person";
 import { ListPage, Row, RowList } from "../../../components/templates/templates";
 import { Disclosure } from "../../../components/ui/disclosure";
+import { Notice } from "../../../components/ui/notice";
 import { EmptyState, LoadingList } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { AREA_LABEL, type RegisterRow, STATUS_LABEL as STATUS } from "../../../modules/compliance/compliance";
@@ -93,12 +93,13 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
         <FormSection title={p.filter === null ? "Perlu diurus" : "Kewajiban klinik"} description={p.filter === null ? "Habis atau hampir habis, ditolak, atau menunggu persetujuan." : `${clinic.length} kewajiban. Diurus oleh klinik. Buka satu kewajiban untuk melihat buktinya.`} stacked
           action={<SecondTrack label="Tampilan" items={filters} />}>
           {papers && (
-            <p role="note" className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm">
-          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{papers}</span>
-          <Link href="/kepatuhan/dokumen" prefetch={false} className="font-medium text-primary underline-offset-2 hover:underline">Buka Dokumen Cabang</Link>
-        </p>
-      )}
+            <Notice tone="todo">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-normal text-foreground">
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{papers}</span>
+                <Link href="/kepatuhan/dokumen" prefetch={false} className="font-medium text-primary underline-offset-2 hover:underline">Buka Dokumen Cabang</Link>
+              </div>
+            </Notice>
+          )}
           {clinic.length > 0 ? <Duties label="Kewajiban klinik" rows={clinic} /> : <EmptyState message={papers ? "Tidak ada bukti yang habis, ditolak, atau menunggu Anda." : "Tidak ada yang perlu diurus sekarang."} />}
         </FormSection>
       )}

@@ -19,8 +19,13 @@ export function offerText(starts: string[], branch: string, tz: string, zone: st
   return list.length === 1 ? `Jam yang masih kosong di ${branch}: ${list[0]}. Apakah jam ini cocok untuk Anda?`
     : `Jam yang masih kosong di ${branch}:\n${list.map((x) => `- ${x}`).join("\n")}\nJam mana yang cocok untuk Anda?`;
 }
-export const bookedText = (start: string, branch: string, tz: string, zone: string) => {
-  const d = new Date(start);
+const dayTime = (iso: string, tz: string, zone: string) => {
+  const d = new Date(iso);
   const day = new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: tz }).format(d);
-  return `Janji Anda sudah kami catat: ${day} pukul ${new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(d)} ${zone} di ${branch}. Bila perlu mengubah jadwal, balas pesan ini.`;
+  const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(d);
+  return `${day} pukul ${clock} ${zone}`;
 };
+export const bookedText = (start: string, branch: string, tz: string, zone: string) =>
+  `Janji Anda sudah kami catat: ${dayTime(start, tz, zone)} di ${branch}. Bila perlu mengubah jadwal, balas pesan ini.`;
+export const heldText = (start: string, until: string, branch: string, tz: string, zone: string) =>
+  `${dayTime(start, tz, zone)} di ${branch} kami tahan sampai ${dayTime(until, tz, zone)}. Cara membayar DP kami kirim di chat ini.`;

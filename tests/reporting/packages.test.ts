@@ -18,6 +18,7 @@ const { packagePeople, packageReport, perPackage, total } = await import("../../
 const { asked, loadPackages } = await import("../../src/app/(app)/laporan/paket/data");
 const { GET } = await import("../../src/app/(app)/laporan/paket/unduh/route");
 const { key, packageWorld } = await import("../packages/package-world");
+const { oldBody } = await import("../db/old-body");
 type P = import("../packages/package-world").P;
 
 let w: Awaited<ReturnType<typeof packageWorld>>;
@@ -80,6 +81,24 @@ describe("the fates of a sale", () => {
     expect(all.find((r) => r.item_id === three)).toMatchObject({ sold: 3, price: 4_500_000, cancelled: 1, used: 0, running: 1, asleep: 1, ended: 1, finished: 0, owed: 3_000_000 });
     expect(all.find((r) => r.item_id === one)).toMatchObject({ sold: 3, used: 2, sessions: 3, finished: 2, again: 1, owed: 600_000 });
     expect(all.find((r) => r.item_id === family)).toMatchObject({ sold: 1, used: 1, sessions: 2, asleep: 1 });
+  });
+});
+
+describe("0672: the sessions are read by the key of their package", () => {
+  it("every row is the row of the body before it (0544): shared, restored, ended, cancelled, per branch and per package", async () => {
+    const db = w.h.admin;
+    await db.query("begin");
+    try {
+      await db.query(oldBody("0544_package_report.sql", "package_report_rows", "$$;", "packages_other"));
+      let rows = 0;
+      for (const t of [w.A, w.B]) for (const branch of [null, t.b1, t.b2]) for (const item of [null, one, three, family]) {
+        const q = (fn: string) => db.query(`select coalesce(jsonb_agg(to_jsonb(r) order by r.id), '[]') r from ${fn}($1, $2, $3, $4) r`, [t.tenantId, branch, item, new Date(clock.now())]).then((x) => x.rows[0].r);
+        const now = await q("package_report_rows");
+        expect(now, `${branch} ${item}`).toEqual(await q("packages_other"));
+        rows += now.length;
+      }
+      expect(rows).toBeGreaterThan(20);
+    } finally { await db.query("rollback"); }
   });
 });
 

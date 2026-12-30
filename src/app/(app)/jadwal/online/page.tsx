@@ -11,6 +11,7 @@ import { BranchSelect } from "../../../../components/shell/branch-select";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { SuccessNotice } from "../../../../components/ui/states";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { PAYERS } from "../../kasir/labels";
 import { WRITERS } from "../data";
 import { CALENDAR_READERS, loadAppointments } from "../daftar/data";
@@ -34,6 +35,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const row = { tz: p.branch.timezone, write: WRITERS.includes(p.role), pay: PAYERS.has(p.role), open: true, confirm: { ctx: p.ctx, branch: p.branch.id } };
   return (
     <>
+    <WorklistRefresh />
     {q.hasil === "dikonfirmasi" && <div className="mb-4"><SuccessNotice message="Kedatangan dikonfirmasi. Janjinya ada di Kalender dan Daftar Reservasi." /></div>}
     <ListPage noun="booking"
       {...HEAD}

@@ -116,12 +116,14 @@ export default async function TagihanPage() {
         nearPkpLimit(r.data.billed_this_year, r.data.is_pkp) && { href: SETTINGS_HREF, goes: "Buka Pajak & Rekening", text: `Tagihan tahun ini ${rupiah(r.data.billed_this_year)}, mendekati batas wajib PKP Rp4,8 miliar.` },
       ]} />
       {tenants.length > 0 && (
-        <KpiGrid label="Ringkasan tagihan server" cols={4}>
-          <KpiCard id="klinik-ditagih" icon={Building2} subject="main" label="Klinik ditagih" value={count.format(tenants.length)} note="Kena biaya bulanan" />
-          <KpiCard id="tagihan-terbuka" icon={Receipt} subject="goods" label="Tagihan terbuka" value={count.format(totalOpen)} note="Belum lunas" />
-          <KpiCard id="sisa-tagihan" icon={Wallet} subject="goods" label="Total sisa tagihan" value={rupiah(totalOutstanding)} note={`Dari ${count.format(totalOpen)} tagihan terbuka`} />
-          <KpiCard id="lewat-tempo" icon={CalendarClock} subject="office" label="Lewat jatuh tempo" value={count.format(late)} note={lateClinics === 0 ? "Tidak ada yang terlambat" : `Dari ${count.format(lateClinics)} klinik`} />
-        </KpiGrid>
+        <div className="@container min-w-0">
+          <KpiGrid label="Ringkasan tagihan server" cols={4}>
+            <KpiCard id="klinik-ditagih" icon={Building2} subject="main" label="Klinik ditagih" value={count.format(tenants.length)} note="Kena biaya bulanan" />
+            <KpiCard id="tagihan-terbuka" icon={Receipt} subject="goods" label="Tagihan terbuka" value={count.format(totalOpen)} note="Belum lunas" />
+            <KpiCard id="sisa-tagihan" icon={Wallet} subject="goods" label="Total sisa tagihan" value={rupiah(totalOutstanding)} note={`Dari ${count.format(totalOpen)} tagihan terbuka`} />
+            <KpiCard id="lewat-tempo" icon={CalendarClock} subject="office" label="Lewat jatuh tempo" value={count.format(late)} note={lateClinics === 0 ? "Tidak ada yang terlambat" : `Dari ${count.format(lateClinics)} klinik`} />
+          </KpiGrid>
+        </div>
       )}
       {first.length > 0 && (
         <TablePart id="pertama" title="Menunggu tagihan pertama">

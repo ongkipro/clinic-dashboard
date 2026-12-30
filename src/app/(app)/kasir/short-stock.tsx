@@ -8,6 +8,7 @@ import { RowList } from "../../../components/templates/templates";
 import { Button } from "../../../components/ui/button";
 import { CopyText } from "../../../components/ui/copy-text";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import { Key } from "../../../components/ui/form-key";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { SubmitButton } from "../../../components/ui/submit-button";
@@ -23,19 +24,21 @@ export function ShortStock({ short, patient, onDrop }: { short: ShortLine[]; pat
   if (s.ok) return <FormNotice answer={s} />;
   const note = short[0]?.note;
   return (
-    <div role="alert" className="grid min-w-0 gap-3 rounded-lg border border-warning/40 bg-warning-soft p-3">
-      <div className="grid min-w-0 gap-1 text-sm">
-        <p className="m-0 font-medium">Stok tidak cukup</p>
-        <ul className="m-0 grid min-w-0 list-none gap-0.5 p-0">{short.map((x) => <li key={x.itemId} className="[overflow-wrap:anywhere]">{shortLine(x)}</li>)}</ul>
-        <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{!note ? "Pasien bisa membayar sekarang dan mengambilnya nanti." : patient ? "Pasien dikabari begitu barangnya datang, sudah dibayar atau belum." : "Pilih pasiennya dulu supaya bisa dikabari saat barangnya datang."}</p>
+    <Notice tone="todo" role="alert">
+      <div className="grid min-w-0 gap-3 font-normal text-foreground">
+        <div className="grid min-w-0 gap-1 text-sm">
+          <p className="m-0 font-medium">Stok tidak cukup</p>
+          <ul className="m-0 grid min-w-0 list-none gap-0.5 p-0">{short.map((x) => <li key={x.itemId} className="[overflow-wrap:anywhere]">{shortLine(x)}</li>)}</ul>
+          <p className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{!note ? "Pasien bisa membayar sekarang dan mengambilnya nanti." : patient ? "Pasien dikabari begitu barangnya datang, sudah dibayar atau belum." : "Pilih pasiennya dulu supaya bisa dikabari saat barangnya datang."}</p>
+        </div>
+        <FormNotice answer={s} />
+        {short.map((x) => <input key={x.itemId} type="hidden" name="wait" value={`${x.itemId}:${x.asked}`} />)}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SubmitButton name="later" value="1" variant="outline" pendingLabel="Memproses…">Bayar Sekarang, Ambil Nanti</SubmitButton>
+          {note && patient && <Button type="submit" formAction={act} variant="outline" aria-disabled={pending}>Kabari Saat Ada</Button>}
+        </div>
       </div>
-      <FormNotice answer={s} />
-      {short.map((x) => <input key={x.itemId} type="hidden" name="wait" value={`${x.itemId}:${x.asked}`} />)}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <SubmitButton name="later" value="1" variant="outline" pendingLabel="Memproses…">Bayar Sekarang, Ambil Nanti</SubmitButton>
-        {note && patient && <Button type="submit" formAction={act} variant="outline" aria-disabled={pending}>Kabari Saat Ada</Button>}
-      </div>
-    </div>
+    </Notice>
   );
 }
 

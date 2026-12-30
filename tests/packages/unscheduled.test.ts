@@ -87,4 +87,15 @@ describe("a package without a next appointment", () => {
     for (const p of [w.BOWN, w.BMGR]) expect((await list(p)).rows, p.role).toEqual([]);
     for (const p of [w.DOC, w.NUR, w.PH]) expect(await code(list(p)), p.role).toBe("ERR_FORBIDDEN");
   });
+  it("0669: counts ending packages over all rows and orders ending-early before due before later", async () => {
+    const before = await list(w.FO);
+    const dueSoon = await sold("Pasien Sudah Waktunya", 20);
+    const later = await sold("Pasien Masih Lama", 10);
+    const endingEarly = await sold("Pasien Habis Duluan", 0);
+    await w.setEnd(endingEarly.pkg, `${dayAt(5)} 23:00:00`);
+    const after = await list(w.FO);
+    expect(after.ending).toBe(before.ending + 1);
+    const three = new Set([endingEarly.pkg, dueSoon.pkg, later.pkg]);
+    expect(after.rows.filter((x) => three.has(x.id)).map((x) => x.id)).toEqual([endingEarly.pkg, dueSoon.pkg, later.pkg]);
+  });
 });

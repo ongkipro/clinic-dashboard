@@ -4,6 +4,7 @@
 // is shown, and the reason is always asked because a reviewer decides (BILL-18). After a rejection the correction is forms.tsx CountForm.
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
+import { Field } from "../../../../components/ui/field";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { FormNotice } from "../../../../components/ui/form-notice";
@@ -21,9 +22,9 @@ export function BlindCountForm({ ctx, shift }: { ctx: RenderedContext; shift: st
   return (
     <form action={act} key={`b${s.n ?? 0}`} aria-label="Tutup kasir" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} /><input type="hidden" name="first" value="1" />
-      <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Uang tunai di laci (Rp)</span>
-        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" defaultValue={s.values?.counted_cash ?? ""} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
-      </label>
+      <Field label="Uang tunai di laci (Rp)">
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="counted_cash" defaultValue={s.values?.counted_cash ?? ""} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />}
+      </Field>
       <p id={`${id}-d`} className="m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">Hitung semua uang di laci, termasuk modal awal. Jumlah menurut sistem tampil setelah hitungan ini disimpan.</p>
       <FormNotice answer={s} />
       <SubmitButton pendingLabel="Memproses…" className="w-full">Tutup Kasir</SubmitButton>
@@ -40,9 +41,9 @@ export function ReviewedCountForm({ ctx, shift, expected, threshold, undecided }
   return (
     <form action={act} key={`r${s.n ?? 0}`} aria-label="Hitung ulang" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
-      <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Uang tunai di laci (Rp)</span>
-        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
-      </label>
+      <Field label="Uang tunai di laci (Rp)">
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />}
+      </Field>
       <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai menurut sistem ${rp(expected)}` : signed(diff)}</p>
       <label htmlFor={`${id}-r`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Alasan selisih</span>
         <textarea id={`${id}-r`} name="reason" rows={2} maxLength={500} defaultValue={s.values?.reason ?? ""} placeholder="Tulis mengapa hitungan pertama berbeda" aria-describedby={`${id}-h`} className={`${FIELD_INPUT} py-2`} />

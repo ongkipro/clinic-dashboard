@@ -5,7 +5,7 @@ import "server-only";
 import { withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
 import {
-  draftVersions, getLetter, getTemplate, letterOptions, lettersBetween, listLetters, listTemplates, type LetterDetail, type LetterOptions, type LetterRow, type TemplateDetail, type TemplateKind,
+  draftVersions, getLetter, getTemplate, letterHead, letterOptions, lettersBetween, listLetters, listTemplates, type LetterDetail, type LetterHead, type LetterOptions, type LetterRow, type TemplateDetail, type TemplateKind,
   type TemplateRow,
 } from "../../../modules/documents/documents";
 import { getPatient } from "../../../modules/patients/patients";
@@ -21,10 +21,11 @@ const notFound = (e: unknown) => e instanceof CommandError && (e.code === "ERR_N
 async function context(roles: Set<string>, needsBranch: boolean) {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect" as const, to: rc.to };
-  const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !roles.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
+  const active = rc.kind === "ok" ? rc.active : null;
+  const c = active?.context ?? null;
+  if (!active || !c || !roles.has(c.actingRole)) return { kind: "forbidden" as const, role: c?.actingRole };
   if (needsBranch && !c.activeBranchId) return { kind: "no-branch" as const };
-  return { kind: "ok" as const, c };
+  return { kind: "ok" as const, c, active };
 }
 
 // The /templat index: where the acting role goes, or the role that has no page here.
@@ -94,13 +95,24 @@ export async function loadLetters(q: LettersAsked): Promise<LettersData> {
   });
 }
 
-export type LetterData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; letter: LetterDetail };
+export type LetterData = Base | { kind: "not-found" } | { kind: "ok"; ctx: RenderedContext; letter: LetterDetail; head: LetterHead & { clinic: string }; by: string };
 export async function loadLetter(id: string): Promise<LetterData> {
   const x = await context(LETTER_READERS, true);
   if (x.kind !== "ok") return x;
   if (!UUID.test(id)) return { kind: "not-found" };
   try {
-    return await withTenantContext(await appPool(), x.c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(x.c), letter: await getLetter(db, id) }));
+    return await withTenantContext(await appPool(), x.c, async (db) => {
+      const letter = await getLetter(db, id);
+      // letter_get answers only in the letter's own branch, so the active branch is the branch of the letter
+      const head = await letterHead(db, x.c.activeBranchId!);
+      return {
+        kind: "ok" as const,
+        ctx: renderedContext(x.c),
+        letter,
+        head: { clinic: x.active.clinic.name, ...head },
+        by: x.active.staffName,
+      };
+    });
   } catch (e) {
     if (notFound(e)) return { kind: "not-found" };
     throw e;

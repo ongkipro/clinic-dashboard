@@ -18,6 +18,7 @@ import { PLAN_READERS, patientPlans } from "../../../../../modules/clinical/plan
 import { longDay, planText, planTotal, plusDays, rupiah, sheetItems, stageDay, stagesOf, unitWord, validity } from "../../../../../modules/clinical/plans/words";
 import { requestContext } from "../../../../../modules/org/context/store";
 import { ownRead } from "../../../pemeriksaan/own-read";
+import { branchContact, phoneHint, withPhone } from "../../../ruang/clinic-phone";
 import { when } from "../../../templat/labels";
 import { SheetDate } from "./sheet-date";
 
@@ -37,14 +38,15 @@ async function Body({ params, searchParams }: Props) {
   const until = typeof sampai === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sampai) && sampai >= d.today && sampai <= last ? sampai : null;
   const head = { title: "Lembar Rencana", subtitle: `${d.patient.name}, ${d.patient.mrn}. Untuk dibawa pasien pulang.`, back: { label: "Rencana Pasien", href: `/pasien/${id}?bagian=rencana` } };
   if (plans.length === 0) return <ListPage as="section" {...head} state={{ kind: "empty", message: "Belum ada item rencana yang bisa ditulis di lembar ini. Dokter menulis rencananya di Lembar Pemeriksaan.", action: "Buka Rencana", actionHref: head.back.href }} />;
+  const contact = rc.kind === "ok" && rc.active.context.activeBranchId ? await branchContact(rc.active.context.activeBranchId) : null;
   return (
     <ListPage as="section" {...head} state={{ kind: "rows" }} actionSlot={<div className="flex flex-wrap gap-2"><CopyText text={planText({ clinic: d.clinic, branch: d.branch, patient: d.patient.name }, plans, until)} name="Lembar Rencana" /><PrintButton /></div>}>
-      <PrintPreview title="Sebelum diberikan" items={["Diagnosis, catatan dan dosis tidak ikut di lembar ini.", "Harga diambil dari harga cabang hari ini.", SAVE_PDF]}
+      <PrintPreview title="Sebelum diberikan" items={[phoneHint(contact), "Diagnosis, catatan dan dosis tidak ikut di lembar ini.", "Harga diambil dari harga cabang hari ini.", SAVE_PDF]}
         side={<form method="get" aria-label="Masa berlaku harga" className="grid min-w-0 gap-3">
           <Field label="Harga berlaku sampai" optional help="Isi hanya bila klinik memang menjaga harga ini sampai tanggal itu.">{(c) => <SheetDate {...c} min={d.today} max={last} value={until ?? undefined} />}</Field>
           <Button type="submit" variant="outline" className="justify-self-start">Tulis di Lembar</Button>
         </form>}>
-        <PrintDocument clinic={d.clinic} legal={d.legal} branch={d.branch} address={d.address} title="Rencana Perawatan" printedBy={d.reader} printedAt={when(new Date().toISOString(), d.timezone)}>
+        <PrintDocument clinic={d.clinic} legal={d.legal} branch={d.branch} address={withPhone(d.address, contact?.phone)} title="Rencana Perawatan" printedBy={d.reader} printedAt={when(new Date().toISOString(), d.timezone)}>
           <p>{`Pasien: ${d.patient.name}, ${d.patient.mrn}`}</p>
           {plans.map((p) => {
             const total = planTotal(p);

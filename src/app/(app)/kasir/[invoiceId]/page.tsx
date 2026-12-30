@@ -12,6 +12,7 @@ import { ItemCell } from "../../../../components/templates/person";
 import { PageTitle } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { NotActive } from "../../../../components/ui/not-active";
+import { Notice } from "../../../../components/ui/notice";
 import { BlockedState, LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { whatsappSending } from "../../../../lib/sending";
@@ -157,7 +158,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
             {/* before the money: this patient still waits for an answer */}
             {i.counter && i.patient && i.state === "issued" && <Suspense fallback={null}><AskedBill ctx={d.ctx} invoice={i.id} /></Suspense>}
             {/* GF-1: somebody else may have paid for the last one since this bill was made */}
-            {d.short.length > 0 && i.state === "issued" && <p role="status" className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">{`Stok tidak cukup. ${d.short.map(shortLine).join(" ")} Beri tahu pasien bahwa barangnya diambil nanti.`}</p>}
+            {d.short.length > 0 && i.state === "issued" && <Notice tone="todo" role="status">{`Stok tidak cukup. ${d.short.map(shortLine).join(" ")} Beri tahu pasien bahwa barangnya diambil nanti.`}</Notice>}
             {i.state === "void" ? <BlockedState reason="Tagihan dibatalkan" unblock="Buat tagihan baru bila perlu" />
               : i.void?.state === "pending" ? <BlockedState reason="Pembatalan tagihan sedang diajukan" unblock={d.voidOwnerOnly ? "Owner memutuskan di Persetujuan" : "Manajer (hari yang sama) atau Owner memutuskan di Persetujuan"} />
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).

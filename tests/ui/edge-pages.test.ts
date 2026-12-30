@@ -45,4 +45,10 @@ describe("edge pages", () => {
     expect(html).not.toMatch(/<script|<link|src=|https?:|url\(|@import/);
     expect(html.replace(/<!--[\s\S]*?-->/g, "")).not.toMatch(/klinikmu/i);
   });
+  it("app and site not-found pages inline app.svg verbatim; console, booking, busy and clinic pages do not", () => {
+    const inner = readFileSync("src/lib/icons/app.svg", "utf8").trim().replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+    expect(inner.length).toBeGreaterThan(20);
+    for (const host of ["app", "site"] as const) expect(notFoundBody(host), host).toContain(inner);
+    for (const host of ["vendor", "booking", "busy", "clinic"] as const) expect(notFoundBody(host), host).not.toContain(inner);
+  });
 });

@@ -11,6 +11,7 @@ import { BranchSelect } from "../../../../components/shell/branch-select";
 import { TableOrRows } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { Disclosure } from "../../../../components/ui/disclosure";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { PAYERS } from "../../kasir/labels";
 import { WRITERS } from "../data";
@@ -53,37 +54,40 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const short = rows.length <= 10;
   const row = { tz: p.branch.timezone, now: p.now.getTime(), write, pay: PAYERS.has(p.role) };
   return (
-    <ListPage noun="janji"
-      {...HEAD}
-      primaryAction={write ? { label: "Buat Janji", href: `/jadwal/baru?cabang=${p.branch.id}`, icon: <CalendarPlus /> } : undefined}
-      branch={
-        <>
-          <DateSteps prev={href({ dari: addDays(p.from, -p.days) })} next={href({ dari: addDays(p.from, p.days) })} today={p.from === p.today ? undefined : href({ dari: p.today })}>
-            {`${dateText(p.from)} – ${dateText(p.to)}`}
-          </DateSteps>
-          <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/daftar" />
-          <FilterSelect label="Status" items={STATUS_FILTERS.map((f) => ({ label: `${f.label} (${counts[f.id]})`, href: href({ status: f.id }), active: f.id === status }))} />
-          <SecondTrack end label="Rentang" items={[
-            ...(write ? [{ label: "Besok", href: besokHref(p.branch.id), active: false }] : []),
-            { label: "7 hari", href: href({ hari: "7" }), active: p.days === 7 },
-            { label: "30 hari", href: href({ hari: "30" }), active: p.days === 30 },
-          ]} />
-        </>
-      }
-      state={state === "empty" ? { kind: "empty", message: "Belum ada reservasi pada rentang ini.", art: <JadwalKosongScene /> }
-        : state === "filtered-empty" ? { kind: "filtered-empty", message: "Tidak ada reservasi untuk filter ini.", clearHref: href({ status: "semua" }) }
-        : { kind: "rows" }}
-    >
-      <div className="grid min-w-0 gap-3">
-        {days.map(([day, list], i) => (
-          <Disclosure key={`${day}|${status}`} tone="heading" summary={dayTitle(day)} count={list.length} open={i === 0 || short}>
-            <div className="mt-1 min-w-0">
-              <TableOrRows label={`Reservasi ${dayTitle(day)}`} from="48em" columns={appointmentColumns({ ...row, dated: true })} rows={list} rowKey={(a) => a.id} row={(a) => <AppointmentRow key={a.id} a={a} {...row} dated />} />
-            </div>
-          </Disclosure>
-        ))}
-      </div>
-    </ListPage>
+    <>
+      {p.to >= p.today && <WorklistRefresh />}
+      <ListPage noun="janji"
+        {...HEAD}
+        primaryAction={write ? { label: "Buat Janji", href: `/jadwal/baru?cabang=${p.branch.id}`, icon: <CalendarPlus /> } : undefined}
+        branch={
+          <>
+            <DateSteps prev={href({ dari: addDays(p.from, -p.days) })} next={href({ dari: addDays(p.from, p.days) })} today={p.from === p.today ? undefined : href({ dari: p.today })} pick={{ by: "day", today: p.today, at: p.from, until: p.to, href: href({ dari: "TANGGAL" }) }}>
+              {`${dateText(p.from)} – ${dateText(p.to)}`}
+            </DateSteps>
+            <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/daftar" />
+            <FilterSelect label="Status" items={STATUS_FILTERS.map((f) => ({ label: `${f.label} (${counts[f.id]})`, href: href({ status: f.id }), active: f.id === status }))} />
+            <SecondTrack end label="Rentang" items={[
+              ...(write ? [{ label: "Besok", href: besokHref(p.branch.id), active: false }] : []),
+              { label: "7 hari", href: href({ hari: "7" }), active: p.days === 7 },
+              { label: "30 hari", href: href({ hari: "30" }), active: p.days === 30 },
+            ]} />
+          </>
+        }
+        state={state === "empty" ? { kind: "empty", message: "Belum ada reservasi pada rentang ini.", art: <JadwalKosongScene /> }
+          : state === "filtered-empty" ? { kind: "filtered-empty", message: "Tidak ada reservasi untuk filter ini.", clearHref: href({ status: "semua" }) }
+          : { kind: "rows" }}
+      >
+        <div className="grid min-w-0 gap-3">
+          {days.map(([day, list], i) => (
+            <Disclosure key={`${day}|${status}`} tone="heading" summary={dayTitle(day)} count={list.length} open={i === 0 || short}>
+              <div className="mt-1 min-w-0">
+                <TableOrRows label={`Reservasi ${dayTitle(day)}`} from="48em" columns={appointmentColumns({ ...row, dated: true })} rows={list} rowKey={(a) => a.id} row={(a) => <AppointmentRow key={a.id} a={a} {...row} dated />} />
+              </div>
+            </Disclosure>
+          ))}
+        </div>
+      </ListPage>
+    </>
   );
 }
 

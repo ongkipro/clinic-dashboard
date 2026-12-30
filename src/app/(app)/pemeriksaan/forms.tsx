@@ -9,6 +9,7 @@ import { Fragment, useActionState, useEffect, useId, useRef, useState } from "re
 import { ContextFields } from "../../../components/context-fields";
 import { Button } from "../../../components/ui/button";
 import { Disclosure } from "../../../components/ui/disclosure";
+import { Notice } from "../../../components/ui/notice";
 import { useOpenFocus } from "../../../components/ui/open-focus";
 import { SubmitButton } from "../../../components/ui/submit-button";
 import type { Mark, Plan, SheetFact } from "../../../modules/clinical/exam/exam";
@@ -98,7 +99,7 @@ export function VerifyFact({ ids, fact, label }: { ids: Ids; fact: SheetFact; la
           <input id={`${id}-v`} name="value" maxLength={500} defaultValue={s.values?.value || now} placeholder={`Tulis koreksi ${label.toLowerCase()}`} className={input} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" name="decision" value="corrected" variant="outline" aria-disabled={pending}>Simpan Koreksi</Button>
-            <Button type="button" variant="ghost" onClick={() => setFixing(null)}>Batal</Button>
+            <Button type="button" variant="outline" onClick={() => setFixing(null)}>Batal</Button>
           </div>
         </div>
       )}
@@ -356,13 +357,14 @@ export function StepUpSign({ action, label, hint, children, editor, ask }: {
     <form ref={box} id={editor && signFormId(editor.form)} action={act} key={`t${s.n ?? 0}`} aria-label={label} className="grid min-w-0 gap-2" onSubmit={(e) => { if (waiting) e.preventDefault(); }}>
       {children}<Key />
       {waiting && editor && (
-        <div className="grid min-w-0 gap-2 rounded-lg border border-warning/30 bg-warning-soft/60 p-3"
-          onFocus={() => { focusInHold.current = true; }} onBlur={() => { focusInHold.current = false; }}>
-          <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Simpan dulu supaya ikut ditandatangani.</p>
-          {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
-          {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
-          <Button type="submit" form={editing!.form} variant="outline" className="justify-self-start">{editing!.save}</Button>
-        </div>
+        <Notice tone="todo" onFocus={() => { focusInHold.current = true; }} onBlur={() => { focusInHold.current = false; }}>
+          <div className="grid min-w-0 gap-2 font-normal text-foreground">
+            <p id={`${id}-u`} className="m-0 font-medium text-foreground">Ada perubahan yang belum disimpan. Simpan dulu supaya ikut ditandatangani.</p>
+            {/* The editor's own refusal sits by its form, often off screen: it is repeated here, where the doctor is. */}
+            {refusal && <p id={`${id}-r`} className="m-0 text-sm text-destructive">{refusal}</p>}
+            <Button type="submit" form={editing!.form} variant="outline" className="justify-self-start">{editing!.save}</Button>
+          </div>
+        </Notice>
       )}
       <TotpField id={id} hint={hint} />
       <FormNotice answer={s} />

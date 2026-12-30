@@ -28,8 +28,8 @@ const ID = "0197f0a0-0000-7000-8000-000000000001";
 const ctx = { tenantId: ID } as never;
 const row = (o: Partial<DeskDeposit>): DeskDeposit => ({ id: ID, branch_id: ID, patient: { id: ID, name: "Sinta", mrn: "RM-1" }, amount: 200_000, method: "cash", service: "Laser", starts_at: null, appointment_id: ID, visit_id: ID,
   received_at: "2026-12-20T03:00:00Z", group: "waiting", cause: null, since: "2026-12-20T03:00:00Z", claimable: null, refund_id: null, refund_state: null, asked_at: null, due_at: null, refund_amount: null, care: null, forfeits: true, ...o });
-async function page(role: string, deposits: DeskDeposit[], forfeited: unknown[] = [], corrections: unknown[] = [], paid: unknown[] = []) {
-  state.desk = { kind: "ok", ctx, role, branches: [{ id: ID, name: "Kemang" }], paid, desk: { role, staff_id: ID, deposits, forfeited, corrections } };
+async function page(role: string, deposits: DeskDeposit[], forfeited: unknown[] = [], corrections: unknown[] = [], paid: unknown[] = [], branches: { id: string; name: string; timezone?: string }[] = [{ id: ID, name: "Kemang" }]) {
+  state.desk = { kind: "ok", ctx, role, branches, paid, desk: { role, staff_id: ID, deposits, forfeited, corrections } };
   const main = DpPage() as ReactElement<{ children: ReactElement<{ children: ReactElement<{ children: ReactElement }> }> }>; // Main > Announcer > Suspense > Body
   const body = main.props.children.props.children.props.children as ReactElement;
   return html(await (body.type as () => Promise<ReactElement>)());
@@ -81,6 +81,16 @@ describe("DP Perlu Diputuskan", () => {
     expect(html((await VisitDeposit({ visit: ID }))!)).toContain("DP Rp200.000 masuk saldo pasien. Beri tahu pasien.");
     state.visit = { ctx, role: "fo_cashier", state: "applied", amount: 200_000, code: "applied_on_arrival", open: null };
     expect(await VisitDeposit({ visit: ID })).toBeNull();
+  });
+  it("prints each DP row in its branch timezone (Makassar WITA over midnight)", async () => {
+    const out = await page("owner", [row({ starts_at: "2026-12-22T16:30:00Z" })], [], [], [], [{ id: ID, name: "Makassar", timezone: "Asia/Makassar" }]);
+    expect(out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("23 Des 2026, 00.30 WITA");
+  });
+  it("an approved DP refund links straight to the ready refund filter", async () => {
+    const out = await page("fo_cashier", [row({ group: "asked", refund_state: "approved", refund_amount: 200_000 })]);
+    expect(out).toContain('href="/piutang?lihat=refund&amp;status=siap"');
+    expect(out).toContain(">Buka Refund<");
+    expect(out).not.toContain("Buka Piutang &amp; Refund");
   });
 });
 

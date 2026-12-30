@@ -296,13 +296,13 @@ describe("the endpoint keeps the privacy policy version the page showed (POST /a
     }
     vi.unstubAllGlobals();
   });
-  const send = (fields: Record<string, string>, json = true) => {
+  const send = (fields: Record<string, string>, json = true, ip = "2001:db8:0:9::1") => {
     const body = new URLSearchParams(fields).toString();
     return POST(new NextRequest(`http://${SITE}/api/v1/site/ajukan-demo`, {
       method: "POST",
       headers: {
         host: SITE, origin: `http://${SITE}`, "content-type": "application/x-www-form-urlencoded", "content-length": String(Buffer.byteLength(body)),
-        "x-real-ip": "2001:db8:0:9::1", ...(json ? { accept: "application/json" } : {}),
+        "x-real-ip": ip, ...(json ? { accept: "application/json" } : {}),
       },
       body,
     }));
@@ -328,6 +328,46 @@ describe("the endpoint keeps the privacy policy version the page showed (POST /a
     expect(await newest()).toMatchObject({
       clinic_name: "Klinik Versi Sintetis", privacy_version: SITE_PRIVACY_VERSION, ip_hash: hmacHex("site_demo_ip:2001:0db8:0000:0009::/64", process.env),
     });
+  });
+
+  it("records a corrected number as a new application with a note naming the old last four digits, ignores invalid/same nomor_lama, and skips the line past 1,000 chars", async () => {
+    const count = async () => (await h.admin.query(`select count(*)::int n from site_demo_applications`)).rows[0].n as number;
+    const base = { ...fields, klinik: "Klinik Perbaikan Sintetis", versi: SITE_PRIVACY_VERSION };
+    const ipA = "2001:db8:0:a::1";
+    const ipB = "2001:db8:0:b::1";
+    const c0 = await count();
+
+    expect(await (await send({ ...base, whatsapp: "0812 3456 7002", catatan: "Mau lihat kasir." }, true, ipA)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 1);
+
+    // Correction with a different valid nomor_lama: stores a second row with the prefixed line.
+    const fix = { ...base, whatsapp: "0812 3456 7999", nomor_lama: "+6281234567002", catatan: "Mau lihat kasir." };
+    expect(await (await send(fix, true, ipA)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 2);
+    expect(await newest()).toMatchObject({
+      whatsapp: "+6281234567999",
+      notes: "Perbaikan nomor: pengajuan sebelumnya memakai nomor berakhiran 7002. Pakai nomor di pengajuan ini.\nMau lihat kasir.",
+    });
+
+    // Same correction sent again: deduplicated, nothing more stored.
+    expect(await (await send(fix, true, ipA)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 2);
+
+    // nomor_lama equal to the sent number: notes kept as typed.
+    expect(await (await send({ ...base, whatsapp: "0812 3456 7999", nomor_lama: "+6281234567999", catatan: "Catatan nomor sama." }, true, ipA)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 3);
+    expect(await newest()).toMatchObject({ whatsapp: "+6281234567999", notes: "Catatan nomor sama." });
+
+    // Non-number nomor_lama ("<script>"): ignored without refusal, notes kept as typed.
+    expect(await (await send({ ...base, whatsapp: "0812 3456 7999", nomor_lama: "<script>", catatan: "Catatan bukan nomor." }, true, ipA)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 4);
+    expect(await newest()).toMatchObject({ whatsapp: "+6281234567999", notes: "Catatan bukan nomor." });
+
+    // 1,000-character typed notes: stored without the line so it never exceeds the limit.
+    const longNotes = "a".repeat(1000);
+    expect(await (await send({ ...base, whatsapp: "0812 3456 7888", nomor_lama: "+6281234567002", catatan: longNotes }, true, ipB)).json()).toEqual({ ok: true });
+    expect(await count()).toBe(c0 + 5);
+    expect(await newest()).toMatchObject({ whatsapp: "+6281234567888", notes: longNotes });
   });
 });
 

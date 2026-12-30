@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { activeZone } from "../../../../active-zone";
 import { FormColumns, FormSection } from "../../../../../../components/templates/form-page";
 import { PageTitle } from "../../../../../../components/templates/templates";
+import { Notice } from "../../../../../../components/ui/notice";
 import { EmptyState, LoadingList } from "../../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../../components/ui/status-badge";
 import { ASKERS, loadPayout } from "../../../../piutang/data";
@@ -37,7 +38,7 @@ async function Body({ params }: { params: Promise<{ patientId: string }> }) {
             {(o.paylater ?? 0) > 0 && <div className={pair}><dt className="text-muted-foreground">{o.provider_method === "voucher" ? "Berasal dari voucher platform" : "Berasal dari paylater"}</dt><dd className="m-0">{rp(o.paylater!)}</dd></div>}
           </dl>
           <p className={muted}>Saldo tidak kedaluwarsa, jadi pasien boleh menyimpannya.</p>
-          {d.member && <p className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">{`Pasien ini member ${d.member.name} sampai ${day(d.member.ends_on)}. Begitu Saldo dicairkan, keanggotaannya berhenti.`}</p>}
+          {d.member && <Notice tone="note">{`Pasien ini member ${d.member.name} sampai ${day(d.member.ends_on)}. Begitu Saldo dicairkan, keanggotaannya berhenti.`}</Notice>}
           {o.requests.length > 0 && (
             <ul aria-label="Pencairan yang belum selesai" className="m-0 grid min-w-0 list-none divide-y divide-border border-t border-border p-0 text-sm">
               {o.requests.map((r) => (

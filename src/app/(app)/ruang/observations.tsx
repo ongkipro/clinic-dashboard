@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import { FormInput } from "../../../components/ui/form-input";
 import { FIELD_INPUT_CLINICAL } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Observation } from "../../../modules/treatment/record";
 import { PaperSheet } from "../pelimpahan/forms";
@@ -57,13 +58,15 @@ export function Observations({ ctx, execution, name, rows, category, heavy, open
 export function HeavyReaction({ ctx, execution, name, role, finished, reaction }: { ctx: RenderedContext; execution: string; name: string; role: string; finished: boolean; reaction: string }) {
   const p = { ctx, action: reactionAction };
   return (
-    <section aria-label={`Reaksi berat ${name}`} className={`grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm ${ROOM_BUTTONS}`}>
-      <p className="m-0 font-medium">{`Reaksi kulit: ${reaction}`}</p>
-      <div className="flex min-w-0 flex-wrap gap-2">
-        {role !== "doctor" && <PaperSheet {...p} label="Panggil Dokter" name={`Panggil dokter ${name}`} save="Panggil Dokter" note="Dokter supervisi tindakan ini mendapat notifikasi. Tanpa dokter supervisi, semua dokter cabang ini. Untuk keadaan gawat, panggil langsung." hidden={{ execution, what: "doctor" }}>{() => null}</PaperSheet>}
-        <Button asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/keluhan/insiden/baru?tindakan=${execution}`} className="no-underline">Catat Insiden</Link></Button>
-        {finished && <PaperSheet {...p} label="Telepon Besok" name={`Telepon besok ${name}`} save="Masukkan ke Telepon Pasien" note="Pasien masuk daftar Telepon Pasien untuk besok, di samping jadwal telepon yang biasa." hidden={{ execution, what: "call" }}>{() => null}</PaperSheet>}
+    <Notice tone="safety" role="region" aria-label={`Reaksi berat ${name}`}>
+      <div className={`grid min-w-0 gap-2 font-normal text-foreground ${ROOM_BUTTONS}`}>
+        <p className="m-0 font-medium">{`Reaksi kulit: ${reaction}`}</p>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {role !== "doctor" && <PaperSheet {...p} label="Panggil Dokter" name={`Panggil dokter ${name}`} save="Panggil Dokter" note="Dokter supervisi tindakan ini mendapat notifikasi. Tanpa dokter supervisi, semua dokter cabang ini. Untuk keadaan gawat, panggil langsung." hidden={{ execution, what: "doctor" }}>{() => null}</PaperSheet>}
+          <Button asChild variant="outline" className={CLINICAL_CONTROL}><Link href={`/keluhan/insiden/baru?tindakan=${execution}`} className="no-underline">Catat Insiden</Link></Button>
+          {finished && <PaperSheet {...p} label="Telepon Besok" name={`Telepon besok ${name}`} save="Masukkan ke Telepon Pasien" note="Pasien masuk daftar Telepon Pasien untuk besok, di samping jadwal telepon yang biasa." hidden={{ execution, what: "call" }}>{() => null}</PaperSheet>}
+        </div>
       </div>
-    </section>
+    </Notice>
   );
 }

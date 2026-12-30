@@ -59,8 +59,8 @@ export function Jadwal() {
                 id="jam"
                 legend="Ibu Dewi ingin laser hari ini, satu jam"
                 options={[
-                  { label: "10.30, dr. Maya", view: <Day at="col-start-2 row-start-5" who="dr. Maya" from="10.30" till="11.30" ok={false} said="Jam ini tidak bisa dipilih. Pilih jam lain." why="dr. Maya masih menangani Ibu Sari sampai pukul 11.00." /> },
-                  { label: "10.30, dr. Larasati", view: <Day at="col-start-3 row-start-5" who="dr. Larasati" from="10.30" till="11.30" ok={false} said="Jam ini tidak bisa dipilih. Pilih jam lain." why="dr. Larasati kosong, tetapi ruang lasernya sedang dipakai." /> },
+                  { label: "10.30, dr. Maya", view: <Day at="col-start-2 row-start-5" who="dr. Maya" from="10.30" till="11.30" ok={false} said="Slot itu baru saja terisi. Pilih slot lain." why="dr. Maya masih menangani Ibu Sari sampai pukul 11.00." /> },
+                  { label: "10.30, dr. Larasati", view: <Day at="col-start-3 row-start-5" who="dr. Larasati" from="10.30" till="11.30" ok={false} said="Slot itu baru saja terisi. Pilih slot lain." why="dr. Larasati kosong, tetapi ruang lasernya sedang dipakai." /> },
                   { label: "11.00, dr. Maya", view: <Day at="col-start-2 row-start-6" who="dr. Maya" from="11.00" till="12.00" ok said="Janji tersimpan." why="Dokter dan ruang laser sama-sama kosong." /> },
                 ]}
               />

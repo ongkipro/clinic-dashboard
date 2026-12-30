@@ -29,7 +29,7 @@ afterAll(async () => {
 });
 const name = (k: string) => k.replace(/\(.*/, "");
 // Columns and checks of 0328 and 0329 (tests/db/pharmacy-rules-drift.test.ts), and the index of 0364; the last test finds each of them at the newest migration.
-const LATER = new Set(["received_by_name", "received_by_relation", "dispensings_receiver_check", "form", "use_by_reason", "medicine_compoundings_form_check", "dispensings_visit_idx", "use_answered", "received_reference", "medicine_compoundings_ingredients_idx", "prescription_items_use_idx"]);
+const LATER = new Set(["received_by_name", "received_by_relation", "dispensings_receiver_check", "form", "use_by_reason", "medicine_compoundings_form_check", "dispensings_visit_idx", "use_answered", "received_reference", "medicine_compoundings_ingredients_idx", "prescription_items_use_idx", "prescription_items_visit_idx"]);
 
 const TABLES: [string, PgTable][] = [["dispensing_splits", dispensingSplits], ["medicine_compoundings", medicineCompoundings], ["pharmacy_rule_starts", pharmacyRuleStarts],
   ["prescription_copies", prescriptionCopies], ["prescription_pickups", prescriptionPickups], ["stock_item_profiles", stockItemProfiles]];

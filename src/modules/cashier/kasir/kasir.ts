@@ -153,6 +153,9 @@ export type KasirQueue = {
 };
 export const kasirQueue = (db: pg.ClientBase, branchId: string | null = null) =>
   call(async () => (await db.query(`select kasir_queue($1) as r`, [branchId])).rows[0].r as KasirQueue);
+export type OpenBills = { branch: { id: string; name: string }; role: string; total: number; owed: number; page: number; rows: InvoiceRow[] };
+export const openBills = (db: pg.ClientBase, branchId: string | null = null, page = 1) =>
+  call(async () => (await db.query(`select kasir_open_bills($1, $2) as r`, [branchId, page])).rows[0].r as OpenBills);
 
 // 0555: issued and voided bills, newest first, of the reader's branch (every branch for owner, finance and auditor); at most 31 (found.ts).
 export type FoundInvoice = InvoiceRow & { branch: string };

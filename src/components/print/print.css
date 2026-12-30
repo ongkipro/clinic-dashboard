@@ -18,8 +18,30 @@
   margin: 0;
 }
 [data-print="a4"] > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--separator);
+}
+[data-print="a4"] > header > div {
+  min-width: 0;
+}
+[data-print="a4"] > header > img {
+  flex: none;
+  max-width: 45mm;
+  max-height: 14mm;
+  object-fit: contain;
+  border: 0;
+}
+/* on a phone the name and address stand under the logo, not in a narrow column beside it */
+@media screen and (max-width: 480px) {
+  [data-print="a4"] > header:has(> img) {
+    flex-wrap: wrap;
+  }
+  [data-print="a4"] > header > img + div {
+    flex-basis: 100%;
+  }
 }
 [data-print="a4"] [data-part="clinic"] {
   font-size: 1.125rem;

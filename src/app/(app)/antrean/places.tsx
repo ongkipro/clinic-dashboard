@@ -4,6 +4,7 @@
 import { startTransition, useActionState, useEffect } from "react";
 import { CHOICE } from "../jadwal/labels";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import type { Offer } from "../../../modules/visits/walk-in/walk-in";
 import { placesAction, type PlacesState } from "./actions";
@@ -43,10 +44,12 @@ export function WalkInPlaces({ state, tz, picked, onPick }: { state: PlacesState
   );
   const day = (d: Date, zone: string) => `${new Intl.DateTimeFormat("id-ID", { timeZone: zone, weekday: "long", day: "numeric", month: "short" }).format(d)}, ${time(d, zone)} ${ZONE[zone] ?? ""}`.trim();
   return (
-    <div role="status" className="grid min-w-0 gap-1 rounded-lg border border-warning/30 bg-warning-soft/55 p-3 text-sm [overflow-wrap:anywhere]">
-      <p className="m-0 font-medium">Penuh. Tidak ada yang bisa mulai dalam 2 jam.</p>
-      <p className="m-0">{later.length > 0 ? `Di cabang ini paling cepat: ${later.map((d) => day(d, tz)).join("; ")}.` : "Di cabang ini belum ada waktu kosong sampai 7 hari ke depan."}</p>
-      {elsewhere.length > 0 && <p className="m-0">{`Cabang lain: ${elsewhere.slice(0, 3).map((x) => `${x.name} ${day(x.startsAt, x.timezone)}`).join("; ")}.`}</p>}
-    </div>
+    <Notice tone="todo" role="status">
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
+        <p className="m-0 font-medium">Penuh. Tidak ada yang bisa mulai dalam 2 jam.</p>
+        <p className="m-0">{later.length > 0 ? `Di cabang ini paling cepat: ${later.map((d) => day(d, tz)).join("; ")}.` : "Di cabang ini belum ada waktu kosong sampai 7 hari ke depan."}</p>
+        {elsewhere.length > 0 && <p className="m-0">{`Cabang lain: ${elsewhere.slice(0, 3).map((x) => `${x.name} ${day(x.startsAt, x.timezone)}`).join("; ")}.`}</p>}
+      </div>
+    </Notice>
   );
 }

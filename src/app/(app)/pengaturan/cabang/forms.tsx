@@ -89,7 +89,7 @@ function EditSection({ title, description, action, label, ctx, hidden, read, sta
           <div className="grid min-w-0 gap-3">
             <FormNotice answer={now} />
             <FormFoot>
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Batal</Button>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Batal</Button>
               <SubmitButton>Simpan</SubmitButton>
             </FormFoot>
           </div>

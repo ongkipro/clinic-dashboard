@@ -66,12 +66,12 @@ export function HandOverCard({ ctx, shift, c, closedAt, tz }: { tz: string; ctx:
 }
 
 /** Counted cash that still has to be divided: a reminder with the way to it, for who may divide it. */
-export function UndividedShifts({ rows, tz }: { tz: string; rows: Undivided[] }) {
+export function UndividedShifts({ rows, tz: fallback = "Asia/Jakarta" }: { tz?: string; rows: (Undivided & { tz?: string })[] }) {
   if (rows.length === 0) return null;
   return (
     <FormSection id="belum-dibagi" title="Uang yang belum dibagi" description="Catat berapa yang disetor ke bank, masuk kas kecil, dan tetap di laci." stacked>
       <RowList label="Uang yang belum dibagi">
-        {rows.map((r) => {
+        {rows.map(({ tz = fallback, ...r }) => {
           const name = nameParts(r.cashier)[0];
           return (
             <WorkRow key={r.id} person name={name} href={`/kasir/tutup/${r.id}`} detail={`${rp(r.counted)} · ${r.branch} · Ditutup ${when(r.closed_at, tz)}`}

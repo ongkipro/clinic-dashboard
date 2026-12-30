@@ -107,7 +107,7 @@ export function CountSheet(c: Common) {
         <div className={grid2}>
           <BranchField c={c} id={id} set={set} error={err.branch} />
           <Field label={start ? "Saldo awal (Rp)" : "Uang yang dihitung (Rp)"} error={err.counted} help={start ? "Belum ada saldo untuk cabang ini. Pencatatan dimulai dari hitungan ini." : undefined}>
-            {(f) => <FormInput {...f} lock="rupiah" name="counted" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total uang" required className="tabular-nums" />}
+            {(f) => <FormInput {...f} lock="rupiah" preview="rupiah" name="counted" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total uang" required className="tabular-nums" />}
           </Field>
         </div>
         {b?.pending && <p role="status" className="m-0 text-sm font-medium">Hitungan sebelumnya masih menunggu persetujuan.</p>}

@@ -16,7 +16,7 @@ import { StatusBadge } from "../../../../../components/ui/status-badge";
 import type { ExpenseRow } from "../../../../../modules/expenses/expenses";
 import { READERS, filters, type Filters, loadBiaya, today } from "../data";
 import { CategoriesSheet, RecordForm } from "../forms";
-import { day, FUNDING, PAYABLE, rp } from "../labels";
+import { day, PAYABLE, rp, SOURCE } from "../labels";
 import { BiayaTotal, biayaHref as q } from "../total";
 import { FormDateRangePicker } from "../../../../../components/ui/form-date-range";
 import { PeriodNotice } from "../../../../../components/ui/period-notice";
@@ -31,7 +31,7 @@ const columns = (wide: boolean): [DataColumn<ExpenseRow>, ...DataColumn<ExpenseR
   { id: "kategori", label: "Kategori", cell: (r) => <ItemCell name={r.category.name} code={<>{r.description}<UntilTier at="t3">{[wide && r.branch.name, !r.has_receipt && "Tanpa bukti"].filter(Boolean).join(" · ")}</UntilTier></>} href={`/keuangan/biaya/${r.id}`} /> },
   { id: "tanggal", label: "Tanggal", cell: (r) => <span className="whitespace-nowrap">{day(r.business_date)}</span> },
   ...(wide ? [{ id: "cabang", label: "Cabang", at: "t3" as const, cell: (r: ExpenseRow) => r.branch.name }] : []),
-  { id: "dana", label: "Sumber dana", cell: (r) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{FUNDING[r.funding]}{status(r)}</span> },
+  { id: "dana", label: "Sumber dana", cell: (r) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{SOURCE[r.funding]}{status(r)}</span> },
   { id: "bukti", label: "Bukti", at: "t3", cell: (r) => <span className="whitespace-nowrap">{r.has_receipt ? "Ada" : "Tidak ada"}</span> },
   { id: "jumlah", label: "Jumlah", numeric: true, cell: (r) => <span className={r.state === "reversed" ? "text-muted-foreground line-through" : undefined}>{rp(Number(r.amount))}</span> },
 ];
@@ -49,7 +49,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const at = f.branch ?? (d.ctx.b || null); // the branch shown: the one picked here, else the header's
   const active = l.categories.filter((c) => c.active);
   const fundingChips = [{ label: "Semua", href: q(f, { funding: null }), active: !f.funding },
-    ...Object.entries(FUNDING).map(([k, label]) => ({ label, href: q(f, { funding: k as Filters["funding"] }), active: f.funding === k }))];
+    ...Object.entries(SOURCE).map(([k, label]) => ({ label, href: q(f, { funding: k as Filters["funding"] }), active: f.funding === k }))];
   // This month to today is what the page opens with, and Dana is the chip row above: neither is an applied filter of this form.
   const [monthStart, now] = [`${today().slice(0, 8)}01`, today()];
   const filtered = !!(f.category || f.funding || (wide && f.branch && f.branch !== d.ctx.b) || f.from !== monthStart || f.to !== now);
@@ -93,7 +93,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <TableOrRows label="Daftar biaya" columns={columns(wide)} rows={l.rows} rowKey={(r) => r.id} row={(r) => (
         <Row key={r.id} href={`/keuangan/biaya/${r.id}`} title={r.category.name} badge={status(r)}
           trailing={<span className={cn("text-sm font-medium tabular-nums", r.state === "reversed" && "text-muted-foreground line-through")}>{rp(Number(r.amount))}</span>}
-          subtitle={[day(r.business_date), wide && r.branch.name, FUNDING[r.funding], !r.has_receipt && "Tanpa bukti", r.description].filter(Boolean).join(" · ")} />
+          subtitle={[day(r.business_date), wide && r.branch.name, SOURCE[r.funding], !r.has_receipt && "Tanpa bukti", r.description].filter(Boolean).join(" · ")} />
       )} />
     </ListPage>
   );

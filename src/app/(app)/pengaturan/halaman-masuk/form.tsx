@@ -216,7 +216,7 @@ function LookForm({ ctx, look, link, save, renew }: Shared & { link: string | nu
             <FormRow label="Tampilkan identitas klinik" help="Bila mati, halaman masuk memakai tampilan KlinikMu." htmlFor="tampil-klinik">
               <Switch id="tampil-klinik" checked={on} onCheckedChange={setOn} />
             </FormRow>
-            <PictureRow key={`logo-${turn.logo}`} locked={busy !== null} label="Logo" help="JPEG, PNG, atau WebP. Latar transparan boleh. Dipakai juga sebagai logo di Situs Klinik setelah situs diterbitkan." shown={logoUrl}
+            <PictureRow key={`logo-${turn.logo}`} locked={busy !== null} label="Logo" help="JPEG, PNG, atau WebP. Latar transparan boleh. Tampil juga di menu aplikasi dan di surat atau lembar A4 klinik selama identitas klinik ditampilkan. Dipakai juga sebagai logo di Situs Klinik setelah situs diterbitkan." shown={logoUrl}
               state={{ keep: look.logo ? "Terpasang" : "Belum ada. Yang tampil inisial klinik.", site: "Logo dari Situs Klinik", none: "Tanpa logo. Yang tampil inisial klinik.", new: "Logo baru, belum disimpan" }[logo]}
               busy={busy === "logo"} error={error.logo} onFile={(f) => void pick("logo", f)}>
               {look.now.logo && logo !== "site" && (logo !== "keep" || look.now.logo !== look.logo) && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => choose("logo", "site")}>Pakai Logo Situs Klinik</Button>}

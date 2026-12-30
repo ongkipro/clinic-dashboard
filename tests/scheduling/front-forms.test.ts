@@ -38,6 +38,7 @@ vi.mock("../../src/components/ui/announcer", () => ({ useAnnounce: () => said })
 const io = vi.hoisted(() => ({ ctx: null as unknown, tenant: vi.fn(), end: vi.fn(), visit: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => ({ kind: "ok", active: { context: io.ctx } }), appPool: async () => ({}) }));
 vi.mock("../../src/db/rls/context", async (orig) => ({ ...(await orig<typeof import("../../src/db/rls/context")>()), withTenantContext: io.tenant }));
 vi.mock("../../src/app/(app)/hari-ini/actions", () => ({ checkInAction: io.visit, closeVisitAction: io.visit, closingOpenAction: async () => null }));
@@ -56,7 +57,9 @@ const { AddClosureForm } = await import("../../src/app/(app)/pengaturan/cabang/f
 const { addClosureAction } = await import("../../src/app/(app)/pengaturan/cabang/actions");
 const { RowChanges } = await import("../../src/app/(app)/jadwal/row-actions");
 const { MoveForm, Slots } = await import("../../src/app/(app)/jadwal/janji-forms");
-const { cancelAction, createAction, rescheduleAction, waitlistAddAction } = await import("../../src/app/(app)/jadwal/actions");
+const { FindPatient } = await import("../../src/app/(app)/jadwal/forms");
+const { MORE_PATIENTS } = await import("../../src/components/patients/label");
+const { cancelAction, createAction, findPatientAction, rescheduleAction, slotsAction, waitlistAddAction } = await import("../../src/app/(app)/jadwal/actions");
 const { Besok, reachColumn } = await import("../../src/app/(app)/jadwal/daftar/besok");
 const { RemoveRole } = await import("../../src/app/(app)/staf/forms");
 const { EndMembership } = await import("../../src/app/(app)/staf/leaving-forms");
@@ -245,6 +248,53 @@ describe("the slot picker and its answers name the date", () => {
     // the hour pressed on Papan is not possible for this service: said, and nothing is chosen
     expect(pick("", "14.15")).toContain("Jam 14.15 tidak cukup untuk layanan ini, atau petugasnya sudah ada janji. Pilih jam lain.");
   });
+  it("the empty slot state shows reason, fix link and Muat Ulang Jam, and stays plain without why", () => {
+    const empty = (why?: { text: string; ask?: string; fix?: { label: string; href: string } }) => {
+      stub.answers = { slotsAction: { date: "2027-01-07", asked: `${U(4)}||2027-01-07`, next: [], slots: [], ...(why ? { why } : {}), n: 1 } };
+      return render(Slots as never, { form: "f", ctx: { t: U(1), r: "manager", b: U(2) }, branch: U(2), tz: "Asia/Jakarta", version: U(4), staff: "", date: "2027-01-07", value: "", onPick: vi.fn(), onDate: vi.fn(), answers: 0 });
+    };
+    const withWhy = empty({ text: "Belum ada petugas layanan ini yang dijadwalkan pada tanggal itu.", fix: { label: "Isi Jadwal Praktik", href: `/jadwal-staf?cabang=${U(2)}&minggu=2027-01-07` } });
+    expect(withWhy).toContain("Tidak ada jam kosong pada Kamis, 7 Jan 2027.");
+    expect(withWhy).toContain("Belum ada petugas layanan ini yang dijadwalkan pada tanggal itu.");
+    expect(withWhy).toContain(`href="/jadwal-staf?cabang=${U(2)}&amp;minggu=2027-01-07"`);
+    expect(withWhy).toContain('target="_blank"');
+    expect(withWhy).toContain("Isi Jadwal Praktik");
+    expect(withWhy).toContain("Muat Ulang Jam");
+    const plain = empty();
+    expect(plain).toContain("Tidak ada jam kosong pada Kamis, 7 Jan 2027.");
+    expect(plain).toContain("Muat Ulang Jam");
+    expect(plain).not.toContain('target="_blank"');
+  });
+  it("slotsAction asks for the reason only on a day without hours; a failed reason leaves the answer, a failed list never says there is no hour", async () => {
+    const run = async (rows: object[], reason: () => object | null) => {
+      const sent: string[] = [];
+      io.tenant.mockImplementationOnce((_pool: unknown, _ctx: unknown, fn: (db: unknown) => unknown) => fn({ query: async (sql: string, values?: unknown[]) => {
+        sent.push(sql);
+        if (sql.includes("booking_none_why")) { expect(values).toEqual([U(2), U(4), "2027-01-07", null, null]); return { rows: [{ w: reason() }] }; }
+        return { rows: [{ s: rows, r: [] }] };
+      } }));
+      return { answer: await slotsAction({}, post({ branch: U(2), version: U(4), date: "2027-01-07", tz: "Asia/Jakarta" })), sent };
+    };
+    const none = await run([], () => ({ why: "nobody_on" }));
+    expect(none.answer).toMatchObject({ slots: [], why: { text: "Belum ada petugas layanan ini yang dijadwalkan pada tanggal itu.", fix: { label: "Isi Jadwal Praktik" } } });
+    const broken = await run([], () => { throw new Error("read failed"); });
+    expect(broken.answer).toMatchObject({ date: "2027-01-07", slots: [], next: [] });
+    expect(broken.answer).not.toHaveProperty("why");
+    expect(broken.answer).not.toHaveProperty("error");
+    expect(broken.sent).toContain("rollback to savepoint jadwal_none_why");
+    const free = await run([{ starts_at: "2027-01-07T03:00:00Z", ends_at: "2027-01-07T04:00:00Z", staff_id: U(3), free: [U(3)], rooms: [], devices: [] }], () => null);
+    expect(free.answer.slots).toHaveLength(1);
+    expect(free.sent.join()).not.toContain("booking_none_why");
+
+    io.tenant.mockRejectedValueOnce(new Error("read failed"));
+    const failed = await slotsAction({}, post({ branch: U(2), version: U(4), date: "2027-01-07", tz: "Asia/Jakarta" }));
+    expect(failed.slots).toBeUndefined();
+    stub.answers = { slotsAction: failed };
+    const html = render(Slots as never, { form: "f", branch: U(2), tz: "Asia/Jakarta", version: U(4), staff: "", date: "2027-01-07", value: "", onPick: vi.fn(), onDate: vi.fn(), answers: 0 });
+    expect(html).toContain("Jam kosong belum bisa dimuat.");
+    expect(html).toContain("Muat Ulang Jam");
+    expect(html).not.toContain("Tidak ada jam kosong");
+  });
   it("Simpan Janji and Simpan Jadwal Baru answer with the date and time in the branch's zone", async () => {
     io.tenant.mockResolvedValue(undefined);
     const start = `2027-01-04T03:00:00.000Z|${U(3)}`;
@@ -314,6 +364,27 @@ describe("Jadwal: a missing field is named once, at the field (walk of the front
     const out = await cancelAction({}, f);
     expect(out).toMatchObject({ error: "Janji belum dibatalkan.", fields: { reason: "Tulis alasan pembatalan (minimal 3 huruf)." } });
     expect(io.tenant).not.toHaveBeenCalled();
+  });
+  it("FindPatient shows 20 rows and MORE_PATIENTS when 21 are found, and omits the note when 20 are found", async () => {
+    const matches = (n: number) => Array.from({ length: n }, (_, i) => ({
+      id: U(200 + i), mrn: `RM-${String(i).padStart(6, "0")}`, fullName: `Pasien ${i}`, birthYear: 1990, maskedPhone: null,
+    }));
+    io.tenant.mockResolvedValueOnce(matches(21)).mockResolvedValueOnce(matches(20));
+    const over = await findPatientAction({}, post({ q: "pasien" }));
+    expect(over.matches).toHaveLength(20);
+    expect(over.more).toBe(true);
+    stub.answers = { findPatientAction: over };
+    const overHtml = render(FindPatient as never, { onPick: vi.fn() });
+    expect(overHtml.match(/<li\b/g)).toHaveLength(20);
+    expect(overHtml).toContain(MORE_PATIENTS);
+
+    const exact = await findPatientAction({}, post({ q: "pasien" }));
+    expect(exact.matches).toHaveLength(20);
+    expect(exact.more).toBe(false);
+    stub.answers = { findPatientAction: exact };
+    const exactHtml = render(FindPatient as never, { onPick: vi.fn() });
+    expect(exactHtml.match(/<li\b/g)).toHaveLength(20);
+    expect(exactHtml).not.toContain(MORE_PATIENTS);
   });
 });
 

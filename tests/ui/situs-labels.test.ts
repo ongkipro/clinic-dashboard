@@ -5,11 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../src/app/(app)/situs/actions", () => ({
-  approveWebReviewAction: vi.fn(), publishSiteAction: vi.fn(), saveSiteSettingsAction: vi.fn(), saveWebFieldAction: vi.fn(), unpublishSiteAction: vi.fn(),
+  approveWebReviewAction: vi.fn(), publishSiteAction: vi.fn(), removeSiteMediaAction: vi.fn(), saveSiteSettingsAction: vi.fn(), saveWebFieldAction: vi.fn(), unpublishSiteAction: vi.fn(), uploadSiteMediaAction: vi.fn(),
 }));
 const { blockers, offline, textState } = await import("../../src/app/(app)/situs/labels");
 const { promoFacts } = await import("../../src/app/(app)/situs/promo/labels");
-const { PublishControls, ServiceReview, ServiceWebForm } = await import("../../src/app/(app)/situs/forms");
+const { PublishControls, ServiceReview, ServiceWebForm, SiteSettingsForm } = await import("../../src/app/(app)/situs/forms");
+const { SiteMediaForms } = await import("../../src/app/(app)/situs/media-form");
 
 const ctx = { tenantId: "00000000-0000-7000-8000-0000000000aa", actingRole: "owner", branchId: null } as never;
 const SHA = "a".repeat(64);
@@ -64,11 +65,17 @@ describe("a published site patients cannot open", () => {
     expect(offline(view({ currentCounselApprovalId: "new" }))).toBe("renewed");
     expect(offline(view({ site: { state: "draft" }, counselGateOpen: false }))).toBeNull();
   });
-  it("never says the site is on air then", () => {
-    const at = (o: "blocked" | "renewed" | null) => renderToStaticMarkup(createElement(PublishControls, { ctx, state: "published", address: "https://x.klinik.test", blocked: o === "blocked", offline: o, last: null }));
+  it("never says the site is on air then; Buka Situs shows only when live, not offline, with address", () => {
+    const at = (o: "blocked" | "renewed" | null, state: "draft" | "published" = "published", address: string | null = "https://x.klinik.test") =>
+      renderToStaticMarkup(createElement(PublishControls, { ctx, state, address, blocked: o === "blocked", offline: o, last: null }));
     expect(at(null)).toContain("sedang tayang di x.klinik.test");
+    expect(at(null)).toContain('href="https://x.klinik.test"');
+    expect(at(null)).toContain("Buka Situs");
+    expect(at(null, "draft")).not.toContain("Buka Situs");
+    expect(at(null, "published", null)).not.toContain("Buka Situs");
     for (const o of ["blocked", "renewed"] as const) {
       expect(at(o)).not.toContain("sedang tayang");
+      expect(at(o)).not.toContain("Buka Situs");
       expect(at(o)).toContain("tidak bisa dibuka calon pasien");
     }
     expect(at("renewed")).toContain("Terbitkan Versi Baru");
@@ -108,11 +115,15 @@ describe("the treatment form", () => {
     expect(form(null)).not.toContain("fac-1");
     expect(form({ publicSlug: "alamat-lama" })).toContain('value="alamat-lama"');
   });
-  it("the review names every fact its fingerprint covers, also an interval without a number of sessions", () => {
+  it("the review names every fact its fingerprint covers, also an interval without a number of sessions, and catalog preparation", () => {
     const s = service({ intervalDays: 14 });
     const out = renderToStaticMarkup(createElement(ServiceReview, { words: [], ctx, service: s, webField: s.webField!, reviewed: false, primary: true }));
     expect(out).toContain("14 hari");
+    expect(out).toContain("Petunjuk sebelum tindakan di katalog");
     expect(out).not.toContain("Tidak ada"); // an empty contraindication field is not a statement that there is none
+    const withPrep = { ...s, preparation: "Mulai 3 hari sebelumnya. Datang tanpa riasan." };
+    const outPrep = renderToStaticMarkup(createElement(ServiceReview, { words: [], ctx, service: withPrep, webField: withPrep.webField!, reviewed: false, primary: true }));
+    expect(outPrep).toContain("Mulai 3 hari sebelumnya. Datang tanpa riasan.");
   });
 });
 
@@ -127,5 +138,41 @@ describe("promo facts", () => {
     });
     expect(promoFacts(promo(), names, [], "2027-01-01").status.label).toBe("Berakhir");
     expect(promoFacts(promo({ active: false }), names, [], "2026-12-31").status.label).toBe("Nonaktif");
+  });
+});
+
+describe("G4: stored main photo and logo with Ganti and Hapus", () => {
+  const hero = `/media/public/klinik-a/${"a".repeat(64)}.webp`;
+  const logo = `/media/public/klinik-a/${"b".repeat(64)}.png`;
+  it("shows stored hero and logo with Ganti labels and separate Hapus forms; SiteSettingsForm posts no hidden heroPhoto", () => {
+    const out = renderToStaticMarkup(createElement(SiteMediaForms, { ctx, heroPhoto: hero, logo }));
+    expect(out).toContain(`/situs/pratinjau/berkas/${"a".repeat(64)}.webp`);
+    expect(out).toContain('alt="Foto utama sekarang"');
+    expect(out).toContain("Ganti Foto Utama");
+    expect(out).toContain('aria-label="Hapus Foto Utama"');
+    expect(out).toContain(`/situs/pratinjau/berkas/${"b".repeat(64)}.png`);
+    expect(out).toContain('alt="Logo sekarang"');
+    expect(out).toContain("Ganti Logo");
+    expect(out).toContain('aria-label="Hapus Logo"');
+    // No nested <form>
+    const forms = out.match(/<\/?form\b/g) ?? [];
+    let depth = 0;
+    for (const tag of forms) {
+      depth += tag === "<form" ? 1 : -1;
+      expect(depth).toBeLessThanOrEqual(1);
+    }
+    expect(depth).toBe(0);
+
+    const empty = renderToStaticMarkup(createElement(SiteMediaForms, { ctx, heroPhoto: null, logo: null }));
+    expect(empty).not.toContain("Ganti Foto Utama");
+    expect(empty).not.toContain("Hapus Foto Utama");
+
+    const settingsHtml = renderToStaticMarkup(createElement(SiteSettingsForm, {
+      ctx,
+      site: { slug: "klinik-a", brandName: "Klinik A", heroPhoto: hero, logo, state: "draft", firstPublishedAt: null, publishedVersion: null, accentHex: null, oneLine: null, showTreatments: true, showBranches: true, showDoctors: false, tariffListAllowed: false, doctorTitlesAllowed: false, counselApprovalId: null, metaPixelId: null, gaMeasurementId: null },
+      suggestedSlug: "klinik-a",
+      counselGateOpen: false,
+    }));
+    expect(settingsHtml).not.toContain('name="heroPhoto"');
   });
 });

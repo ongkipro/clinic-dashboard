@@ -12,9 +12,10 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { CommandError } from "../../src/lib/command";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals";
 import { openExam, saveExam } from "../../src/modules/clinical/exam/exam";
+import { renderPdf } from "../../src/modules/clinical/records/pdf";
 import { correctRecord, signRecord, type StepUp } from "../../src/modules/clinical/records/records";
 import {
-  correctLetter, createLetter, getLetter, getTemplate, letterOptions, letterPdf, lettersBetween, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
+  correctLetter, createLetter, getLetter, getTemplate, letterHead, letterLines, letterOptions, letterPdf, letterSignature, lettersBetween, listLetters, listTemplates, retireTemplate, saveLetter, saveTemplate, signLetter,
 } from "../../src/modules/documents/documents";
 import { FIELDS, PLACEHOLDER_HINT } from "../../src/app/(app)/templat/labels";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../src/modules/org/identity";
@@ -659,5 +660,51 @@ describe("guards, helpers, support classes, cross-tenant", () => {
 
     await as(doc, (db) => signLetter(db, key(), draft.letterId, STEP));
     expect((await as(doc, (db) => getLetter(db, draft.letterId))).author_name).toBe("dr. Nama Baru Surat");
+  });
+
+  it("letterPdf keeps exact bytes without head, prepends head lines before title, and letterLines omits whole-line duplicates only", async () => {
+    const v = await visit(A, await patient(A, "Pasien Surat Kop"));
+    const { letterId } = await as(DOC, (db) => createLetter(db, key(), v, tplVersion));
+    await as(DOC, (db) => signLetter(db, key(), letterId, STEP));
+    const l = await as(DOC, (db) => getLetter(db, letterId));
+    const plain = letterPdf(l);
+    const legacy = renderPdf([
+      { text: "SURAT KETERANGAN", bold: true },
+      { text: "" },
+      { text: l.body },
+      { text: "" },
+      { text: letterSignature(l) },
+    ]);
+    expect(plain.equals(legacy)).toBe(true);
+
+    const withHead = letterPdf(l, ["Klinik Kop", "Kemang", "Telepon atau WhatsApp: +62 811-0000-0999"]).toString("latin1");
+    expect(withHead.indexOf("Klinik Kop")).toBeGreaterThan(-1);
+    expect(withHead.indexOf("Klinik Kop")).toBeLessThan(withHead.indexOf("SURAT KETERANGAN"));
+    expect(withHead).toContain(l.body.split("\n")[0]);
+
+    const head = { clinic: "Klinik Kop", legal: "PT Klinik Kop", branch: "Kemang", address: "Jl. Kemang Raya 1", phone: "+6281100000999" };
+    expect(letterLines(head, "PT Klinik Kop\nKemang\nJl. Kemang Raya 1\nIsi surat")).toEqual({
+      clinic: "Klinik Kop", legal: null, branch: null, address: null, phone: "+6281100000999",
+    });
+    expect(letterLines(head, "PT Klinik Kop\nJl. Kemang Raya 1\nIsi surat")).toEqual({
+      clinic: "Klinik Kop", legal: null, branch: "Kemang", address: null, phone: "+6281100000999",
+    });
+  });
+
+  it("the letterhead is the letter's own branch: at another branch or without one the letter does not open", async () => {
+    await h.admin.query(`update branches set address = 'Jl. ' || name, whatsapp_number = case name when 'S1' then '+6281100000111' else '+6281100000222' end where tenant_id = $1`, [A.tenantId]);
+    const both = await person(A, "doctor", A.b1, A.b2);
+    const { letterId } = await as(DOC, async (db) => createLetter(db, key(), await visit(A, await patient(A, "Pasien Dua Cabang")), tplVersion));
+    await as(DOC, (db) => signLetter(db, key(), letterId, STEP));
+    const paper = async (branch: string | undefined) => {
+      const ctx = { ...(await resolveContext(app, both.acc, { tenantId: A.tenantId, actingRole: "doctor", activeBranchId: A.b1 })), activeBranchId: branch };
+      return withTenantContext(app, ctx, async (db) => ({ letter: await getLetter(db, letterId), head: await letterHead(db, ctx.activeBranchId!) }));
+    };
+    const { letter, head } = await paper(A.b1);
+    expect(head).toEqual({ legal: "PT Klinik Surat Sintetis", branch: letter.branch_name, address: "Jl. S1", phone: "+6281100000111" });
+    expect(await code(paper(A.b2))).toBe("ERR_NOT_FOUND");
+    expect(await code(paper(undefined))).not.toBe("ok");
+    // the letterhead of another clinic's branch is empty (row security)
+    expect(await as(DOC, (db) => letterHead(db, B.b1))).toEqual({ legal: "", branch: "", address: null, phone: null });
   });
 });

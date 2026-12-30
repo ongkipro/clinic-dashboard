@@ -3,6 +3,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { formatPhone } from "../../../../lib/phone";
 import { appPool } from "../../../../modules/org/context/store";
 import {
   BOOKING_COOKIES,
@@ -14,6 +15,7 @@ import {
   verifyBookingCookiePayload,
 } from "../../../../modules/public-site/booking/db";
 import { onlineBookingOpen } from "../../../../modules/public-site/booking/open";
+import { channelOf, keepChannel } from "../../../../modules/public-site/links";
 import { buildPage } from "../../../../modules/public-site/pages";
 import { siteInput } from "../_load";
 import { resolveHostName, turnstileKeys } from "../../../../modules/public-site/hosts";
@@ -34,11 +36,12 @@ import {
   type Typed,
   typedKey,
   visitTime,
+  waNumber,
   whatsappLink,
   WRONG_TEXT,
   wrongFields,
 } from "../../../../modules/public-site/booking/model";
-import { BookingClosed, BookingUnavailable, BookingView, type BookingViewState, type SlotOption } from "./view";
+import { BookingClosed, BookingUnavailable, BookingView, type BookingViewState, type ContactLink, type SlotOption } from "./view";
 
 // Blocking dynamic route so closed/unpublished/unknown tenants never stream stale/partial state. No Suspense around it: streamed content
 // is put in place by a script, so a visitor without JavaScript would only ever see the grey placeholder.
@@ -88,7 +91,7 @@ export default async function PublicBookingPage({
   const q = await searchParams;
   const db = await appPool();
 
-  const [catalogRes, site, open] = await Promise.all([
+  const [catalogRes, site, canSend] = await Promise.all([
     getPublicBookingCatalog(db, slug),
     loadPublicSite(slug),
     onlineBookingOpen(slug, db),
@@ -96,6 +99,7 @@ export default async function PublicBookingPage({
   if (catalogRes.state !== "open" || site.state !== "published") {
     return <BookingUnavailable />;
   }
+  const open = canSend && catalogRes.treatments.length > 0;
   const pf = prefill(q, catalogRes);
   const defaultStep = firstStep(pf);
   const requestedStep = parseStep(one(q.langkah), defaultStep);
@@ -196,6 +200,10 @@ export default async function PublicBookingPage({
   const typed = typedPayload?.slug === catalogRes.slug && typedPayload.untuk === typedKey({ get: (k) => one(q[k]) }) ? typedPayload : null;
   const wrong = step === 3 ? wrongFields(errCode) : [];
   const wrongCode = step === 4 && errCode === "otp_salah";
+  const channel = channelOf(q.sumber);
+  const withChannel = keepChannel(channel);
+  const homeHref = withChannel("/");
+  const againHref = withChannel("/booking");
   const sourcePage = pf.source.startsWith("situs-") ? (pf.source.slice("situs-".length) as "beranda" | "perawatan" | "cabang" | "dokter") : "beranda";
   const waOf = (number: string | null | undefined) => whatsappLink(number ?? null, { brand: catalogRes.brand, page: sourcePage });
   // The code did not go out, or cannot any more: what was typed stays on the page, and the clinic is one press away.
@@ -219,10 +227,10 @@ export default async function PublicBookingPage({
         map: place?.mapUrl ?? null,
         when: visitWhen,
       },
-      homeHref: "/",
+      homeHref,
       pageHref: confirmPayload.halaman ?? null,
       calendarHref: visitWhen && ref ? `/api/v1/public/booking/kalender?intent=${ref}` : null,
-      againHref: "/booking",
+      againHref,
       // Only the worker knows the clinic's approved templates, reminder window and patient preference (0649).
       summary:
         confirmedKind === "held"
@@ -250,7 +258,7 @@ export default async function PublicBookingPage({
       kind: "error",
       message: `${notSent && !open && step === 3 ? "Kode OTP tidak dapat dikirim saat ini, jadi janji ini belum dibuat. Hubungi klinik untuk membuat janji." : wrongCode && /^[1-9]$/.test(one(q.sisa)) ? `Kode OTP belum cocok. Sisa ${one(q.sisa)} percobaan.` : messages[errCode] ?? (wrong.length > 1 ? "Beberapa isian belum benar." : wrong.length === 1 ? WRONG_TEXT[wrong[0]] : "Permintaan tidak dapat diproses. Silakan coba lagi.")}${again}`,
       // One field to repair on this step: no way out that throws the whole booking away beside it.
-      retryHref: wrong.length > 0 || wrongCode || notSent || (step === 2 && ["otp_terkunci", "otp_kedaluwarsa", "sesi_berakhir"].includes(errCode)) ? null : "/booking",
+      retryHref: wrong.length > 0 || wrongCode || notSent || (step === 2 && ["otp_terkunci", "otp_kedaluwarsa", "sesi_berakhir"].includes(errCode)) ? null : againHref,
       contact: notSent || errCode === "verifikasi" || errCode === "tidak_tersedia"
         ? { link: waOf(branchHere?.whatsapp) ?? phoneLink(branchHere?.whatsapp), address: site.dto.sections?.branches ? site.dto.branches.find((b) => b.slug === branchHere?.slug)?.address ?? null : null }
         : null,
@@ -259,15 +267,25 @@ export default async function PublicBookingPage({
 
   // A patient who already has a code, a booking or a filled form goes on; anybody else learns it here, at the start.
   if (!open && state.kind !== "confirmed" && step !== 4 && !(step === 3 && errCode)) {
-    const shown = buildPage(await siteInput(site, "booking"), { page: "branches" }); // null: the clinic keeps its addresses off its site
+    const shown = buildPage(await siteInput(site, "booking", channel), { page: "branches" }); // null: the clinic keeps its addresses off its site
     const views = shown?.page === "branches" ? shown.branches : [];
     const here = catalogRes.branches.filter((b) => offeredAt.includes(b.slug));
+    const fallbackWa = catalogRes.branches.find((x) => waNumber(x.whatsapp))?.whatsapp ?? null;
+    const closedLink = (b: (typeof catalogRes.branches)[number]): ContactLink => {
+      const ownWa = whatsappLink(b.whatsapp, { brand: catalogRes.brand, page: sourcePage, book: true, branch: b.name });
+      if (ownWa) return { ...ownWa, number: formatPhone(`+${waNumber(b.whatsapp)!}`) };
+      const tel = phoneLink(b.whatsapp);
+      if (tel) return tel;
+      const otherWa = fallbackWa ? whatsappLink(fallbackWa, { brand: catalogRes.brand, page: sourcePage, book: true, branch: b.name }) : null;
+      return otherWa ? { ...otherWa, number: formatPhone(`+${waNumber(fallbackWa)!}`) } : null;
+    };
     return (
-      <FixedPage site={site} kind="booking">
+      <FixedPage site={site} kind="booking" channel={channel}>
         <BookingClosed
           brand={catalogRes.brand}
+          homeHref={homeHref}
           branches={[...here].sort((a, b) => Number(b.slug === effectiveBranchSlug) - Number(a.slug === effectiveBranchSlug)).map((b) => (
-            { slug: b.slug, name: b.name, view: views.find((x) => x.slug === b.slug) ?? null, link: waOf(b.whatsapp) ?? phoneLink(b.whatsapp) }
+            { slug: b.slug, name: b.name, view: views.find((x) => x.slug === b.slug) ?? null, link: closedLink(b) }
           ))}
         />
       </FixedPage>
@@ -284,10 +302,11 @@ export default async function PublicBookingPage({
   // G-07: the widget renders only when a site key is configured; the proxy widens this page's CSP to match.
   const turnstileSiteKey = step === 3 ? await siteKey(slug) : null;
   return (
-    <FixedPage site={site} kind="booking">
+    <FixedPage site={site} kind="booking" channel={channel}>
       <BookingView
         brand={catalogRes.brand}
         whatsapp={branchForWa?.whatsapp ?? null}
+        homeHref={homeHref}
         catalog={catalogRes}
         prefill={{ ...pf, branchSlug: effectiveBranchSlug }}
         step={step}
@@ -313,7 +332,7 @@ export default async function PublicBookingPage({
           resend: "/api/v1/public/booking/otp?ulang=1",
         }}
         state={state}
-        privacyHref="/kebijakan-privasi"
+        privacyHref={withChannel("/kebijakan-privasi")}
         turnstileSiteKey={turnstileSiteKey}
       />
     </FixedPage>

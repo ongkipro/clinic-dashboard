@@ -39,6 +39,32 @@ describe("tabs that do not fit", () => {
     expect(out).toContain('aria-label="Status: Semua"');
     expect(html(h(LinkTabs, { label: "Status", items, variant: "pills" }))).not.toContain("tab-fold");
   });
+  it("with fold={false} a track never folds and keeps all links and aria-current; a folded button without menu still names its subject", () => {
+    const unfolded = html(h(LinkTabs, { label: "Bagian profil", items, fold: false }));
+    expect(unfolded).not.toContain("tab-fold");
+    expect(unfolded).not.toContain("data-folded:hidden");
+    expect(unfolded).toContain('href="/x"');
+    expect(unfolded).toContain('href="/x?s=1"');
+    expect(unfolded).toContain('aria-current="page"');
+
+    const folded = html(h(LinkTabs, { label: "Cabang", items: [{ label: "Kemang", href: "/c", active: true }, { label: "Senopati", href: "/c?b=2" }] }));
+    expect(folded).toContain("tab-fold");
+    expect(folded).toContain("Cabang: ");
+    expect(folded).toContain("Kemang");
+  });
+  it("the four single-record section bars pass fold={false}", () => {
+    for (const [rel, label] of [
+      ["pasien/[id]/page.tsx", "Bagian profil"],
+      ["staf/[id]/page.tsx", "Bagian data staf"],
+      ["layanan/[id]/page.tsx", "Bagian layanan"],
+      ["pengaturan/cabang/[id]/page.tsx", "Bagian cabang"],
+    ]) {
+      const src = readFileSync(join("src/app/(app)", rel), "utf8");
+      const m = new RegExp(`<LinkTabs\\b[^>]*label="${label}"[^>]*>`).exec(src);
+      expect(m, rel).not.toBeNull();
+      expect(m![0], rel).toContain("fold={false}");
+    }
+  });
   it("a second choice under a title with tabs is a button that names what it filters", () => {
     const out = html(h(SecondTrack, { label: "Status shift", short: "Status", items }));
     expect(out).toContain("has(&gt;[data-slot=page-header]_.chip-track:not([data-folded]))]:hidden");

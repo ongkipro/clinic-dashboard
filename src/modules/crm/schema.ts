@@ -142,6 +142,10 @@ export const leads = pgTable(
     index("leads_stage_idx").on(t.tenantId, t.branchId, t.stage),
     index("leads_created_idx").on(t.tenantId, t.createdAt), // 0187 (HYG-AUDIT-109)
     index("leads_contact_next_idx").on(t.tenantId, t.contactNextOn).where(sql`${t.contactNextOn} is not null`),
+    index("leads_patient_idx").on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null`), // 0672
+    index("leads_conversation_idx").on(t.tenantId, t.conversationId).where(sql`${t.conversationId} is not null`), // 0672
+    index("leads_phone_idx").on(t.tenantId, t.contactPhone).where(sql`${t.contactPhone} is not null`), // 0672
+    index("leads_visit_idx").on(t.tenantId, t.visitId).where(sql`${t.visitId} is not null`), // 0672
     check("leads_contact_next_check", sql`${t.contactNextOn} is null or ${t.stage} in ('new','contacted')`),
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
@@ -193,6 +197,7 @@ export const leadEvents = pgTable(
     unique("lead_events_tenant_id_id_key").on(t.tenantId, t.id),
     index("lead_events_lead_idx").on(t.tenantId, t.leadId, t.createdAt),
     index("lead_events_day_idx").on(t.tenantId, t.createdAt), // 0366: Rekap Hari Ini
+    index("lead_events_visit_idx").on(t.tenantId, t.visitId).where(sql`${t.visitId} is not null`), // 0672
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id] }).onDelete("restrict"),
@@ -282,6 +287,7 @@ export const followups = pgTable(
     // plan r1 P1-1: a full key — a done or dismissed task is never re-created for the same fact and step
     unique("followups_rule_source_step_key").on(t.tenantId, t.ruleCode, t.sourceId, t.step),
     index("followups_due_idx").on(t.tenantId, t.branchId, t.state, t.dueOn),
+    index("followups_patient_idx").on(t.tenantId, t.patientId), // 0672
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }).onDelete("restrict"),
     foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id] }).onDelete("restrict"),

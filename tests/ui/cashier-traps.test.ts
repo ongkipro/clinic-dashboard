@@ -6,13 +6,14 @@ import { createElement as h, isValidElement, type ReactElement, type ReactNode, 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ visitPage: null as unknown, bill: null as unknown, receipt: null as unknown, patient: null as unknown, answer: null as unknown, receivable: {} as Record<string, unknown>, source: { known: false, bills: [] } as { known: boolean; bills: { id: string; number: string; issued_at: string }[] }, queue: { open: [], recent: [] } as Record<string, unknown>, visit: {} as unknown, asked: 0, balance: 0, role: "fo_cashier" }));
+const io = vi.hoisted(() => ({ visitPage: null as unknown, bill: null as unknown, receipt: null as unknown, patient: null as unknown, answer: null as unknown, receivable: {} as Record<string, unknown>, source: { known: false, bills: [] } as { known: boolean; bills: { id: string; number: string; issued_at: string }[] }, queue: { open: [], recent: [] } as Record<string, unknown>, visit: {} as unknown, asked: 0, balance: 0, role: "fo_cashier", zone: "Asia/Jakarta" }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath() {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect() {}, notFound() {} }));
 vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 vi.mock("react", async (real) => { const r = await real<typeof import("react")>(); return { ...r, useActionState: (_a: unknown, first: unknown) => [io.answer ?? first, () => {}, false] }; });
-vi.mock("../../src/app/(app)/active-zone", () => ({ activeZone: async () => "Asia/Jakarta" }));
+vi.mock("../../src/app/(app)/active-zone", () => ({ activeZone: async () => "Asia/Jakarta", branchZones: async () => () => io.zone }));
+vi.mock("../../src/modules/privacy/contacts/contacts", async (real) => ({ ...(await real<object>()), readyFacts: async () => ({ clinic: "Klinik Sintetis", contact: "WhatsApp 0811", vendor: "KlinikMu", privacyLink: null, bookingLink: null, officer: null }) }));
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => ({}), requestContext: async () => ({ kind: "ok", active: { context: { actingRole: io.role, activeBranchId: "b1", tenantId: "t" } } }) }));
 vi.mock("../../src/db/rls/context", async (real) => ({ ...(await real<object>()), withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({ query: async () => ({ rows: [] }) }) }));
 vi.mock("../../src/app/(app)/kasir/paket-saldo/data", async (real) => ({ ...(await real<object>()), loadPatient: async () => io.patient }));
@@ -33,6 +34,7 @@ import CancelPaymentPage from "../../src/app/(app)/kasir/struk/[receiptId]/batal
 import { receiptZone } from "../../src/app/(app)/kasir/data";
 import ReceivablePage from "../../src/app/(app)/piutang/[receivableId]/page";
 import { CollectForm } from "../../src/app/(app)/piutang/forms";
+import { ScheduleBlock } from "../../src/app/(app)/kasir/paket-saldo/forms";
 import { FormInput } from "../../src/components/ui/form-input";
 import { Field } from "../../src/components/ui/field";
 import { MethodChips } from "../../src/app/(app)/kasir/method-chips";
@@ -47,7 +49,7 @@ async function body(el: ReactElement) {
   const b = (el as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>).props.children.props.children;
   return html(await (b.type as (p: unknown) => Promise<ReactElement>)(b.props));
 }
-beforeEach(() => { io.answer = null; io.role = "fo_cashier"; io.asked = 0; io.balance = 0; });
+beforeEach(() => { io.answer = null; io.role = "fo_cashier"; io.asked = 0; io.balance = 0; io.zone = "Asia/Jakarta"; });
 
 describe("the bill of a visit", () => {
   const bill = (rows: object[], over: object = {}) => html(h(IssueForm, { tz: "Asia/Jakarta", ctx, branch: null, visit: ID, patient: ID, label: "Buat tagihan kunjungan", initial: rows as never, ...over }));
@@ -194,6 +196,33 @@ describe("Asal tagihan of a piutang", () => {
     io.asked = 0;
     expect(await page()).toContain("berasal dari data awal klinik");
     expect(io.asked).toBe(0);
+  });
+  it("schedule wording follows the target: debt says Pengingat saja, package keeps Sesi terbuka", async () => {
+    io.receivable = row;
+    io.source = { known: false, bills: [] };
+    io.visit = { issued: null, later: [] };
+    const debt = await page();
+    expect(debt).toContain("Pengingat saja. Jumlah piutang tidak berubah.");
+    expect(debt).not.toContain("Sesi terbuka");
+    const pkg = html(h(ScheduleBlock, { ctx, target: { packageId: ID }, data: { paid: 0, open: 400_000, today: "2026-12-23", can_set: false, schedules: [] } }));
+    expect(pkg).toContain("Hanya pengingat, bukan utang. Sesi terbuka setelah pasien membayar.");
+  });
+  it("hides Yang menagih when no collector exists and prints bill time in the branch timezone", async () => {
+    io.receivable = { ...row, collector: null };
+    io.source = { known: true, bills: [{ id: "inv-wit", number: "INV-WIT", issued_at: "2026-12-22T16:30:00Z" }] };
+    io.visit = { issued: null, later: [] };
+    io.zone = "Asia/Jayapura";
+    const raw = await page();
+    const out = text(raw);
+    const header = text(raw.slice(0, raw.indexOf("</header>")));
+    expect(out).not.toContain("Yang menagih");
+    expect(out).not.toContain("Belum ada yang menagih");
+    expect(header).not.toContain("Belum ada");
+    expect(out).toContain("23 Des 2026, 01.30 WIT");
+    io.receivable = { ...row, collector: "Rina Kasir (FO)" };
+    const withCollector = text(await page());
+    expect(withCollector).toContain("Yang menagih");
+    expect(withCollector).toContain("Rina Kasir");
   });
 });
 

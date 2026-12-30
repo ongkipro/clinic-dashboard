@@ -13,7 +13,7 @@ import type { KekRing } from "../../src/lib/keys/envelope";
 import { assignBranch, assignRole, createMembership } from "../../src/modules/org/identity";
 import { publish } from "../../src/modules/catalog/catalog";
 import { getSiteAdminView, publishPublicSite, resolvePublicSiteBySlug, savePublicWebField, saveSiteSettings, unpublishPublicSite } from "../../src/modules/public-site";
-import { checkPublicImage, putSiteMedia, readOwnMedia, readPublicMedia } from "../../src/modules/public-site/media";
+import { checkPublicImage, putSiteMedia, readOwnMedia, readPublicMedia, removeSiteMedia } from "../../src/modules/public-site/media";
 import { pngOf } from "../support/whole-png";
 import { createHarness, testPool, type Harness } from "../rls/harness";
 import { handlePublicMediaGet, MEDIA_CACHE, MEDIA_CSP } from "../../src/app/(public)/media/public/[slug]/[file]/handler";
@@ -268,6 +268,57 @@ describe("HYG-AUDIT-10 public hero photo and logo", () => {
     expect(await row()).toMatchObject({ heroPhoto: `/media/public/media-gama-dua/${sha(pic)}.png`, heroAlt: "Ruang tindakan" });
     await as(C, "marketing", (db) => savePublicWebField(db, { ...text, heroPhoto: "", heroAlt: "", caption: "", intervalDays: 0 }));
     expect(await row()).toMatchObject({ heroPhoto: null, heroAlt: null, caption: null, intervalDays: null });
+  });
+
+  it("G4: site_media_remove checks role, kind, missing site, stale ref, double press, audit, isolation, and keeps published copy", async () => {
+    const D = await rig("Delta");
+    const accAdm = (await h.admin.query(`insert into auth_user (name, email, two_factor_enabled) values ('Adm', $1, true) returning id`, [`adm-media-${++n}@klinik-sintetis.test`])).rows[0].id as string;
+    const { staffId: adminPusat } = await createMembership(ownerPool, { tenantId: D.tenantId, accountId: accAdm, displayName: "Admin Pusat" });
+    await assignRole(h.admin, { tenantId: D.tenantId, staffId: adminPusat, role: "admin_pusat" });
+    const asAdmin = <R>(fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(app, { tenantId: D.tenantId, staffId: adminPusat, roles: ["admin_pusat"], allowedBranchIds: "*" }, fn);
+
+    // No site settings yet
+    expect(await why(as(D, "owner", (db) => removeSiteMedia(db, "hero", null)))).toBe("ERR_NOT_FOUND:site settings missing");
+    // Wrong kind
+    expect(await why(as(D, "owner", (db) => db.query(`select site_media_remove('treatment', null)`)))).toMatch(/ERR_INVALID_INPUT: kind/);
+    // Setup site + hero + hero_small + logo + publish
+    await as(D, "owner", (db) => saveSiteSettings(db, settings("media-delta")));
+    const dHero = png("hero-delta"), dSmall = png("hero-delta-small"), dLogo = png("logo-delta");
+    const hRef = (await as(D, "owner", (db) => putSiteMedia(db, "hero", dHero, null))).ref;
+    await as(D, "owner", (db) => putSiteMedia(db, "hero_small", dSmall, null));
+    const lRef = (await as(D, "marketing", (db) => putSiteMedia(db, "logo", dLogo, null))).ref;
+    expect((await as(D, "owner", (db) => publishPublicSite(db))).ok).toBe(true);
+
+    // Forbidden role
+    expect(await why(as(D, "finance", (db) => removeSiteMedia(db, "hero", hRef)))).toMatch(/^ERR_FORBIDDEN/);
+    // Stale ref refused
+    expect(await why(as(D, "owner", (db) => removeSiteMedia(db, "hero", "/media/public/media-delta/stale.png")))).toBe("ERR_CONFLICT:picture changed");
+    expect(await why(as(D, "owner", (db) => removeSiteMedia(db, "hero", null)))).toBe("ERR_CONFLICT:picture changed");
+
+    // Admin Pusat removes hero (also clears hero_photo_small)
+    expect(await asAdmin((db) => removeSiteMedia(db, "hero", hRef))).toEqual({ removed: true });
+    expect((await h.admin.query(`select hero_photo, hero_photo_small, logo from public_sites where tenant_id = $1`, [D.tenantId])).rows[0]).toEqual({
+      hero_photo: null, hero_photo_small: null, logo: lRef,
+    });
+    // Double press returns { removed: false } and writes no extra audit row
+    expect(await as(D, "owner", (db) => removeSiteMedia(db, "hero", hRef))).toEqual({ removed: false });
+
+    // Marketing removes logo
+    expect(await as(D, "marketing", (db) => removeSiteMedia(db, "logo", lRef))).toEqual({ removed: true });
+    expect(await as(D, "marketing", (db) => removeSiteMedia(db, "logo", lRef))).toEqual({ removed: false });
+
+    // Audit rows written once per removal
+    const audits = (await h.admin.query(`select reason_code from audit_events where tenant_id = $1 and object_kind = 'public_site' and reason_code like 'public_site_%_removed' order by seq`, [D.tenantId])).rows.map((r) => r.reason_code);
+    expect(audits).toEqual(["public_site_hero_removed", "public_site_logo_removed"]);
+
+    // Published snapshot and public media stay intact until next publish; other clinic untouched
+    const pubSite = await resolvePublicSiteBySlug("media-delta", app);
+    expect(pubSite.state === "published" && [pubSite.dto.heroPhoto, pubSite.dto.logo]).toEqual([hRef, lRef]);
+    expect((await readPublicMedia(app, "media-delta", `${sha(dHero)}.png`, null))?.bytes).toEqual(dHero);
+    expect((await readPublicMedia(app, "media-delta", `${sha(dLogo)}.png`, null))?.bytes).toEqual(dLogo);
+    const aRow = (await h.admin.query(`select hero_photo, logo from public_sites where tenant_id = $1`, [A.tenantId])).rows[0];
+    expect(aRow.hero_photo).toBeTruthy();
+    expect(aRow.logo).toBeTruthy();
   });
 });
 

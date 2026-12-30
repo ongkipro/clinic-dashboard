@@ -9,6 +9,7 @@ import { Suspense } from "react";
 import { SecondTrack } from "../../../components/templates/own-tabs";
 import { ListPage, PageTitle } from "../../../components/templates/templates";
 import { NotActive } from "../../../components/ui/not-active";
+import { Notice } from "../../../components/ui/notice";
 import { LoadingList } from "../../../components/ui/states";
 import { WorklistRefresh } from "../../../components/ui/worklist-refresh";
 import { PesanSepiScene } from "../../../components/art/scenes";
@@ -51,7 +52,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       tabs={segs.length > 1 ? segs : undefined} tabsLabel="Bagian Pesan" filters={none && !quiet ? filters : undefined}
       toolbar={<>
         {!inboxSending() && <NotActive>Kirim pesan WhatsApp belum aktif. Balasan dari halaman ini tidak dikirim ke pasien.</NotActive>}
-        {unanswered && <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm font-medium text-warning [overflow-wrap:anywhere]">{unanswered}</p>}
+        {unanswered && <Notice tone="todo" role="status">{unanswered}</Notice>}
         {!l.can_write && <p className={muted}>Mode baca: Owner melihat percakapan tanpa membalas.</p>}
       </>}
       state={quiet ? { kind: "empty", art: <PesanSepiScene />, message: "Belum ada percakapan yang terbuka. Pesan WhatsApp yang masuk ke nomor klinik muncul di sini.", action: "Lihat Percakapan Selesai", actionHref: "/pesan?filter=closed" }

@@ -5,6 +5,7 @@ import { Download, Plus, Undo2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { Button } from "../../../../components/ui/button";
+import { Notice } from "../../../../components/ui/notice";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger } from "../../../../components/ui/drawer";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { inputCreditAction, settlementAction, settlementReverseAction, vatPaidAction, type VatState } from "./actions";
@@ -61,7 +62,7 @@ export function VatFactForm({ ctx, kind, period, today }: { ctx: RenderedContext
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-3 @min-[36rem]:grid-cols-2">
           <Field label="Masa pajak">{(c) => <FormMonthPicker {...c} name="period" defaultValue={v.period ?? period} max={today.slice(0, 7)} required  />}</Field>
           <Field label={kind === "input" ? "Tanggal dikreditkan" : "Tanggal setor"}>{(c) => <FormDatePicker {...c} name="date" defaultValue={v.date ?? today} max={today} required  />}</Field>
-          <Field label="Jumlah (Rp)" help="Isi angka negatif untuk mengoreksi catatan sebelumnya.">{(c) => <FormInput {...c} lock="signedDigits" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Contoh: 500.000" required />}</Field>
+          <Field label="Jumlah (Rp)" help="Isi angka negatif untuk mengoreksi catatan sebelumnya.">{(c) => <FormInput {...c} lock="signedDigits" preview="rupiah" name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Contoh: 500.000" required />}</Field>
           <Field label={kind === "input" ? "Referensi faktur masukan / SPT" : "NTPN"}>{(c) => <input {...c} name="reference" maxLength={kind === "input" ? 80 : 40} defaultValue={v.reference ?? ""} placeholder={kind === "input" ? "Contoh: 010.000-26.00000001" : "Contoh: 16 karakter NTPN"} required className={input} />}</Field>
         </div>
         {negative && (
@@ -175,7 +176,7 @@ export function SettlementForm({ ctx, branches, today, clearing, open, at, machi
           <Field label="Masuk rekening (Rp)" help={<span aria-live="polite">{typedAmount(gross) > 0 && typedAmount(received) > 0 ? (fee >= 0 ? `Biaya MDR: ${rp(fee)}` : "Masuk rekening melebihi jumlah dicairkan.") : "Biaya MDR = dicairkan − masuk rekening."}</span>}>{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="received" value={received} onChange={(e) => setReceived(e.target.value)} placeholder="Contoh: 993.000" required />}</Field>
         </div>
         {at7 && fee >= 0 && typedAmount(received) > 0 && feeIsOdd(typedAmount(gross), fee, at7.fee_percent) && (
-          <p role="status" className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning tabular-nums [overflow-wrap:anywhere]">{`Potongan ${rp(fee)} tidak seperti biasanya. ${at7.name} biasanya ${pct(at7.fee_percent!)}, sekitar ${rp(Math.round((typedAmount(gross) * Number(at7.fee_percent)) / 100))}. Cocokkan dulu dengan laporan pencairannya. Kalau memang benar, simpan saja.`}</p>
+          <Notice tone="todo" role="status" className="tabular-nums">{`Potongan ${rp(fee)} tidak seperti biasanya. ${at7.name} biasanya ${pct(at7.fee_percent!)}, sekitar ${rp(Math.round((typedAmount(gross) * Number(at7.fee_percent)) / 100))}. Cocokkan dulu dengan laporan pencairannya. Kalau memang benar, simpan saja.`}</Notice>
         )}
         <RefusalAlert state={s} />
         <DrawerFooter className="px-0 pb-0">

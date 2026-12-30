@@ -70,6 +70,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { ClinicLogo } from "../clinic-logo";
 import { clinicInitials, PersonAvatar } from "../templates/person";
 import { Tile } from "../ui/tile";
 import "../ui/layer-press";
@@ -397,7 +398,14 @@ export function Shell(props: ShellProps) {
       <TooltipProvider>
         <nav ref={sidebarRef} className={s.sidebar} data-slot="sidebar-container" aria-label="Menu utama">
           <div className={s.sideHead}>
-            <Brand mark={clinicInitials(props.clinic)} name={props.clinic} sub={props.roleLabel} />
+            <Brand
+              mark={
+                <>
+                  <span className={s.wideMark}><ClinicLogo fallback={clinicInitials(props.clinic)} /></span>
+                  <span className={s.railMark}><ClinicLogo icon fallback={clinicInitials(props.clinic)} /></span>
+                </>
+              }
+              name={props.clinic} sub={props.roleLabel} />
             <SearchButton place="side" onSearch={openPalette} />
           </div>
           <div className={s.treeScroll}>
@@ -1146,7 +1154,7 @@ function MenuSheet(props: {
         <DialogPrimitive.Content className={`${s.sheet} overlay-drawer`} aria-describedby={undefined} onCloseAutoFocus={props.onCloseAutoFocus}>
           <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
           <div className={s.sheetHead}>
-            <Brand mark={clinicInitials(clinic)} name={clinic} sub={roleLabel} />
+            <Brand mark={<ClinicLogo fallback={clinicInitials(clinic)} />} name={clinic} sub={roleLabel} />
             <DialogPrimitive.Close className={s.iconButton} aria-label="Tutup menu">
               <X aria-hidden="true" />
             </DialogPrimitive.Close>

@@ -16,8 +16,7 @@ import { Key } from "../../../../components/ui/form-key";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { DoctorConsentRecord } from "../../../../modules/public-site";
 import { ConfirmSubmit } from "../../kasir/confirm";
-import { extension } from "../../pemeriksaan/_media/encode";
-import { selectedPhoto } from "../selected-photo";
+import { attachPhoto, selectedPhoto } from "../selected-photo";
 import { type DoctorConsentState, saveDoctorConsentAction, withdrawDoctorConsentAction } from "./actions";
 
 const check = "flex min-h-[var(--target)] min-w-0 items-center gap-2.5 py-1.5 text-sm";
@@ -31,7 +30,7 @@ function Refusal({ s }: { s: DoctorConsentState }) {
   );
 }
 
-function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {
+function PhotoField({ label, onReady }: { label: string; onReady: (b: Blob | null) => void }) {
   const id = useId();
   const [url, setUrl] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -53,7 +52,7 @@ function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {
   }
   return (
     <div className="grid min-w-0 gap-2">
-      <label htmlFor={id} className="text-sm font-medium">Foto dokter</label>
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <FileInput id={id} name="pick" accept="image/jpeg,image/png,image/webp" onChange={(e) => void choose(e.currentTarget)} />
       {note && <p role="alert" className="m-0 text-sm text-destructive">{note}</p>}
       {/* eslint-disable-next-line @next/next/no-img-element -- a local preview (blob:) of the prepared photo */}
@@ -62,13 +61,15 @@ function PhotoField({ onReady }: { onReady: (b: Blob | null) => void }) {
   );
 }
 
-export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, intro }: {
-  ctx: RenderedContext; staffId: string; name: string; slug: string; own: boolean; current: DoctorConsentRecord | null; intro?: string;
+export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, proposal, noProposal, intro }: {
+  ctx: RenderedContext; staffId: string; name: string; slug: string; own: boolean; current: DoctorConsentRecord | null; proposal?: string | null; noProposal?: string; intro?: string;
 }) {
   const [s, act, pending] = useActionState<DoctorConsentState, FormData>(saveDoctorConsentAction, {});
+  const hasStoredPhoto = Boolean(current?.photoRef);
   const [photo, setPhoto] = useState<Blob | null>(null);
-  const [showPhoto, setShowPhoto] = useState(false);
+  const [showPhoto, setShowPhoto] = useState(hasStoredPhoto);
   const form = useRef<HTMLFormElement>(null);
+  const scheduleInput = useRef<HTMLInputElement>(null);
   useTrackUnsaved("situs-dokter", form, s);
   return (
     <form ref={form} method="post" aria-label="Persetujuan tampil di situs" className="grid min-w-0"
@@ -76,20 +77,20 @@ export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, intr
         e.preventDefault();
         if (pending) return;
         const f = new FormData(e.currentTarget);
-        f.delete("pick");
-        if (showPhoto && photo) f.set("photo", photo, `dokter.${extension(photo)}`);
+        attachPhoto(f, showPhoto ? photo : null);
         startTransition(() => act(f));
       }}>
       <ContextFields ctx={ctx} />
       <Key key={s.n ?? 0} />
       <input type="hidden" name="staffId" value={staffId} />
       <input type="hidden" name="replaces" value={current?.id ?? ""} />
+      {hasStoredPhoto && <input type="hidden" name="keepPhoto" value="ya" />}
       <FormSection title={current ? "Perbarui persetujuan" : "Catat persetujuan"} description={intro}
         foot={(
           <div className="grid min-w-0 gap-3">
             <Refusal s={s} />
             <FormFoot>
-              <Button variant="ghost" asChild><Link href={own ? "/saya/keamanan" : "/situs/dokter"}>Batal</Link></Button>
+              <Button variant="outline" asChild><Link href={own ? "/saya/keamanan" : "/situs/dokter"}>Batal</Link></Button>
               <Button type="submit" aria-disabled={pending}>{pending ? "Menyimpan…" : current ? "Perbarui Persetujuan" : "Simpan Persetujuan"}</Button>
             </FormFoot>
           </div>
@@ -100,8 +101,28 @@ export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, intr
         <Field label="Alamat halaman" help="Bagian akhir alamat halaman dokter. Huruf kecil, angka, dan tanda hubung.">
           {(c) => <FormInput {...c} name="publicSlug" lock="slug" required minLength={2} maxLength={60} defaultValue={current?.publicSlug ?? slug} placeholder="Contoh: dr-nadia-santoso" autoComplete="off" />}
         </Field>
-        <Field label="Jadwal praktik" optional>
-          {(c) => <input {...c} name="scheduleSummary" maxLength={240} defaultValue={current?.scheduleSummary ?? ""} placeholder="Contoh: Senin–Jumat, 09.00–17.00" className={FIELD_INPUT} autoComplete="off" />}
+        <Field label="Jadwal praktik" optional help={proposal ? undefined : noProposal}>
+          {(c) => (
+            <div className="grid min-w-0 gap-2">
+              <input {...c} ref={scheduleInput} name="scheduleSummary" maxLength={240} defaultValue={current?.scheduleSummary ?? ""} placeholder="Contoh: Senin sampai Jumat 09.00 sampai 17.00" className={FIELD_INPUT} autoComplete="off" />
+              {proposal && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="justify-self-start"
+                  onClick={() => {
+                    const el = scheduleInput.current;
+                    if (!el) return;
+                    el.value = proposal;
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                  }}
+                >
+                  Isi dari Jadwal Praktik
+                </Button>
+              )}
+            </div>
+          )}
         </Field>
         <Field label="Gelar tambahan" optional>
           {(c) => <input {...c} name="title" maxLength={120} defaultValue={current?.title ?? ""} placeholder="Contoh: Sp.DVE" className={FIELD_INPUT} autoComplete="off" />}
@@ -119,8 +140,14 @@ export function DoctorConsentForm({ ctx, staffId, name, slug, own, current, intr
               <input type="checkbox" className={box} name="showPhoto" checked={showPhoto} onChange={(e) => { setShowPhoto(e.target.checked); setPhoto(null); }} />
               <span>Tampilkan foto</span>
             </label>
-            {current?.photoRef && <p className={FIELD_HINT}>Foto yang sekarang tampil ikut terhapus saat persetujuan diperbarui. Pilih fotonya lagi bila masih ingin ditampilkan.</p>}
-            {showPhoto && <PhotoField onReady={setPhoto} />}
+            {hasStoredPhoto && (
+              <p className={FIELD_HINT}>
+                {showPhoto
+                  ? "Foto yang sekarang tetap dipakai. Pilih berkas hanya bila ingin menggantinya."
+                  : "Foto yang sekarang dihapus dari situs saat persetujuan disimpan."}
+              </p>
+            )}
+            {showPhoto && <PhotoField label={hasStoredPhoto ? "Ganti foto" : "Foto dokter"} onReady={setPhoto} />}
           </div>
         </FormRow>
         {!own && (

@@ -1,5 +1,6 @@
 // Beside the plan while the doctor writes it (0344): what the branch's responsible doctor confirmed for this patient (pregnant, breast feeding, isotretinoin) and for the
 // treatments done shortly before. The same lines as in Ruang Tindakan, nothing is held. Nothing is shown before Angka Awal Klinis was confirmed, or when it cannot be read.
+import { Notice } from "../../../components/ui/notice";
 import { ADVICE_HEAD } from "../../../modules/treatment/advice";
 import { activeZone } from "../active-zone";
 import { todayAt } from "../branch-time";
@@ -17,9 +18,11 @@ export async function PlanAdvice({ visit, items }: { visit: string; items: { id:
   }).filter((x, n, all) => x.lines.length > 0 && all.findIndex((y) => y.name === x.name && y.lines.join() === x.lines.join()) === n);
   if (rows.length === 0) return null;
   return (
-    <section aria-label="Saran untuk rencana ini" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      <p className="m-0 font-medium">{ADVICE_HEAD}</p>
-      {rows.map((r) => <div key={r.id} className="grid min-w-0 gap-0.5"><p className="m-0 font-medium">{r.name}</p>{r.lines.map((x) => <p key={x} className="m-0">{x}</p>)}</div>)}
-    </section>
+    <Notice tone="safety" role="region" aria-label="Saran untuk rencana ini">
+      <div className="grid min-w-0 gap-2 font-normal text-foreground">
+        <p className="m-0 font-medium">{ADVICE_HEAD}</p>
+        {rows.map((r) => <div key={r.id} className="grid min-w-0 gap-0.5"><p className="m-0 font-medium">{r.name}</p>{r.lines.map((x) => <p key={x} className="m-0">{x}</p>)}</div>)}
+      </div>
+    </Notice>
   );
 }

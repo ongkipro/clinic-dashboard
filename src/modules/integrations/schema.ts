@@ -161,6 +161,7 @@ export const satusehatLinks = pgTable(
     unique("satusehat_links_tenant_id_id_key").on(t.tenantId, t.id),
     unique("satusehat_links_resource_key").on(t.tenantId, t.environment, t.fhirType, t.visitId, t.localKey),
     index("satusehat_links_branch_idx").on(t.tenantId, t.branchId, t.status),
+    index("satusehat_links_visit_idx").on(t.tenantId, t.visitId), // 0672
     foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
     foreignKey({ name: "satusehat_links_visit_fk", columns: [t.tenantId, t.branchId, t.visitId], foreignColumns: [visits.tenantId, visits.branchId, visits.id] }).onDelete("restrict"),
     check("satusehat_links_check", sql`${t.environment} in (${inList(SATUSEHAT_ENVIRONMENTS)}) and ${t.fhirType} in (${inList(FHIR_TYPES)})

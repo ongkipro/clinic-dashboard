@@ -1,10 +1,10 @@
 // Komisi data (UX-16; T-087). The database decides who reads (DEC-099): Rekap Komisi & Batch for the owner, finance and the auditor
-// (masked); Aturan Komisi for the owner, finance, the manager and the auditor; nobody else. No patient data in any commission reader.
+// (masked); Aturan Komisi for the owner, finance, the manager and the auditor; nobody else. No patient names in any commission reader; loadBatchPerson names the record number.
 import "server-only";
 import { besideTabs } from "../../../components/shell/nav";
 import { type Db, withTenantContext } from "../../../db/rls/context";
 import { CommandError } from "../../../lib/command";
-import { type BatchDetail, type BatchList, getBatch, getSlip, getStaffDebt, listBatches, listQuestions, listRules, performerTasks, ruleCautions, type RuleList, taxSheet } from "../../../modules/commission/commission";
+import { type BatchDetail, type BatchList, batchPerson, getBatch, getSlip, getStaffDebt, listBatches, listQuestions, listRules, performerTasks, ruleCautions, type RuleList, taxSheet } from "../../../modules/commission/commission";
 import { withoutAgreement } from "../../../modules/commission/employment";
 import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -47,6 +47,10 @@ export async function loadTaxSheet(id: string) { // 0349: the proposed tax per p
 export async function loadSlip(id: string, staff: string) { // 0278: the slip of one person of a paid batch
   if (!UUID.test(id) || !UUID.test(staff)) return { kind: "not-found" as const };
   return frame(BATCH_READERS, async (db) => ({ s: await getSlip(db, id, staff), sheet: await sheetOfBatch(db, id) })); // 0500: the one slip of the month, when it was paid with Rekap Bayaran
+}
+export async function loadBatchPerson(id: string, staff: string, page = 1) { // 0669: the transactions of one person in a batch (every state)
+  if (!UUID.test(id) || !UUID.test(staff)) return { kind: "not-found" as const };
+  return frame(BATCH_READERS, async (db) => ({ d: await batchPerson(db, id, staff, page) }));
 }
 export async function loadMySlip(id: string) { // the reader's own; the database refuses who earns no commission
   if (!UUID.test(id)) return { kind: "not-found" as const };

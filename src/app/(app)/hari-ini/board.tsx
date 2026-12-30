@@ -7,7 +7,7 @@ import { DashboardCell, DashboardGrid, fillRows, type Span } from "../../../comp
 import { RowList } from "../../../components/templates/templates";
 import { type Groups, WorkedRows } from "../../../components/templates/worked-row";
 import { Disclosure } from "../../../components/ui/disclosure";
-import { FormInput } from "../../../components/ui/form-input";
+import { SearchInput } from "../../../components/ui/search-input";
 
 // `came`: the short row of a visit, in place of the appointment it was a moment ago.
 export type BoardRow = { row: React.ReactNode; came?: React.ReactNode; served?: boolean };
@@ -40,7 +40,7 @@ export function Board({ shown, find, ...lists }: BoardLists & { shown: string; f
   const hit = typed.length === 0 ? null : (id: string) => { const of = (find[id] ?? "").toLocaleLowerCase("id"); return typed.every((w) => of.includes(w)); };
   return (
     <>
-      <FormInput type="search" aria-label="Cari di papan ini" placeholder="Cari nama, No. RM, atau nomor antrean" value={text} maxLength={80} autoComplete="off" onChange={(e) => setText(e.target.value)} className="min-[700px]:max-w-96" />
+      <SearchInput aria-label="Cari di papan ini" placeholder="Cari nama, No. RM, atau nomor antrean" value={text} maxLength={80} autoComplete="off" onChange={(e) => setText(e.target.value)} wrapperClassName="min-[700px]:max-w-96" />
       <Lists key={shown} {...lists} hit={hit} text={text.trim()} />
     </>
   );

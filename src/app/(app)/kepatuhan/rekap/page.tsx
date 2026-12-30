@@ -75,7 +75,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       secondary={[{ label: "Cetak", href: href(period, "/cetak"), icon: <Printer /> }, { label: "Unduh CSV", href: href(period, "/unduh"), icon: <Download />, download: true }]}
       tabsLabel="Bagian rekap" tabs={[{ label: "Kegiatan Klinik", href: href({}), active: !waste }, { label: "Limbah B3", href: href({ bagian: "limbah" }), active: waste }]}
       branch={<>
-        {waste ? <DateSteps prev={half(halfStep(d.half, -1))} next={half(halfStep(d.half, 1))}>{halfName(d.half)}</DateSteps> : <DateSteps prev={month(monthStep(d.month, -1))} next={month(monthStep(d.month, 1))}>{monthName(d.month)}</DateSteps>}
+        {waste ? <DateSteps prev={half(halfStep(d.half, -1))} next={half(halfStep(d.half, 1))}>{halfName(d.half)}</DateSteps> : <DateSteps prev={month(monthStep(d.month, -1))} next={month(monthStep(d.month, 1))} pick={{ by: "month", at: d.month, min: "2020-01", max: p.today.slice(0, 7), href: href({ bulan: "TANGGAL" }) }}>{monthName(d.month)}</DateSteps>}
         <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path={PATH} keep={period} />
       </>}
       state={{ kind: "rows" }}>

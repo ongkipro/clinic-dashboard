@@ -612,6 +612,36 @@ describe("clearing by time (ACCESS-12, -13, 0264)", () => {
     expect(f.contact).toMatch(/^(WhatsApp \+62|\[isi: )/);
     expect(f.privacyLink).toBeNull(); // no published site
     await expect(h.admin.query(`select clinic_message_facts(null)`)).rejects.toMatchObject({ code: "42501" });
+
+    // Row 2: when a published site exists, production without the code route drops bookingLink while keeping privacyLink
+    const D = await tenant("PT Klinik Situs Siap Sintetis");
+    const dcs = await person(D, "central_cs");
+    const evItem = (await h.admin.query<{ id: string }>(
+      `insert into evidence_items (tenant_id, obligation_key, state, valid_until) values ($1, 'public_site_counsel', 'approved', '2030-12-31') returning id`,
+      [D.tenantId],
+    )).rows[0].id;
+    const evBuf = Buffer.from("%PDF-1.4 ready");
+    const evFile = (await h.admin.query<{ id: string }>(
+      `insert into evidence_files (tenant_id, item_id, version, file_name, media_type, size_bytes, sha256, content, expert_name, document_date, uploaded_by, uploaded_as, uploaded_name)
+       values ($1, $2, 1, 'counsel.pdf', 'application/pdf', $3, $4, $5, 'Konsultan', '2026-11-20', $6, 'owner', 'Owner') returning id`,
+      [D.tenantId, evItem, evBuf.byteLength, createHash("sha256").update(evBuf).digest("hex"), evBuf, dcs.staffId],
+    )).rows[0].id;
+    const evApp = (await h.admin.query<{ id: string }>(
+      `insert into evidence_approvals (tenant_id, item_id, file_id, decision, valid_until, decided_by, decided_as, decided_name)
+       values ($1, $2, $3, 'approved', '2030-12-31', $4, 'owner', 'Owner') returning id`,
+      [D.tenantId, evItem, evFile, dcs.staffId],
+    )).rows[0].id;
+    await h.admin.query(
+      `insert into public_sites (tenant_id, slug, brand_name, state, published_version, first_published_at, counsel_approval_id, updated_by)
+       values ($1, 'klinik-situs-siap-sintetis', 'Klinik Siap', 'published', 1, clock_timestamp(), $2, $3)`,
+      [D.tenantId, evApp, dcs.staffId],
+    );
+    const localFacts = await as(dcs, (db) => readyFacts(db, D.b1, { CLINIC_SITE_DOMAIN: "klinik.test", DEPLOY_ENV: "local" }));
+    expect(localFacts.privacyLink).toBe("https://klinik-situs-siap-sintetis.klinik.test/kebijakan-privasi");
+    expect(localFacts.bookingLink).toBe("https://klinik-situs-siap-sintetis.klinik.test/booking");
+    const prodClosed = await as(dcs, (db) => readyFacts(db, D.b1, { CLINIC_SITE_DOMAIN: "klinik.test", DEPLOY_ENV: "production" }));
+    expect(prodClosed.privacyLink).toBe("https://klinik-situs-siap-sintetis.klinik.test/kebijakan-privasi");
+    expect(prodClosed.bookingLink).toBeNull();
   });
 
   it("refuses the wrong role and another clinic; nobody of the app reads or writes the rules, and a rule row is never changed", async () => {

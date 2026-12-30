@@ -93,6 +93,7 @@ function Event({ p, a }: { p: Ready; a: CalendarRow }) {
         <span className="grid min-w-0 flex-[1_1_10rem]">
           <span className="text-sm leading-5 font-medium underline-offset-2 [overflow-wrap:anywhere] group-hover/event:underline group-focus-visible/event:underline">{a.patientName}</span>
           <span className="text-xs leading-4 [overflow-wrap:anywhere]">{a.serviceName}</span>
+          {a.performerName && <span className="text-xs leading-4 [overflow-wrap:anywhere]">{a.performerName}</span>}
         </span>
         <StatusBadge tone={st.tone} className="border-transparent bg-transparent px-0">{st.label}</StatusBadge>
         {a.unstaffed && <StatusBadge tone="warning">Petugas perlu diganti</StatusBadge>}
@@ -166,12 +167,14 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const view = (v: View) => href({ tampilan: v, ...(v === "papan" ? { dokter: "", ruang: "", alat: "" } : { kolom: "", layanan: "" }) });
   const none = href({ dokter: "", ruang: "", alat: "" });
   return (
-    <ListPage
-      {...HEAD}
-      primaryAction={p.write ? { label: "Buat Janji", href: book(), icon: <CalendarPlus /> } : undefined}
+    <>
+      {p.view !== "bulan" && p.days[p.days.length - 1] >= p.today && <WorklistRefresh />}
+      <ListPage
+        {...HEAD}
+        primaryAction={p.write ? { label: "Buat Janji", href: book(), icon: <CalendarPlus /> } : undefined}
       branch={
         <>
-          <DateSteps prev={href({ tanggal: step(-1) })} next={href({ tanggal: step(1) })} today={here ? undefined : href({ tanggal: p.today })}>
+          <DateSteps prev={href({ tanggal: step(-1) })} next={href({ tanggal: step(1) })} today={here ? undefined : href({ tanggal: p.today })} pick={p.view === "bulan" ? { by: "month", at: month, href: href({ tanggal: "TANGGAL-01" }) } : { by: "day", today: p.today, at: p.days[0], until: p.view === "minggu" ? p.days[6] : undefined, href: href({ tanggal: "TANGGAL" }) }}>
             {p.view === "minggu" ? `${dayLabel(p.days[0])} – ${dayLabel(p.days[6])}` : p.view === "bulan" ? monthTitle(month) : dayTitle(p.day)}
           </DateSteps>
           {(p.view === "bulan" ? total : filtered.length) > 0 && <span className="text-sm tabular-nums text-muted-foreground">{`${total} janji${(p.view === "hari" || p.view === "minggu") && off > 0 ? `, ${off} batal, dipindah, atau tidak datang` : ""}`}</span>}
@@ -211,7 +214,6 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     >
       {papan ? (
         <>
-          {here && <WorklistRefresh />}
           <div className="hidden min-w-0 @t2/page:block">
             <Papan b={papan} kind={kind} tz={tz} nowMs={p.nowMs} label={`Papan ${COLUMNS[kind].toLowerCase()} ${dayTitle(p.day)}`}
               book={p.write && p.day >= p.today ? (c, jam) => `/jadwal/baru?${new URLSearchParams({ cabang: p.branch.id, tanggal: p.day, jam, ...(kind === "petugas" ? { dokter: c.id } : {}), ...(p.fits && q.layanan ? { layanan: q.layanan } : {}), dari: "papan" })}` : undefined}
@@ -221,7 +223,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         </>
       ) : p.view === "bulan" ? <Month days={p.counts} month={month} today={p.today} href={(d) => href({ tampilan: "hari", tanggal: d })} />
         : p.view === "minggu" ? <Week p={p} byDay={byDay} /> : <Day p={p} rows={byDay(p.day)} />}
-    </ListPage>
+      </ListPage>
+    </>
   );
 }
 

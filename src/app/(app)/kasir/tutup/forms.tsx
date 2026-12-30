@@ -56,7 +56,7 @@ export function OpenForm({ ctx, branches, hint: note, waiting = [] }: { ctx: Ren
         )}
         {/* Empty by default (the action reads an empty float as Rp0); thousand dots allowed while typing. */}
         <Field label="Modal awal (Rp)" help={left ? `${[left.left > 0 || !left.added ? `${left.own || !left.from_cashier ? "Shift sebelumnya" : nameParts(left.from_cashier)[0]} meninggalkan ${rp(left.left)}` : "", left.added > 0 ? `${rp(left.added)} ditambah dari kas kecil` : ""].filter(Boolean).join(", ")}. Hitung dulu, lalu isi jumlah yang benar ada di laci.` : "Uang tunai yang ada di laci saat shift mulai."}>
-          {(c) => <FormInput {...c} lock="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />}
         </Field>
         <FormNotice answer={s} />
       </FormSection>
@@ -75,9 +75,9 @@ export function CountForm({ ctx, shift, expected, threshold }: { ctx: RenderedCo
   return (
     <form action={act} key={`c${s.n ?? 0}`} aria-label="Hitung ulang" className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="shift" value={shift} />
-      <label htmlFor={`${id}-c`} className="grid min-w-0 content-start gap-2"><span className={FIELD_LABEL}>Uang tunai di laci (Rp)</span>
-        <FormInput id={`${id}-c`} lock="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />
-      </label>
+      <Field label="Uang tunai di laci (Rp)">
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="counted_cash" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Masukkan total tunai di laci" aria-describedby={`${id}-d`} className="tabular-nums" />}
+      </Field>
       <p id={`${id}-d`} aria-live="polite" className="m-0 text-sm font-semibold tabular-nums">{diff === null ? `Tunai menurut sistem ${rp(expected)}` : signed(diff)}</p>
       {diff !== null && diff !== 0 && (
         <>

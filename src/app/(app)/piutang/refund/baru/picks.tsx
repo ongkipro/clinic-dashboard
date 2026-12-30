@@ -1,14 +1,13 @@
 "use client";
 // The bill to refund: the newest ones, or what a search by name, No. RM or bill number finds. A Server Action form, so no name enters the address (HYG-AUDIT-106).
-import { Search } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId } from "react";
 import { ContextFields } from "../../../../../components/context-fields";
 import { DataTable } from "../../../../../components/templates/data-table";
 import { PersonCell } from "../../../../../components/templates/person";
 import { Button, buttonVariants } from "../../../../../components/ui/button";
-import { FIELD_INPUT } from "../../../../../components/ui/form-styles";
 import { RefusalAlert } from "../../../../../components/ui/refusal-alert";
+import { SearchInput } from "../../../../../components/ui/search-input";
 import { EmptyState } from "../../../../../components/ui/states";
 import type { RefundPick } from "../../../../../modules/cashier/receivables/receivables";
 import type { RenderedContext } from "../../../../../modules/org/context/context";
@@ -29,8 +28,8 @@ export function RefundPicks({ ctx, newest, tz }: { tz: string; ctx: RenderedCont
       <form action={act} role="search" aria-label="Cari tagihan" className="flex min-w-0 flex-wrap items-center gap-2">
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className="sr-only">Cari nama, No. RM, atau nomor tagihan</label>
-        <input id={id} type="search" name="q" defaultValue={s.q ?? ""} maxLength={80} autoComplete="off" placeholder="Nama, No. RM, atau nomor tagihan" className={`${FIELD_INPUT} min-w-0 flex-[1_1_14rem] min-[700px]:max-w-80`} />
-        <Button type="submit" variant="outline" aria-disabled={pending}><Search aria-hidden="true" /> {pending ? "Mencari…" : "Cari"}</Button>
+        <SearchInput id={id} name="q" defaultValue={s.q ?? ""} maxLength={80} autoComplete="off" placeholder="Nama, No. RM, atau nomor tagihan" wrapperClassName="flex-[1_1_14rem] min-[700px]:max-w-80" />
+        <Button type="submit" variant="outline" aria-disabled={pending}>{pending ? "Mencari…" : "Cari"}</Button>
       </form>
       <RefusalAlert state={s} />
       {rows.length === 0 ? <EmptyState message={s.hits ? `Tidak ada tagihan yang dapat direfund untuk "${s.q}".` : "Tidak ada tagihan lunas yang dapat direfund di cabang ini."} /> : (

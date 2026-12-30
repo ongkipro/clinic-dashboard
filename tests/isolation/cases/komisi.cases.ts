@@ -10,7 +10,7 @@ import { decideApproval } from "../../../src/modules/approvals/approvals";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import {
-  answerQuestion, askQuestion, attributeSale, createRule, decideRuleVersion, decideStaffDebt, exportBatch, getBatch, getSlip, getStaffDebt, listBatches, listQuestions, listRules, markBatchPaid, myCommission, myTreatments, newRuleVersion, openBatch, sendBatch, simulateRule, submitBatch,
+  answerQuestion, askQuestion, attributeSale, batchPerson, createRule, decideRuleVersion, decideStaffDebt, exportBatch, getBatch, getSlip, getStaffDebt, listBatches, listQuestions, listRules, markBatchPaid, myCommission, myTreatments, newRuleVersion, openBatch, sendBatch, simulateRule, submitBatch,
   correctTax,
 } from "../../../src/modules/commission/commission";
 import { deductionOf, employmentOf, setDeduction, setEmployment } from "../../../src/modules/commission/employment";
@@ -160,6 +160,10 @@ export default defineCases(
   route("/komisi/batch/[id]/slip/[staf]", "not-found", bcMarker, async (env, v) => {
     const bc = await paidForBc(env, v);
     return asMine(env, "finance", (db) => getSlip(db as never, v.approved, bc)).then(ok, notFound);
+  }),
+  route("/komisi/batch/[id]/rincian/[staf]", "not-found", bcMarker, async (env, v) => {
+    const bc = (await member(env, env.victim.tenantId, env.victim.branchId, "bc")).staffId;
+    return asMine(env, "finance", (db) => batchPerson(db as never, v.approved, bc, 1)).then(ok, notFound);
   }),
   route("/saya/komisi/slip/[batch]", "not-found", bcMarker, async (env, v) => {
     await paidForBc(env, v);

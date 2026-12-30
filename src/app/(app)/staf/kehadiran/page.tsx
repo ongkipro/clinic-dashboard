@@ -87,7 +87,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
           figure("tidak-hadir", "Tidak hadir", "Jam kerjanya selesai tanpa Datang"), figure("hadir", "Hadir", `Dari ${planned} jadwal kerja`),
         ]} /> : undefined}
         branch={<>
-          <DateSteps prev={href({ tanggal: addDays(p.day, -1) })} next={href({ tanggal: addDays(p.day, 1) })} today={p.day === p.today ? undefined : href({ tanggal: p.today })}>{dayTitle(p.day)}</DateSteps>
+          <DateSteps prev={href({ tanggal: addDays(p.day, -1) })} next={href({ tanggal: addDays(p.day, 1) })} today={p.day === p.today ? undefined : href({ tanggal: p.today })} pick={{ by: "day", today: p.today, at: p.day, max: addDays(p.today, 31), href: href({ tanggal: "TANGGAL" }) }}>{dayTitle(p.day)}</DateSteps>
           <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/staf/kehadiran" keep={{ tanggal: p.day === p.today ? undefined : p.day }} />
           {rows.length > 0 && <FilterSelect label="Status" items={FILTERS.filter((f) => f.id === "semua" || f.id === filter.id || count(f.id) > 0).map((f) => ({ label: `${f.label} (${count(f.id)})`, href: href({ status: f.id }), active: f.id === filter.id }))} />}
         </>}

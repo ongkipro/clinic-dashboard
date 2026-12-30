@@ -91,8 +91,9 @@ describe("Hari Ini, what the desk has to act on", () => {
 describe("Belum Dijadwalkan", () => {
   const row = { id: "k1", patient: { id: "p1", name: "Dewi Lestari", mrn: "RM-000123" }, branch_id: "b", branch: "Cabang Tebet", name: "Paket Glow 5x", left: 3, last_on: null, last_day: "2027-06-01", due_on: "2026-12-20", due: true, not_started: true };
   const plan = { id: "c1", patient: row.patient, branch_id: "b", branch: "Cabang Tebet", title: "Program Flek", doctor: "dr. Uji", plan_item_id: "i1", item_id: "s1", service: "Laser Toning", stage: 1, left: 2, done: 1, qty: 3, due_on: "2026-12-20", due: true };
-  const page = async (role: string, rows: unknown[] = [row], list?: string) => {
-    load.packs = { kind: "ok", ctx, role, total: rows.length, due: rows.length, rows, plans: { running: 3, booked: 1, thinking: 1, total: 1, due: 1, rows: [plan] } };
+  const page = async (role: string, rows: unknown[] = [row], list?: string, counts?: { total?: number; due?: number; ending?: number }) => {
+    const ending = counts?.ending ?? (rows as { due_on: string; last_day: string }[]).filter((x) => x.due_on > x.last_day).length;
+    load.packs = { kind: "ok", ctx, role, total: counts?.total ?? rows.length, due: counts?.due ?? rows.length, ending, rows, plans: { running: 3, booked: 1, thinking: 1, total: 1, due: 1, rows: [plan] } };
     return draw((await import("../../src/app/(app)/kasir/paket-saldo/belum-dijadwalkan/page")).default({ searchParams: Promise.resolve(list ? { daftar: list } : {}) }) as never);
   };
   it("the plans of the doctors are the second list: how they stand, and the way to all sessions at once (0648)", async () => {
@@ -121,5 +122,10 @@ describe("Belum Dijadwalkan", () => {
   });
   it("says when every package has its next appointment", async () => {
     expect(await page("owner", [])).toContain("Semua paket yang masih punya sesi sudah punya janji berikutnya.");
+  });
+  it("reads the database total and ending count even when more rows exist than shown", async () => {
+    const html = await page("owner", [row], undefined, { total: 243, due: 120, ending: 31 });
+    expect(html).toContain("31 habis sebelum sesi berikutnya");
+    expect(html).toContain("Menampilkan 1 dari 243 paket");
   });
 });

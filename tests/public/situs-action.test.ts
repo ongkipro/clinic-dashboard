@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const save = vi.hoisted(() => vi.fn());
 const field = vi.hoisted(() => vi.fn());
 const approve = vi.hoisted(() => vi.fn());
+const removeMedia = vi.hoisted(() => vi.fn());
 const view = vi.hoisted(() => vi.fn(async () => ({ site: null as { slug: string; accentHex?: string } | null, services: [] as object[] })));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -16,15 +17,16 @@ vi.mock("../../src/modules/org/context/store", () => ({
 vi.mock("../../src/modules/org/context/context", () => ({ STALE_CONTEXT: "stale", staleContext: () => false }));
 vi.mock("../../src/db/rls/context", () => ({ withTenantContext: vi.fn(async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({})) }));
 vi.mock("../../src/modules/public-site", async (real) => ({ ...(await real<object>()), saveSiteSettings: save, savePublicWebField: field, approvePublicWebReview: approve, getSiteAdminView: view }));
+vi.mock("../../src/modules/public-site/media", async (real) => ({ ...(await real<object>()), removeSiteMedia: removeMedia }));
 
-const { approveWebReviewAction, saveSiteSettingsAction, saveWebFieldAction } = await import("../../src/app/(app)/situs/actions");
+const { approveWebReviewAction, removeSiteMediaAction, saveSiteSettingsAction, saveWebFieldAction } = await import("../../src/app/(app)/situs/actions");
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const db = (message: string, more: object = {}) => Object.assign(new Error(message), more);
 const itemId = "00000000-0000-7000-8000-0000000000c1";
 const site = { slug: "klinik-a", brandName: "Klinik A", accentHex: "#007AFF" };
 const text = { itemId, publicSlug: "facial", purpose: "Membersihkan pori.", performedBy: "Dokter" };
 
-beforeEach(() => { save.mockReset(); field.mockReset(); approve.mockReset(); });
+beforeEach(() => { save.mockReset(); field.mockReset(); approve.mockReset(); removeMedia.mockReset(); });
 
 describe("a refusal names its reason", () => {
   it("site address taken, or fixed since the first publish", async () => {
@@ -80,5 +82,24 @@ describe("a refusal names its reason", () => {
   it("a lost connection stays unknown", async () => {
     save.mockRejectedValueOnce(db("Connection terminated unexpectedly"));
     expect((await saveSiteSettingsAction({}, form(site))).error).toMatch(/Belum pasti tersimpan/);
+  });
+  it("G4: saving settings with an old heroPhoto in FormData passes null so a removed photo never returns; removeSiteMediaAction handles conflict and ok", async () => {
+    view.mockResolvedValueOnce({ site: { slug: "klinik-a" }, services: [] });
+    await saveSiteSettingsAction({}, form({ ...site, heroPhoto: `/media/public/klinik-a/${"d".repeat(64)}.webp` }));
+    expect(save.mock.calls[0][1]).toMatchObject({ heroPhoto: null });
+
+    removeMedia.mockResolvedValueOnce({ removed: true });
+    expect(await removeSiteMediaAction({}, form({ kind: "hero", seen: "/media/public/klinik-a/a.webp" }))).toEqual({
+      ok: "Foto utama dihapus. Situs berubah setelah diterbitkan lagi.",
+    });
+    removeMedia.mockResolvedValueOnce({ removed: true });
+    expect(await removeSiteMediaAction({}, form({ kind: "logo", seen: "/media/public/klinik-a/b.png" }))).toEqual({
+      ok: "Logo dihapus. Situs berubah setelah diterbitkan lagi.",
+    });
+    const { PublicMediaError } = await import("../../src/modules/public-site/media");
+    removeMedia.mockRejectedValueOnce(new PublicMediaError("ERR_CONFLICT", "picture changed"));
+    expect(await removeSiteMediaAction({}, form({ kind: "hero", seen: "stale" }))).toEqual({
+      error: "Gambar ini sudah diganti. Muat ulang halaman, lalu periksa lagi.",
+    });
   });
 });

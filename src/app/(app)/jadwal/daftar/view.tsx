@@ -12,18 +12,19 @@ import type { CalendarRow } from "../../../../modules/scheduling/appointments/ap
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { RowConfirm } from "../row-actions";
 import { CHANNEL, dayLabel, localDate, overdue, STATE, time, ZONE, togetherText } from "../labels";
+import { type DateChoice, DatePick } from "./date-pick";
 
 // The steps to the period before or after and the period itself, as in Volum's calendar: the arrows come first, so they stay in place while
 // the dates change. `today` leads back and shows only on another period.
 const step = cn(buttonVariants({ variant: "outline", size: "icon-sm" }), "no-underline");
-export function DateSteps({ prev, next, today, children }: { prev?: string; /* none: there is nothing before it */ next?: string; /* none: nothing after it yet */ today?: string; children: string }) {
+export function DateSteps({ prev, next, today, pick, children }: { prev?: string; /* none: there is nothing before it */ next?: string; /* none: nothing after it yet */ today?: string; pick?: DateChoice; children: string }) {
   return (
     <div role="group" aria-label="Navigasi tanggal" className="flex min-w-0 flex-wrap items-center gap-1.5">
       {prev ? <Link className={step} href={prev} aria-label="Sebelumnya" title="Sebelumnya"><ChevronLeft aria-hidden="true" /></Link>
         : <span className={cn(step, "opacity-50")} aria-hidden="true"><ChevronLeft /></span>}
       {next ? <Link className={step} href={next} aria-label="Berikutnya" title="Berikutnya"><ChevronRight aria-hidden="true" /></Link>
         : <span className={cn(step, "opacity-50")} aria-hidden="true"><ChevronRight /></span>}
-      <span className="px-1.5 text-sm font-semibold tabular-nums text-foreground">{children}</span>
+      {pick ? <DatePick pick={pick}>{children}</DatePick> : <span className="px-1.5 text-sm font-semibold tabular-nums text-foreground">{children}</span>}
       {today && <Link className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")} href={today}>Hari ini</Link>}
     </div>
   );

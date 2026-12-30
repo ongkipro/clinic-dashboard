@@ -198,10 +198,10 @@ describe("0657: the readers of the Owner's dashboard say what they said before",
       expect(r.calls).toBeGreaterThan(150);
       expect(r.seen.refused).toBeGreaterThanOrEqual(3); // finance, auditor, doctor and pharmacist may not read the plans
       for (const k of ["expiring packages", "expiring batches", "below minimum", "running", "booked", "thinking", "due"]) expect(r.seen[k], k).toBeGreaterThan(0); // two empty answers prove nothing
-      // rights and settings stay
+      // rights and settings stay; 0672 adds the plan setting of dashboard_kpi (report-speed.test.ts)
       const [now] = (await db.query(`select array_agg(p.proname || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || array_to_string(p.proconfig, ';') || ' ' || p.prorettype::regtype order by p.proname) r from pg_proc p where p.proname in ('dashboard_kpi', 'plan_unscheduled')`)).rows;
       const [was] = (await db.query(`select array_agg(p.proname || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || array_to_string(p.proconfig, ';') || ' ' || p.prorettype::regtype order by p.proname) r from pg_proc p where p.proname in ('kpi_other', 'plans_other')`)).rows;
-      expect(now.r.map((x: string) => x.replace(/^\w+/, ""))).toEqual(was.r.map((x: string) => x.replace(/^\w+/, "")));
+      expect(now.r.map((x: string) => x.replace(/^\w+/, "").replace(";plan_cache_mode=force_custom_plan", ""))).toEqual(was.r.map((x: string) => x.replace(/^\w+/, "")));
     });
   }, 300_000);
 

@@ -154,8 +154,8 @@ try {
   await fin.p.getByRole("heading", { name: "Penerima" }).waitFor();
   const d0 = await main(fin.p);
   flow.push(["the paid batch: per-recipient lines with the contribution type (Ayu 100.000 closing, Rani 40.000 pendamping, Rina 20.000, dr. Sekar 50.000)",
-    /Ayu BC\s+Lihat slip\s+BC Closing\s+Rp100\.000/.test(d0) && /Rani BC\s+Lihat slip\s+BC Pembimbing\s+Rp40\.000/.test(d0) && /Rina Kasir\s+Lihat slip\s+Pasien baru\s+Rp20\.000/.test(d0)
-      && /dr\. Sekar\s+Lihat slip\s+Pelaksana\s+Rp50\.000/.test(d0) && /Total\s+Rp210\.000/.test(d0) && /Dibayar .* Transfer/.test(d0) && !/Pasien Sintetis/.test(d0)]);
+    /Ayu BC\s+Lihat rincian\s+BC Closing\s+Rp100\.000/.test(d0) && /Rani BC\s+Lihat rincian\s+BC Pembimbing\s+Rp40\.000/.test(d0) && /Rina Kasir\s+Lihat rincian\s+Pasien baru\s+Rp20\.000/.test(d0)
+      && /dr\. Sekar\s+Lihat rincian\s+Pelaksana\s+Rp50\.000/.test(d0) && /Total\s+Rp210\.000/.test(d0) && /Dibayar .* Transfer/.test(d0) && !/Pasien Sintetis/.test(d0)]);
   await layouts(fin.p, B(seed.batches.paid), "batch-paid");
   const csv = await fin.p.evaluate(async (u: string) => { const r = await fetch(u); return `${r.status}|${r.headers.get("content-type")}|${await r.text()}`; }, `${B(seed.batches.paid)}/ekspor`);
   flow.push(["Ekspor per penerima: a CSV of staff and amounts only (no patient data)",
@@ -197,8 +197,10 @@ try {
   await fin.p.getByRole("form", { name: "Tandai dibayar" }).getByRole("button", { name: "Ya, Tandai Dibayar Rp210.000" }).click(); // HYG-AUDIT-39
   await fin.p.getByText("Batch ditandai dibayar.").first().waitFor();
   flow.push(["finance marks the approved batch paid (Rp210.000): Dibayar", /Dibayar .* Transfer/.test(await main(fin.p))]);
-  // 0278: the slip of a person of the paid batch, reached from the name; the sheet of paper at every width
-  await fin.p.getByRole("link", { name: /Lihat slip/ }).first().click();
+  // 0278 & 0669: the breakdown of a person of the paid batch, then their slip via "Lihat Slip"; the sheet of paper at every width
+  await fin.p.getByRole("link", { name: /Lihat rincian/ }).first().click();
+  await fin.p.getByRole("heading", { level: 1, name: /^Rincian Komisi/ }).waitFor(); await loaded(fin.p);
+  await fin.p.getByRole("link", { name: "Lihat Slip" }).click();
   await fin.p.getByRole("heading", { level: 1, name: /^Slip Komisi/ }).waitFor(); await loaded(fin.p);
   flow.push(["the slip names the recipient, what was paid and that it is before tax", /Dibayarkan/.test(await main(fin.p)) && /sebelum pajak penghasilan/.test(await main(fin.p))]);
   await layouts(fin.p, new URL(fin.p.url()).pathname, "slip");

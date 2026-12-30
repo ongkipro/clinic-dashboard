@@ -188,7 +188,7 @@ function TimeColumnsPanel({
       {/* Header: Selected time + GMT+7 / WIB badge */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-foreground tabular">
-          {hasValue ? `${pad2(hh)}:${pad2(mm)}` : "--:--"}
+          {hasValue ? `${pad2(hh)}.${pad2(mm)}` : "--.--"}
         </span>
         <span className="inline-flex items-center rounded-full bg-tint-select px-2 py-0.5 text-xs font-medium text-tint-ink">
           {tzLabel}
@@ -231,7 +231,7 @@ function TimeColumnsPanel({
                 : "border-border bg-background text-muted-foreground hover:bg-accent active:bg-pressed hover:text-foreground",
             )}
           >
-            24:00
+            24.00
           </button>
         )}
       </div>
@@ -526,7 +526,7 @@ export function FormDateTimePicker({
         ref={inputRef}
         id={id}
         type="text"
-        inputMode={isMobile ? "none" : "text"}
+        inputMode="none"
         autoComplete="off"
         value={typed.text ?? formatDateTimeId(resolvedIso)}
         placeholder={placeholder}
@@ -649,7 +649,7 @@ export function FormTimePicker({
   timeZone,
   required = false,
   disabled = false,
-  placeholder = "09:00",
+  placeholder = "09.00",
   sheetTitle,
   className,
   wrapperClassName,
@@ -737,9 +737,9 @@ export function FormTimePicker({
         ref={inputRef}
         id={id}
         type="text"
-        inputMode={isMobile ? "none" : "numeric"}
+        inputMode="none"
         autoComplete="off"
-        value={typed.text ?? resolvedVal}
+        value={typed.text ?? resolvedVal.replace(":", ".")}
         placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel}

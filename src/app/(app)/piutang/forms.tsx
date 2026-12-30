@@ -65,13 +65,13 @@ export function CollectForm({ ctx, receivable, open, balance = null, office = fa
         {empty ? <p className={FIELD_HINT}>{`Saldo: ${TENDER_BLOCKED.balance}. Muat ulang halaman setelah saldo diisi.`}</p> : balance !== null && <p className={`${FIELD_HINT} tabular-nums`}>{`Pasien punya saldo ${rp(balance)}.`}</p>}
       </div>
       <Field label={`Jumlah (sisa ${rp(open)})`} error={err.amount}>
-        {(c) => <FormInput {...c} lock="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="amount" value={amount.value} onChange={amount.onChange} placeholder="Masukkan jumlah pembayaran" className="tabular-nums" />}
       </Field>
       {method === "edc" && <CardFields value={card} onChange={setCard} />}
       <ReferenceFields method={method} kept={kept} errors={err} />
       {method === "cash" && (
         <Field label="Uang diterima dari pasien" help={given > sum ? <span className="tabular-nums">{`Kembalian ${rp(given - sum)}`}</span> : tendered.value === "" ? "Kosongkan jika uang pas." : undefined} error={err.tendered}>
-          {(c) => <FormInput {...c} lock="rupiah" name="tendered" value={tendered.value} onChange={tendered.onChange} placeholder="Contoh: 500.000" className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="tendered" value={tendered.value} onChange={tendered.onChange} placeholder="Contoh: 500.000" className="tabular-nums" />}
         </Field>
       )}
       <p className="m-0 flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm tabular-nums">

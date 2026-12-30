@@ -16,15 +16,18 @@ import { openAppPool } from "../../src/db/rls/pool";
 import { RESERVED_SEGMENTS } from "../../src/lib/hosts";
 import { assignBranch, assignRole, createMembership } from "../../src/modules/org/identity";
 import {
+  applyLiveBranchOverlay,
   approvePublicWebReview,
   computeArtifactDigest,
   getPublicWebReviewSource,
   getSiteAdminView,
+  previewPublicSite,
   publishPublicSite,
   resolvePublicSiteBySlug,
   savePublicWebField,
   saveSiteSettings,
   unpublishPublicSite,
+  waitingParts,
 } from "../../src/modules/public-site";
 import { createHarness, testPool, type Harness } from "../rls/harness";
 
@@ -696,5 +699,178 @@ describe("T-123 public site generator PostgreSQL & proxy integration (PR-64, PR-
     expect(wf).toEqual({ interval_days: 14, hero_photo: hero, hero_alt: "Ruang tindakan", caption: "Sesuai protokol klinik.", sessions: 3, downtime: null });
     const site = (await h.admin.query(`select hero_photo, brand_name from public_sites where tenant_id = $1`, [C.tenantId])).rows[0];
     expect(site).toEqual({ hero_photo: hero, brand_name: "Klinik Gamma Baru" });
+  });
+
+  it("G6 (Row 8): waitingParts against real previewPublicSite and resolvePublicSiteBySlug", async () => {
+    const D = await setupTenant("Delta");
+    await approveCounsel(D);
+    await asOwner(D, (db) => saveSiteSettings(db, {
+      slug: "klinik-delta-wait", brandName: "Klinik Delta", oneLine: "Perawatan awal.", showTreatments: true, showBranches: true,
+    }));
+    await asMarketing(D, (db) => savePublicWebField(db, {
+      itemId: D.serviceItemId, publicSlug: "facial-delta", published: true, publishPrice: false,
+      purpose: "Membersihkan pori.", performedBy: "Dokter",
+    }));
+    const src = await asFacilityHead(D, (db) => getPublicWebReviewSource(db, D.serviceItemId));
+    await asFacilityHead(D, (db) => approvePublicWebReview(db, D.serviceItemId, { version: src.activeVersion, artifactSha256: src.artifactSha256 }));
+    expect((await asOwner(D, (db) => publishPublicSite(db))).ok).toBe(true);
+
+    const checkWaiting = async () => {
+      const [view, prev, live] = await Promise.all([
+        asOwner(D, (db) => getSiteAdminView(db)),
+        asOwner(D, (db) => previewPublicSite(db)),
+        resolvePublicSiteBySlug("klinik-delta-wait", app),
+      ]);
+      if (!prev.dto || live.state !== "published") throw new Error("expected published preview & live");
+      const liveSlugs = new Set(view.branches.filter((b) => b.inPublishWindow).map((b) => b.slug));
+      const saved = applyLiveBranchOverlay(prev.dto, liveSlugs, [])!;
+      return waitingParts(saved, live.dto, prev.left);
+    };
+
+    expect(await checkWaiting()).toEqual([]);
+
+    await asOwner(D, (db) => saveSiteSettings(db, {
+      slug: "klinik-delta-wait", brandName: "Klinik Delta", oneLine: "Ringkasan baru.", showTreatments: true, showBranches: true,
+    }));
+    expect(await checkWaiting()).toEqual(["Identitas"]);
+
+    expect((await asOwner(D, (db) => publishPublicSite(db))).ok).toBe(true);
+    expect(await checkWaiting()).toEqual([]);
+
+    // Changed treatment waiting for clinical review -> listed in preview.left -> Perawatan
+    await asMarketing(D, (db) => savePublicWebField(db, {
+      itemId: D.serviceItemId, publicSlug: "facial-delta", published: true, publishPrice: false,
+      purpose: "Membersihkan pori dan menjaga kelembapan.", performedBy: "Dokter",
+    }));
+    expect(await checkWaiting()).toEqual(["Perawatan"]);
+  });
+
+  it("SP-13 (Row 9): treatment preparation flows through SQL/publish, guards tampering, stays compatible with older snapshots, and re-triggers review only on a new catalog version", async () => {
+    const E = await setupTenant("Epsilon");
+    await approveCounsel(E);
+    await asOwner(E, (db) => saveSiteSettings(db, {
+      slug: "klinik-epsilon-prep", brandName: "Klinik Epsilon", oneLine: "Perawatan kulit.", showTreatments: true, showBranches: true,
+    }));
+    // Approve existing service (no before_text)
+    await asMarketing(E, (db) => savePublicWebField(db, {
+      itemId: E.serviceItemId, publicSlug: "facial-tanpa-prep", published: true, publishPrice: false,
+      purpose: "Membersihkan pori.", performedBy: "Dokter",
+    }));
+    const src0 = await asFacilityHead(E, (db) => getPublicWebReviewSource(db, E.serviceItemId));
+    await asFacilityHead(E, (db) => approvePublicWebReview(db, E.serviceItemId, { version: src0.activeVersion, artifactSha256: src0.artifactSha256 }));
+    const pub0 = await asOwner(E, (db) => publishPublicSite(db));
+    expect(pub0.ok).toBe(true);
+    const live0 = await resolvePublicSiteBySlug("klinik-epsilon-prep", app);
+    expect(live0.state === "published" && !("preparation" in live0.dto.treatments[0])).toBe(true);
+
+    // Invented preparation when DB has no before_text -> refused by site_commit_publish
+    if (pub0.ok) {
+      const facts = await asOwner(E, async (db) => (await db.query<{ f: { factsSha256: string } }>(`select public.site_publish_facts() as f`)).rows[0].f);
+      const forged = { ...pub0.dto, treatments: [{ ...pub0.dto.treatments[0], preparation: "Teks buatan" }] };
+      expect(await errMsg(asOwner(E, (db) => db.query(`select public.site_commit_publish($1::jsonb, $2::text)`, [JSON.stringify(forged), facts.factsSha256])))).toContain("ERR_INVALID_SNAPSHOT");
+    }
+
+    // Add before_text WITHOUT days on an already-approved version -> existing approval stays valid (no re-review needed)!
+    const svcNoDays = (await h.admin.query<{ id: string }>(
+      `insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'PREP-1', $2) returning id`,
+      [E.tenantId, E.owner.staffId],
+    )).rows[0].id;
+    await h.admin.query(
+      `insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, category, treatment_min, online_bookable, contraindications, before_text, before_days, reason, created_by, created_as)
+       values ($1, $2, 1, 'active', 'Peeling Ringan', 'taxable_service', 'Jasa estetika', 400000, 'facial', 30, true, 'Luka terbuka.', 'Datang tanpa riasan.', null, 'Seed', $3, 'owner')`,
+      [E.tenantId, svcNoDays, E.owner.staffId],
+    );
+    await h.admin.query(`insert into branch_services (tenant_id, branch_id, item_id) values ($1, $2, $3)`, [E.tenantId, E.branchAId, svcNoDays]);
+
+    const svcWithDays = (await h.admin.query<{ id: string }>(
+      `insert into catalog_items (tenant_id, kind, code, created_by) values ($1, 'service', 'PREP-2', $2) returning id`,
+      [E.tenantId, E.owner.staffId],
+    )).rows[0].id;
+    await h.admin.query(
+      `insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, category, treatment_min, online_bookable, contraindications, before_text, before_days, reason, created_by, created_as)
+       values ($1, $2, 1, 'active', 'Laser Ringan', 'taxable_service', 'Jasa estetika', 600000, 'laser_non_ablative', 30, true, 'Iritasi aktif.', 'Jangan pakai retinol.', 3, 'Seed', $3, 'owner')`,
+      [E.tenantId, svcWithDays, E.owner.staffId],
+    );
+    await h.admin.query(`insert into branch_services (tenant_id, branch_id, item_id) values ($1, $2, $3)`, [E.tenantId, E.branchAId, svcWithDays]);
+
+    for (const [itemId, slug] of [[svcNoDays, "peeling-ringan"], [svcWithDays, "laser-ringan"]] as const) {
+      await asMarketing(E, (db) => savePublicWebField(db, {
+        itemId, publicSlug: slug, published: true, publishPrice: false, purpose: "Merawat permukaan kulit.", performedBy: "Dokter",
+      }));
+      const src = await asFacilityHead(E, (db) => getPublicWebReviewSource(db, itemId));
+      await asFacilityHead(E, (db) => approvePublicWebReview(db, itemId, { version: src.activeVersion, artifactSha256: src.artifactSha256 }));
+    }
+
+    // site_admin_view carries preparation
+    const adminView = await asOwner(E, (db) => getSiteAdminView(db));
+    expect(adminView.services.find((s) => s.itemId === svcNoDays)?.preparation).toBe("Datang tanpa riasan.");
+    expect(adminView.services.find((s) => s.itemId === svcWithDays)?.preparation).toBe("Mulai 3 hari sebelumnya. Jangan pakai retinol.");
+
+    // Publish -> both texts appear with/without days
+    const pub1 = await asOwner(E, (db) => publishPublicSite(db));
+    expect(pub1.ok).toBe(true);
+    const live1 = await resolvePublicSiteBySlug("klinik-epsilon-prep", app);
+    expect(live1.state).toBe("published");
+    if (live1.state === "published") {
+      expect(live1.dto.treatments.find((t) => t.slug === "peeling-ringan")?.preparation).toBe("Datang tanpa riasan.");
+      expect(live1.dto.treatments.find((t) => t.slug === "laser-ringan")?.preparation).toBe("Mulai 3 hari sebelumnya. Jangan pakai retinol.");
+    }
+
+    // Changed preparation in snapshot is refused; snapshot WITHOUT preparation key (previous app image) succeeds and stores without it
+    if (pub1.ok) {
+      const facts = await asOwner(E, async (db) => (await db.query<{ f: { factsSha256: string } }>(`select public.site_publish_facts() as f`)).rows[0].f);
+      const tampered = {
+        ...pub1.dto,
+        treatments: pub1.dto.treatments.map((t) => (t.slug === "laser-ringan" ? { ...t, preparation: "Diubah diam-diam" } : t)),
+      };
+      expect(await errMsg(asOwner(E, (db) => db.query(`select public.site_commit_publish($1::jsonb, $2::text)`, [JSON.stringify(tampered), facts.factsSha256])))).toContain("ERR_INVALID_SNAPSHOT");
+
+      const legacySnap = {
+        ...pub1.dto,
+        treatments: pub1.dto.treatments.map((t) => {
+          const copy = { ...t };
+          delete copy.preparation;
+          return copy;
+        }),
+      };
+      await asOwner(E, (db) => db.query(`select public.site_commit_publish($1::jsonb, $2::text)`, [JSON.stringify(legacySnap), facts.factsSha256]));
+      const liveLegacy = await resolvePublicSiteBySlug("klinik-epsilon-prep", app);
+      expect(liveLegacy.state === "published" && !("preparation" in liveLegacy.dto.treatments.find((t) => t.slug === "laser-ringan")!)).toBe(true);
+    }
+
+    // Approval from before stays valid (re-publish with current app succeeds immediately without re-review)
+    expect((await asOwner(E, (db) => publishPublicSite(db))).ok).toBe(true);
+
+    // New catalog version with another before_text requires a new clinical review!
+    await h.admin.query(`update catalog_versions set state = 'superseded' where tenant_id = $1 and item_id = $2 and version = 1`, [E.tenantId, svcWithDays]);
+    await h.admin.query(
+      `insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, category, treatment_min, online_bookable, contraindications, before_text, before_days, reason, created_by, created_as)
+       values ($1, $2, 2, 'active', 'Laser Ringan', 'taxable_service', 'Jasa estetika', 600000, 'laser_non_ablative', 30, true, 'Iritasi aktif.', 'Hindari paparan matahari langsung.', 5, 'Ubah persiapan', $3, 'owner')`,
+      [E.tenantId, svcWithDays, E.owner.staffId],
+    );
+    const blocked = await asOwner(E, (db) => publishPublicSite(db));
+    expect(blocked.ok).toBe(false);
+    const srcNew = await asFacilityHead(E, (db) => getPublicWebReviewSource(db, svcWithDays));
+    await asFacilityHead(E, (db) => approvePublicWebReview(db, svcWithDays, { version: srcNew.activeVersion, artifactSha256: srcNew.artifactSha256 }));
+    expect((await asOwner(E, (db) => publishPublicSite(db))).ok).toBe(true);
+    const live2 = await resolvePublicSiteBySlug("klinik-epsilon-prep", app);
+    expect(live2.state === "published" && live2.dto.treatments.find((t) => t.slug === "laser-ringan")?.preparation).toBe(
+      "Mulai 5 hari sebelumnya. Hindari paparan matahari langsung.",
+    );
+
+    // Line breaks around the text (a paste, an import) must not make the app and the database disagree: that would block the whole site
+    await h.admin.query(`update catalog_versions set state = 'superseded' where tenant_id = $1 and item_id = $2 and version = 2`, [E.tenantId, svcWithDays]);
+    await h.admin.query(
+      `insert into catalog_versions (tenant_id, item_id, version, state, name, tax_category, tax_basis, normal_price, category, treatment_min, online_bookable, contraindications, before_text, before_days, reason, created_by, created_as)
+       values ($1, $2, 3, 'active', 'Laser Ringan', 'taxable_service', 'Jasa estetika', 600000, 'laser_non_ablative', 30, true, 'Iritasi aktif.', $4, 5, 'Rapikan', $3, 'owner')`,
+      [E.tenantId, svcWithDays, E.owner.staffId, "\nHindari matahari.\nPakai tabir surya.\n"],
+    );
+    const srcLines = await asFacilityHead(E, (db) => getPublicWebReviewSource(db, svcWithDays));
+    await asFacilityHead(E, (db) => approvePublicWebReview(db, svcWithDays, { version: srcLines.activeVersion, artifactSha256: srcLines.artifactSha256 }));
+    expect((await asOwner(E, (db) => publishPublicSite(db))).ok).toBe(true);
+    const live3 = await resolvePublicSiteBySlug("klinik-epsilon-prep", app);
+    expect(live3.state === "published" && live3.dto.treatments.find((t) => t.slug === "laser-ringan")?.preparation).toBe(
+      "Mulai 5 hari sebelumnya. Hindari matahari.\nPakai tabir surya.",
+    );
   });
 });

@@ -12,6 +12,7 @@ import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FormInput } from "../../../../components/ui/form-input";
 import { FormCombobox } from "../../../../components/ui/form-select";
 import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
+import { Notice } from "../../../../components/ui/notice";
 import { SubmitButton } from "../../../../components/ui/submit-button";
 import { Key } from "../../../../components/ui/form-key";
 import { formatQtyId } from "../../../../modules/import/sheet";
@@ -54,12 +55,12 @@ export function ReceiveForm({ ctx, branch, role, supplier, suppliers = [], po, o
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} /><BranchField branch={branch} />
       {po && <input type="hidden" name="po" value={po} />}{draft && <input type="hidden" name="draft" value={draft} />}
       {supplier && <input type="hidden" name="supplier" value={supplier} />}
-      {prepares && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-foreground">
+      {prepares && <Notice tone="note">
         {medicine ? "Penerimaan ini berisi obat. Isian Anda disiapkan dulu, lalu Apoteker cabang ini memeriksa dan mengonfirmasinya sebelum masuk stok." : "Anda yang membuat PO ini, jadi rekan lain yang menerima barangnya. Isian Anda disiapkan untuk Apoteker cabang ini."}
-      </p>}
-      {role === "pharmacist" && strict && !facts.confirmer && <p role="note" className="m-0 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-foreground">
+      </Notice>}
+      {role === "pharmacist" && strict && !facts.confirmer && <Notice tone="todo">
         Anda belum dapat mengonfirmasi obat di cabang ini. Perlu SIPA yang masih berlaku, atau surat pelimpahan dari Apoteker.
-      </p>}
+      </Notice>}
       <FormColumns side={
       <FormSection title="Pemeriksaan singkat" stacked description="Terima hanya barang yang cocok. Yang kurang, rusak, atau salah kirim jangan dimasukkan ke jumlah.">
         <label className="flex min-h-[var(--target)] min-w-0 items-start gap-3 text-sm">

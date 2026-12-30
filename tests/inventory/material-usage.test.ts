@@ -5,6 +5,7 @@ import { createDepot } from "../../src/modules/inventory/depots/depots";
 import { consumeMaterials, decideReturn, getRequest, issueMaterials, proposeReturn, requestMaterials, setItemClass, wasteMaterials } from "../../src/modules/inventory/materials/materials";
 import { difference, recipeOff, usageCases, usageReport } from "../../src/modules/inventory/usage";
 import { usageCsv } from "../../src/app/(app)/laporan/stok/pemakaian/csv";
+import { oldBody } from "../db/old-body";
 import { day, goodsWorld, type GoodsWorld, type Item, key, type Person, why } from "../support/goods-world";
 
 let w: GoodsWorld; let kasa: Item; let gel: Item; let laser: Item; let polos: Item; let room: string; let store: string;
@@ -77,6 +78,29 @@ describe("Pemakaian Bahan", () => {
     expect(c.cases.reduce((n, x) => n + x.used, 0)).toBe(r.used);
     expect(c.cases[0].performer).toContain("nurse");
     expect(JSON.stringify(c)).not.toContain("Pasien Tindakan");
+  });
+  it("0672: every row is the row of the body before it (0502), also when a treatment asked twice and when a request has no treatment", async () => {
+    const db = w.h.admin;
+    await db.query("begin");
+    try {
+      await db.query(oldBody("0502_material_usage.sql", "material_usage_rows", "$$;", "usage_other"));
+      const same = async () => {
+        let standard = 0;
+        for (const b of [w.b1, w.b2]) for (const from of [-1, 0, 1]) {
+          const q = (fn: string) => db.query(`select coalesce(jsonb_agg(to_jsonb(r) order by to_jsonb(r)::text), '[]') r from ${fn}($1, $2, $3, $4) r`, [w.tenantId, b, day(from), day(1)]).then((x) => x.rows[0].r as { standard: number | null }[]);
+          const now = await q("material_usage_rows");
+          expect(now, `${b} ${from}`).toEqual(await q("usage_other"));
+          standard += now.filter((r) => r.standard != null).length;
+        }
+        return standard;
+      };
+      expect(await same()).toBeGreaterThan(5);
+      await db.query("alter table material_requests disable trigger all");
+      await db.query(`with r as (select id, visit_id, plan_item_id, row_number() over (order by id) n from material_requests where tenant_id = $1)
+        update material_requests m set visit_id = f.visit_id, plan_item_id = f.plan_item_id from r, r f where m.id = r.id and r.n = 2 and f.n = 1`, [w.tenantId]); // one treatment, two requests
+      await db.query(`update material_requests set plan_item_id = null where id = (select id from material_requests where tenant_id = $1 order by id desc limit 1)`, [w.tenantId]);
+      expect(await same()).toBeGreaterThan(5);
+    } finally { await db.query("rollback"); }
   });
   it("the pharmacist reads quantities without a value; nurse and cashier nothing; the other branch and clinic stay apart", async () => {
     const p = await report(w.PH, null);

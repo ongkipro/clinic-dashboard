@@ -1,8 +1,8 @@
 "use client";
 // The search of Hitung Stok (0388): a name typed, or a barcode a scanner types, both ended by Enter. A barcode counts only whole; a name when one item has it.
 import { useState } from "react";
-import { FormInput } from "../../../../components/ui/form-input";
 import { FIELD_HINT } from "../../../../components/ui/form-styles";
+import { SearchInput } from "../../../../components/ui/search-input";
 
 export function findByCode<T extends { name: string; barcode?: string }>(items: T[], text: string): T | null {
   const q = text.trim().toLocaleLowerCase("id");
@@ -19,7 +19,7 @@ export function FindBox({ label, find }: { label: string; find: (text: string) =
   const [said, setSaid] = useState("");
   return (
     <div className="grid min-w-0 gap-1">
-      <FormInput type="search" aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} className="min-[700px]:max-w-96"
+      <SearchInput aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} wrapperClassName="min-[700px]:max-w-96"
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
           e.preventDefault(); // never sends the form it stands in

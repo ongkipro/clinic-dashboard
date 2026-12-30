@@ -11,6 +11,7 @@ import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { outline, TwoLines } from "../daftar/view";
 import { loadRequests } from "./data";
 import { AnswerForm } from "./forms";
@@ -70,14 +71,17 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       : [{ id: "aksi", label: "Aksi", numeric: true, cell: (r: Row) => <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 @t4/page:flex-nowrap">{next(r)}{finish(r)}</div> }]),
   ];
   return (
-    <ListPage noun="permintaan" as="section" {...HEAD} sortLabel="Status"
-      sort={[{ label: "Perlu dijawab", href: HREF, active: !done }, { label: "Selesai", href: `${HREF}?status=selesai`, active: done }]}
-      state={p.rows.length === 0 ? { kind: "empty", message: done ? "Belum ada permintaan yang selesai." : "Tidak ada permintaan pasien yang menunggu." } : { kind: "rows" }}>
-      <TableOrRows label={done ? "Permintaan selesai" : "Permintaan yang menunggu"} from={p.bills.length > 0 ? "64em" : "48em"} columns={columns} rows={p.rows} rowKey={(r) => r.id} row={(r) => (
-        <WorkRow key={r.id} person name={r.patient_name} href={`/pasien/${r.patient_id}`} lead={when(r.at, r.timezone)} badge={badge(r)}
-          detail={[r.patient_mrn, place && r.branch, about(r), words(r), done && `Jawaban: ${r.answer ?? "tanpa jawaban"} (${ended(r)})`].filter(Boolean).join(" · ")} next={done ? (r.kind === "produk" && p.role !== "central_cs" ? sell(r) : undefined) : next(r)} more={done ? undefined : finish(r)}>{bills(r)}</WorkRow>
-      )} />
-    </ListPage>
+    <>
+      {!done && <WorklistRefresh />}
+      <ListPage noun="permintaan" as="section" {...HEAD} sortLabel="Status"
+        sort={[{ label: "Perlu dijawab", href: HREF, active: !done }, { label: "Selesai", href: `${HREF}?status=selesai`, active: done }]}
+        state={p.rows.length === 0 ? { kind: "empty", message: done ? "Belum ada permintaan yang selesai." : "Tidak ada permintaan pasien yang menunggu." } : { kind: "rows" }}>
+        <TableOrRows label={done ? "Permintaan selesai" : "Permintaan yang menunggu"} from={p.bills.length > 0 ? "64em" : "48em"} columns={columns} rows={p.rows} rowKey={(r) => r.id} row={(r) => (
+          <WorkRow key={r.id} person name={r.patient_name} href={`/pasien/${r.patient_id}`} lead={when(r.at, r.timezone)} badge={badge(r)}
+            detail={[r.patient_mrn, place && r.branch, about(r), words(r), done && `Jawaban: ${r.answer ?? "tanpa jawaban"} (${ended(r)})`].filter(Boolean).join(" · ")} next={done ? (r.kind === "produk" && p.role !== "central_cs" ? sell(r) : undefined) : next(r)} more={done ? undefined : finish(r)}>{bills(r)}</WorkRow>
+        )} />
+      </ListPage>
+    </>
   );
 }
 

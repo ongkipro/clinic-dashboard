@@ -17,6 +17,7 @@ import { createPromoAction, type PromoActionState, quotaPromoAction, togglePromo
 import { FormSegmented } from "../../../../components/ui/form-segmented";
 import { FormDateRangePicker, periodError } from "../../../../components/ui/form-date-range";
 import { FormInput } from "../../../../components/ui/form-input";
+import { SearchInput } from "../../../../components/ui/search-input";
 import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormTimePicker } from "../../../../components/ui/form-time";
 
@@ -38,7 +39,7 @@ function CheckList({ legend, name, groups, checked = [], error }: { error?: stri
       <legend className="sr-only">{legend}</legend>
       {error && <p id={`${id}-e`} className={FIELD_ERROR}><TriangleAlert aria-hidden="true" className="absolute top-px left-0 size-3.5" />{error}</p>}
       {all >= SEARCH_FROM && (
-        <FormInput type="search" aria-label={`Cari di ${legend}`} placeholder="Cari nama item" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)}
+        <SearchInput aria-label={`Cari di ${legend}`} placeholder="Cari nama item" autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); else if (e.key === "Escape") setQ(""); }} />
       )}
       {none && all > 0 && <p role="status" className="m-0 text-sm text-muted-foreground">{`Tidak ada "${q.trim()}" di daftar ini.`}</p>}
@@ -254,7 +255,7 @@ export function CreatePromoForm({
 
       <FormNotice answer={state} />
       <FormFoot>
-        <Button variant="ghost" asChild><Link href="/situs/promo">Batal</Link></Button>
+        <Button variant="outline" asChild><Link href="/situs/promo">Batal</Link></Button>
         <SubmitButton>{edit ? "Simpan Syarat Baru" : "Simpan Kode Promo"}</SubmitButton>
       </FormFoot>
     </form>

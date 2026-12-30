@@ -5,9 +5,13 @@ import type { Metadata } from "next";
 import { Download } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { PrintButton } from "../../../../../components/print/print-button";
+import { PrintDocument } from "../../../../../components/print/print-document";
 import { DetailPage, ListPage } from "../../../../../components/templates/templates";
 import { LoadingList, PermissionState } from "../../../../../components/ui/states";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
+import { LETTER_TITLE, letterLines, letterSignature } from "../../../../../modules/documents/documents";
+import { phoneHint, withPhone } from "../../../ruang/clinic-phone";
 import { NO_BRANCH } from "../../../ruang/labels";
 import { loadLetter } from "../../data";
 import { LetterBodyForm, SignLetter } from "../../forms";
@@ -27,6 +31,8 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
   if (d.kind === "not-found") notFound();
   const l = d.letter;
   const signed = l.state === "signed";
+  const lines = signed ? letterLines(d.head, l.body) : null;
+  const hint = signed ? phoneHint(d.head) : false;
   return (
     <DetailPage
       as="section"
@@ -35,6 +41,7 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       back={{ label: "Surat", href: "/templat/surat" }}
       status={signed ? { tone: "locked", label: `Ditandatangani · versi ${l.versions[0]?.version ?? 1}` } : { tone: "draft", label: "Draf" }}
       subtitle={`${l.patient_mrn} · ${LETTER_TYPE_LABEL[l.letter_type]}`}
+      actionSlot={signed ? <PrintButton second>Cetak Surat</PrintButton> : undefined}
       secondary={signed ? [{ label: "Unduh PDF", href: `/templat/surat/${l.id}/pdf`, icon: <Download />, download: true }] : undefined}
       facts={[
         ["Dokter", l.author_name],
@@ -45,7 +52,30 @@ async function Body({ params }: { params: Promise<{ id: string }> }) {
       sections={[
         !signed && l.own
           ? { id: "draf", label: "Draf surat", content: <div className="grid min-w-0 gap-3"><LetterGaps body={l.body} /><LetterBodyForm ctx={d.ctx} letter={l.id} body={l.body} version={l.updated_at} mode="draft" /></div> }
-          : { id: "isi", label: "Isi surat", content: <pre className="m-0 min-w-0 whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]">{l.body}</pre> },
+          : signed && lines
+            ? {
+                id: "isi",
+                label: "Isi surat",
+                bare: true,
+                content: (
+                  <div className="grid min-w-0 gap-2">
+                    <PrintDocument
+                      clinic={lines.clinic}
+                      legal={lines.legal}
+                      branch={lines.branch}
+                      address={withPhone(lines.address, lines.phone)}
+                      title={LETTER_TITLE[l.letter_type]}
+                      printedBy={d.by}
+                      printedAt={when(new Date().toISOString(), l.timezone)}
+                    >
+                      <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{l.body}</div>
+                      <p className="mt-6">{letterSignature(l)}</p>
+                    </PrintDocument>
+                    {hint && <p className={`${muted} print:hidden`}>{hint}</p>}
+                  </div>
+                ),
+              }
+            : { id: "isi", label: "Isi surat", content: <pre className="m-0 min-w-0 whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]">{l.body}</pre> },
         ...(!signed && l.own ? [{ id: "tanda-tangan", label: "Tanda tangan", side: true, content: <SignLetter ctx={d.ctx} letter={l.id} /> }] : []),
         ...(signed && l.own && !l.pending_correction ? [{ id: "koreksi", label: "Koreksi", content: l.correctable_direct ? (
           <div className="grid min-w-0 gap-3">

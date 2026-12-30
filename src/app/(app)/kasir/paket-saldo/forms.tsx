@@ -1,12 +1,14 @@
 "use client";
 // Paket & Saldo forms (UX-13; T-076, T-082, T-083). Each write form posts its rendered context and a fresh idempotency key (remounted
 // after every answer: n). Pesan Sesi says what is still needed when the paid value does not cover the next session.
-import { CalendarPlus, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { ContextFields } from "../../../../components/context-fields";
 import { MORE_PATIENTS } from "../../../../components/patients/label";
 import { Button, buttonVariants } from "../../../../components/ui/button";
+import { Notice } from "../../../../components/ui/notice";
+import { typedAmount } from "../../../../lib/form";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { type BundleProduct, contentsMark, heldBy } from "../../../../modules/packages/contents";
 import type { OwedElsewhere, TopUp, UsableToday } from "../../../../modules/packages/packages";
@@ -30,6 +32,7 @@ import { FormDatePicker } from "../../../../components/ui/form-date";
 import { FIELD_INPUT, FIELD_LABEL } from "../../../../components/ui/form-styles";
 import { Checkbox } from "../../../../components/ui/checkbox";
 import { FormInput } from "../../../../components/ui/form-input";
+import { SearchInput } from "../../../../components/ui/search-input";
 import { RefusalAlert, useAnswerCount } from "../../../../components/ui/refusal-alert";
 import { Field } from "../../../../components/ui/field";
 import { FormNotice } from "../../../../components/ui/form-notice";
@@ -114,7 +117,7 @@ export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContex
     <form ref={form} action={act} key={`c${s.n ?? 0}`} aria-label="Batalkan paket" className="grid min-w-0 basis-full gap-3 border-t border-border pt-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="package" value={pkg} />
       <p className={hint}>Nilai yang sudah dibayar dan belum terpakai masuk saldo pasien. Sisa yang belum dibayar dibatalkan, bukan utang.</p>
-      {vatDrops && <p role="status" className="m-0 rounded-[var(--radius-field)] bg-warning-soft px-3 py-2 text-sm text-warning [overflow-wrap:anywhere]">PPN paket ini ikut turun saat nilainya masuk saldo, padahal uangnya belum dikembalikan. Minta Keuangan mengaktifkan aturan PPN atas nilai yang pindah ke saldo di Kepatuhan lebih dulu.</p>}
+      {vatDrops && <Notice tone="todo" role="status">PPN paket ini ikut turun saat nilainya masuk saldo, padahal uangnya belum dikembalikan. Minta Keuangan mengaktifkan aturan PPN atas nilai yang pindah ke saldo di Kepatuhan lebih dulu.</Notice>}
       <label htmlFor={`${id}-r`} className={field}><span className={FIELD_LABEL}>Alasan</span><textarea id={`${id}-r`} name="reason" rows={2} minLength={3} maxLength={500} required {...kept("reason")} placeholder="Tulis alasan pembatalan paket" className={`${input} py-2`} /></label>
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -133,6 +136,8 @@ export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, d
   const [method, setMethod] = useState<TopUp["method"]>("cash");
   const [card, setCard] = useKeptCard(s);
   const id = useId();
+  const amount = kept("amount", level ? thousands(level.deposit) : due ? thousands(due.next) : undefined);
+  const sum = typedAmount(amount.value);
   return (
     <form action={act} key={`t${s.n ?? 0}`} aria-label={level ? `Deposit member ${level.name}` : due ? `Terima pembayaran ${due.name} dari ${due.branch}` : "Isi saldo"} onKeyDown={enterMoves} className="grid min-w-0 gap-4">
       <ContextFields ctx={ctx} /><Key /><input type="hidden" name="patient" value={patient} />
@@ -145,8 +150,8 @@ export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, d
           options={[{ value: "cash", label: "Tunai" }, { value: "qris_manual", label: "QRIS" }, { value: "edc", label: "EDC" }, { value: "transfer", label: "Transfer" }, ...(paylater ? [{ value: "paylater", label: "Paylater" }] : [])]} />
       </div>
       <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-3">
-        <Field label={level ? "Deposit" : "Jumlah"} help={level ? `Paling sedikit ${rp(level.deposit)}. Semuanya masuk Saldo pasien.` : due ? `Sisa ${rp(due.owed)}${due.least > 0 ? `, paling sedikit ${rp(due.least)}` : ""}.` : undefined}>{(c) => <FormInput {...c} lock="rupiah" name="amount" {...kept("amount", level ? thousands(level.deposit) : due ? thousands(due.next) : undefined)} required placeholder="Contoh: 50.000" className="tabular-nums" />}</Field>
-        {method === "cash" && <Field label="Uang diterima dari pasien" help="Kosongkan jika uang pas.">{(c) => <FormInput {...c} lock="rupiah" name="tendered" {...kept("tendered")} placeholder={level ? thousands(level.deposit) : "Contoh: 50.000"} className="tabular-nums" />}</Field>}
+        <Field label={level ? "Deposit" : "Jumlah"} help={level ? `Paling sedikit ${rp(level.deposit)}. Semuanya masuk Saldo pasien.` : due ? `Sisa ${rp(due.owed)}${due.least > 0 ? `, paling sedikit ${rp(due.least)}` : ""}.` : undefined}>{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="amount" value={amount.value} onChange={amount.onChange} required placeholder="Contoh: 50.000" className="tabular-nums" />}</Field>
+        {method === "cash" && <Field label="Uang diterima dari pasien" help="Kosongkan jika uang pas.">{(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="tendered" {...kept("tendered")} placeholder={level ? thousands(level.deposit) : "Contoh: 50.000"} className="tabular-nums" />}</Field>}
         {method === "edc" && <CardFields value={card} onChange={setCard} />}
         {(method === "edc" || method === "transfer") && <Field label="Bank" optional>{(c) => <FormInput {...c} lock="letters" name="bank" {...kept("bank")} maxLength={60} placeholder="Contoh: BCA" />}</Field>}
         {(method === "edc" || method === "transfer") && <Field label="Nomor referensi" optional help="Dari bukti bayar pasien.">{(c) => <FormInput {...c} name="reference" {...kept("reference")} maxLength={60} placeholder="Contoh: TRF-20270104-01" />}</Field>}
@@ -160,8 +165,8 @@ export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, d
           <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Lihat Struk</Link>
         </div>
       )}
-      {level ? <FormFoot><Link href={`/kasir/paket-saldo/${patient}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Batal</Link><SubmitButton pendingLabel="Memproses…">Terima Deposit</SubmitButton></FormFoot>
-        : <SubmitButton variant={prominent ? "default" : "outline"} pendingLabel="Memproses…" className="justify-self-start">{due ? "Terima di Cabang Ini" : "Isi Saldo"}</SubmitButton>}
+      {level ? <FormFoot><Link href={`/kasir/paket-saldo/${patient}`} className={`${buttonVariants({ variant: "outline" })} no-underline`}>Batal</Link><SubmitButton pendingLabel="Memproses…">{sum > 0 ? `Terima Deposit ${rp(sum)}` : "Terima Deposit"}</SubmitButton></FormFoot>
+        : <SubmitButton variant={prominent ? "default" : "outline"} pendingLabel="Memproses…" className="justify-self-start">{due ? (sum > 0 ? `Terima ${rp(sum)} di Cabang Ini` : "Terima di Cabang Ini") : sum > 0 ? `Isi Saldo ${rp(sum)}` : "Isi Saldo"}</SubmitButton>}
     </form>
   );
 }
@@ -235,8 +240,8 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
           <ContextFields ctx={ctx} />
           <label htmlFor={`${id}-q`} className={FIELD_LABEL}>Cari pasien</label>
           <div className="flex min-w-0 flex-wrap items-start gap-2">
-            <FormInput id={`${id}-q`} name="q" defaultValue={fs.q ?? ""} placeholder="Nama atau No. RM" className="min-w-0 flex-[1_1_14rem]" />
-            <Button type="submit" variant="outline" aria-disabled={finding}><Search aria-hidden="true" /> Cari</Button>
+            <SearchInput id={`${id}-q`} name="q" defaultValue={fs.q ?? ""} placeholder="Nama atau No. RM" wrapperClassName="flex-[1_1_14rem]" />
+            <Button type="submit" variant="outline" aria-disabled={finding}>Cari</Button>
           </div>
           <RefusalAlert state={fs} />
           {fs.hits && (fs.hits.length === 0 ? <p role="status" className={hint}>Tidak ada pasien yang cocok.</p> : (
@@ -264,7 +269,7 @@ export function AddBeneficiaryForm({ ctx, pkg }: { ctx: RenderedContext; pkg: st
           <FormNotice answer={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" variant="outline" aria-disabled={pending}>Tambah Penerima</Button>
-            <Button type="button" variant="ghost" onClick={() => { toggle(false); setPicked(null); }}>Batal</Button>
+            <Button type="button" variant="outline" onClick={() => { toggle(false); setPicked(null); }}>Batal</Button>
           </div>
         </form>
       )}
@@ -305,7 +310,9 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
   const active = data.schedules.find((x) => x.state === "active") ?? null;
   return (
     <div className="grid min-w-0 gap-2">
-      <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">Hanya pengingat, bukan utang. Sesi terbuka setelah pasien membayar.</p>
+      <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+        {"packageId" in target ? "Hanya pengingat, bukan utang. Sesi terbuka setelah pasien membayar." : "Pengingat saja. Jumlah piutang tidak berubah."}
+      </p>
       {active ? (
         <ol aria-label="Jadwal pengingat" className="m-0 grid min-w-0 list-none divide-y divide-border p-0 text-sm">
           {active.rows.map((r) => (
@@ -330,13 +337,13 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
           {"packageId" in target ? <input type="hidden" name="package" value={target.packageId} /> : <input type="hidden" name="receivable" value={target.receivableId} />}
           <p className={`${hint} tabular-nums`}>{`Sisa yang belum dibayar ${rp(data.open)}. Jumlah semua baris paling banyak sebesar itu.`}</p>
           {rows.map((r, i) => (
-            <div key={r.k} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] items-end gap-3">
+            <div key={r.k} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] items-start gap-3">
               <label htmlFor={`${id}-d${r.k}`} className={field}><span className={FIELD_LABEL}>{`Tanggal ${i + 1}`}</span>
                 <FormDatePicker id={`${id}-d${r.k}`} name={`due:${i}`} {...kept(`due:${r.k}`)} min={data.today} required />
               </label>
-              <label htmlFor={`${id}-a${r.k}`} className={field}><span className={FIELD_LABEL}>{`Jumlah ${i + 1}`}</span>
-                <FormInput id={`${id}-a${r.k}`} lock="rupiah" name={`amt:${i}`} {...kept(`amt:${r.k}`)} required placeholder="Contoh: Rp500.000" className="tabular-nums" />
-              </label>
+              <Field label={`Jumlah ${i + 1}`}>
+                {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`amt:${i}`} {...kept(`amt:${r.k}`)} required placeholder="Contoh: Rp500.000" className="tabular-nums" />}
+              </Field>
             </div>
           ))}
           <div className="flex min-w-0 flex-wrap gap-2">
@@ -346,7 +353,7 @@ export function ScheduleBlock({ ctx, target, data, prominent = true }: { ctx: Re
           <FormNotice answer={s} />
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button type="submit" variant={prominent ? "default" : "outline"} aria-disabled={pending}>Simpan Jadwal</Button>
-            <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+            <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
           </div>
         </form>
       ))}
@@ -387,7 +394,7 @@ export function SubstitutionForm({ ctx, session, label, value, current, services
       <FormNotice answer={s} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" variant="outline" aria-disabled={pending}>Ajukan Tukar Sesi</Button>
-        <Button type="button" variant="ghost" onClick={() => toggle(false)}>Batal</Button>
+        <Button type="button" variant="outline" onClick={() => toggle(false)}>Batal</Button>
       </div>
     </form>
   );

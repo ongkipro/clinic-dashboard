@@ -31,8 +31,9 @@ it("a sheet leaves its height to the drawer (NH-04)", () => {
 
 it("an empty time says Pilih jam, and the example in a field of the till is short (DT-08, NH-20)", () => {
   expect(forms.filter(([, s]) => s.includes('placeholder="--.--"')).map(([f]) => f)).toEqual([]);
-  const long = forms.filter(([f]) => f.startsWith("kasir/")).flatMap(([f, s]) => [...s.matchAll(/type="search"[^\n]*placeholder="([^"]*)"/g)].map((m) => [f, m[1]])).filter(([, x]) => x.length > 23);
-  expect(long).toEqual([]);
+  const hits = forms.filter(([f]) => f.startsWith("kasir/")).flatMap(([f, s]) => [...s.matchAll(/(?:type="search"|<SearchInput\b)[^\n]*placeholder="([^"]*)"/g)].map((m) => [f, m[1]]));
+  expect(hits.length).toBeGreaterThan(0);
+  expect(hits.filter(([, x]) => x.length > 23)).toEqual([]);
   expect(read("app/(app)/kasir/paket-saldo/forms.tsx")).not.toContain("Contoh: 1.000.000");
 });
 

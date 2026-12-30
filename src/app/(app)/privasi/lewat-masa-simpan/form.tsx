@@ -81,7 +81,7 @@ export function ClearFlow({ ctx, picked, facts, months, now }: { ctx: RenderedCo
         description={`${kept}${files > 0 ? ` Ada ${files} foto atau berkas di chatnya: periksa dulu, siapa tahu bukti pembayaran.${owner ? "" : " Chat hanya bisa dibuka Owner, jadi minta Owner memeriksanya."}` : ""}`}
         foot={(
           <FormFoot>
-            <Button variant="ghost" asChild><Link href={EXPIRED.href}>Batal</Link></Button>
+            <Button variant="outline" asChild><Link href={EXPIRED.href}>Batal</Link></Button>
             <ConfirmSubmit label="Hapus Data" pending={pending} ask={(f) => (f.get("nothing_open") ? `Hapus nama, nomor, catatan, dan isi chat orang ini (${what})? Ini tidak dapat dibatalkan.` : null)} />
           </FormFoot>
         )}>
@@ -137,7 +137,7 @@ function NoticeForm({ ctx, subject, about, kept, facts, months, phone, now, only
     <form action={act} aria-label="Kabari orangnya" className="@container min-w-0">
       <ContextFields ctx={ctx} /><Key key={s.n ?? 0} />{subject}
       <FormSection title="Kabari orangnya dulu" stacked description={`${kept} Datanya baru bisa dihapus 3 x 24 jam setelah orangnya dikabari.`}
-        foot={<FormFoot><Button variant="ghost" asChild><Link href={EXPIRED.href}>Batal</Link></Button><SubmitButton>Catat</SubmitButton></FormFoot>}>
+        foot={<FormFoot><Button variant="outline" asChild><Link href={EXPIRED.href}>Batal</Link></Button><SubmitButton>Catat</SubmitButton></FormFoot>}>
         {about}
         <ReadyText name="Pesan untuk orangnya" text={clearingBefore(facts, months, new Date(now + (KEEP_HOURS + 24) * 3_600_000))} phone={phone} />
         <p className="m-0 text-sm text-muted-foreground">Tidak ada nomor, atau pesan dan teleponnya tidak sampai? Pilih Tidak bisa dihubungi, lalu datanya bisa langsung dihapus.</p>

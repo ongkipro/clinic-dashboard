@@ -109,6 +109,7 @@ export const visitPackageChoices = pgTable(
     unique("visit_package_choices_command_key").on(t.tenantId, t.commandKey),
     uniqueIndex("visit_package_choices_live_key").on(t.tenantId, t.visitId, t.planItemId).where(sql`${t.withdrawnAt} is null`),
     index("visit_package_choices_branch_idx").on(t.tenantId, t.branchId, t.chosenAt),
+    index("visit_package_choices_visit_idx").on(t.tenantId, t.visitId), // 0672
     check("visit_package_choices_check", sql`${KEY(t.commandKey)} and ${t.chosenAs} = 'bc'
       and num_nonnulls(${t.withdrawnBy}, ${t.withdrawnAs}, ${t.withdrawnAt}) in (0, 3)`),
   ],
@@ -171,6 +172,7 @@ export const selectionItems = pgTable(
     unique("selection_items_scope_key").on(t.tenantId, t.branchId, t.visitId, t.id),
     unique("selection_items_plan_item_key").on(t.tenantId, t.selectionId, t.planItemId),
     index("selection_items_plan_item_idx").on(t.tenantId, t.planItemId), // 0187 (HYG-AUDIT-109)
+    index("selection_items_visit_idx").on(t.tenantId, t.visitId), // 0672
     unique("selection_items_request_key").on(t.tenantId, t.materialRequestId),
     check("selection_items_check", sql`${t.kind} in (${inList(SELECTION_KINDS)}) and ${qty(t.quantity)}
       and (${t.materialRequestId} is null or ${t.kind} = 'service')`),
@@ -291,6 +293,7 @@ export const prescriptionItems = pgTable(
     unique("prescription_items_tenant_id_id_key").on(t.tenantId, t.id),
     unique("prescription_items_scope_key").on(t.tenantId, t.branchId, t.visitId, t.id),
     index("prescription_items_use_idx").on(t.tenantId, t.stockItemId, t.addedAt).where(sql`${t.useAnswered} or ${t.externalUse}`), // 0557
+    index("prescription_items_visit_idx").on(t.tenantId, t.visitId), // 0672
     check("prescription_items_check", sql`${qty(t.quantity)} and ${text3(t.signa, 200)}
       and (${t.kfaCode} is null or ${t.kfaCode} ~ '^[0-9A-Za-z.-]{3,40}$')`),
     check("prescription_items_repeat_check", sql`${t.repeats} between 0 and 9 and (${t.supplyDays} is null or ${t.supplyDays} between 1 and 366)

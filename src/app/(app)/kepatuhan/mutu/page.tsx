@@ -80,7 +80,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       secondary={[{ label: "Cetak Lembar Hitung", href: `${PATH}/formulir${p.wide ? `?cabang=${p.branch.id}` : ""}`, icon: <ClipboardList /> }, { label: "Cetak Hasil", href: `${PATH}/cetak?tahun=${year}${bq}`, icon: <Printer /> }]}
       branch={<BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path={PATH} keep={{ bulan: month }} />}
       state={{ kind: "rows" }}>
-      <FormSection stacked title="Hasil per bulan" action={<DateSteps prev={to(monthStep(month, -1))} next={to(monthStep(month, 1))}>{monthName(month)}</DateSteps>} description="Hitung di lembar kertas selama sebulan, lalu isi jumlahnya di sini. Nama petugas yang diamati tidak dicatat.">
+      <FormSection stacked title="Hasil per bulan" action={<DateSteps prev={to(monthStep(month, -1))} next={to(monthStep(month, 1))} pick={{ by: "month", at: month, min: "2020-01", max: p.today.slice(0, 7), href: `${PATH}?bulan=TANGGAL${bq}` }}>{monthName(month)}</DateSteps>} description="Hitung di lembar kertas selama sebulan, lalu isi jumlahnya di sini. Nama petugas yang diamati tidak dicatat.">
         {table(`Hasil ${monthName(month)}`, monthly)}
       </FormSection>
       <FormSection stacked title={`Kepuasan pasien, ${halfName(half)}`}

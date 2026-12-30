@@ -3,12 +3,17 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath() {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
+vi.mock("../../src/app/(app)/kasir/tutup/actions", () => ({ countAction: async () => ({}), handOverAction: async () => ({}) }));
 import { InvoiceTable } from "../../src/app/(app)/kasir/invoice-table";
 import { Moment } from "../../src/app/(app)/kasir/frame";
 import { when } from "../../src/app/(app)/kasir/labels";
 import { correctionLines } from "../../src/app/(app)/kasir/struk/correction";
 import { UnbilledVisits } from "../../src/app/(app)/kasir/tutup/unbilled";
+import { UndividedShifts } from "../../src/app/(app)/kasir/tutup/cash-cards";
 import { instant } from "../../src/app/(app)/keuangan/kewajiban/labels";
 import { reversible } from "../../src/app/(app)/piutang/refund-model";
 
@@ -24,6 +29,9 @@ it("a WITA branch reads its own time on the bill list, the shift, the corrected 
   ].map(text);
   for (const x of in_("Asia/Makassar")) { expect(x).toMatch(/23 Des 2026, 00\.30 WITA/); expect(x).not.toContain("WIB"); }
   for (const x of in_("Asia/Jakarta")) expect(x).toMatch(/22 Des 2026, 23\.30 WIB/);
+  const undivided = text(html(h(UndividedShifts, { tz: "Asia/Jakarta", rows: [{ id: "s1", cashier: "Rina", branch: "Makassar", counted: 100_000, closed_at: AT, tz: "Asia/Makassar" }] as never })));
+  expect(undivided).toMatch(/23 Des 2026, 00\.30 WITA/);
+  expect(undivided).not.toContain("WIB");
 });
 
 it("the machine undoes a card payment of its own day: the day of the branch", () => {

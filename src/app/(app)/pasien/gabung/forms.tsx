@@ -13,11 +13,11 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import { findAction, type FindState, mergeAction, type MergeState } from "./actions";
 import { useFocusBack } from "../_components/focus";
 import { REASON_MAX, REASON_MIN } from "./model";
-import { FIELD_INPUT, FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
+import { FIELD_TEXTAREA } from "../../../../components/ui/form-styles";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { SearchInput } from "../../../../components/ui/search-input";
 import { Key } from "../../../../components/ui/form-key";
 
-const input = FIELD_INPUT;
 const muted = "m-0 max-w-[70ch] text-sm text-muted-foreground";
 
 export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "b"; other: string | null }) {
@@ -30,7 +30,7 @@ export function Find({ ctx, side, other }: { ctx: RenderedContext; side: "a" | "
       <form action={act} key={`f${s.n ?? 0}`} role="search" className="flex min-w-0 flex-wrap gap-2">
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className="w-full text-sm font-medium text-foreground">Cari pasien {side.toUpperCase()}</label>
-        <input data-focus id={id} name="q" defaultValue={s.q ?? ""} className={`${input} flex-[1_1_9rem]`} placeholder="Nama, No. RM atau nomor HP" autoComplete="off" />
+        <SearchInput data-focus id={id} name="q" defaultValue={s.q ?? ""} wrapperClassName="flex-[1_1_9rem]" placeholder="Nama, No. RM atau nomor HP" autoComplete="off" />
         <Button type="submit" variant="outline" aria-disabled={pending}>Cari</Button>
       </form>
       <FormNotice answer={s} />

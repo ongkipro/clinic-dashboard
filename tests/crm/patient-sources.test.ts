@@ -2,6 +2,7 @@
 // funnel per campaign with its sales. Refusals of role and clinic, double submit. Synthetic data (MIG-2).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { channelLink, normalizeSourceHint, sourceTag } from "../../src/modules/public-site/booking/model";
+import { keepChannel, siteLinks } from "../../src/modules/public-site/links";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../src/modules/cashier/kasir/kasir";
 import { createLead, saveCampaign } from "../../src/modules/crm/leads/leads";
 import { type GrowthCounts, growthCounts, recordSource, sourceOf } from "../../src/modules/crm/sources/sources";
@@ -113,6 +114,8 @@ describe("Tautan booking per saluran", () => {
       expect(new URL(channelLink("https://klinik-a.klinik.test", c)).searchParams.get("sumber")).toBe(c);
       expect(sourceTag(c)).toBe(`situs-${c}`);
       expect(sourceTag(`situs-${c}`)).toBe(`situs-${c}`); // carried from step to step
+      const kept = siteLinks(keepChannel(c)).booking({ page: "perawatan", treatment: "facial" });
+      expect(normalizeSourceHint(new URL(kept, "https://klinik-a.klinik.test").searchParams.get("sumber"))).toBe(`situs-${c}`);
     }
     for (const x of ["fbclid123", "instagram2", "facebook", "", null]) expect(normalizeSourceHint(x)).toBe("situs");
   });

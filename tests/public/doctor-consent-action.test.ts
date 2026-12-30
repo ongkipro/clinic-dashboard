@@ -67,4 +67,27 @@ describe("Simpan Persetujuan checks the caller first", () => {
       expect((await saveDoctorConsentAction({}, form({ showPhoto: "", publicSlug: "dr-nadia", displayName: "dr. Nadia", acknowledgementRef: "Formulir 1" }))).error, reason).toMatch(/klinik belum dibuka, sedang ditangguhkan/);
     }
   });
+
+  it("G5: keeps the stored photo when showPhoto is on without a new file, keepPhoto=ya and replaces set; maps photo_missing", async () => {
+    as("owner");
+    const priorId = crypto.randomUUID();
+    const noFile = (over: Record<string, string> = {}) => {
+      const f = form({ showPhoto: "on", publicSlug: "dr-nadia", displayName: "dr. Nadia", acknowledgementRef: "Formulir 1", ...over });
+      f.delete("photo");
+      return f;
+    };
+    // Without keepPhoto or replaces -> still refused
+    expect((await saveDoctorConsentAction({}, noFile())).error).toBe("Pilih foto dokter, atau matikan Tampilkan foto.");
+    expect((await saveDoctorConsentAction({}, noFile({ keepPhoto: "ya" }))).error).toBe("Pilih foto dokter, atau matikan Tampilkan foto.");
+
+    // With keepPhoto=ya and replaces -> calls recordDoctorConsent with keepPhoto: true
+    await expect(saveDoctorConsentAction({}, noFile({ keepPhoto: "ya", replaces: priorId }))).rejects.toThrow(`redirect:/situs/dokter/${DOC}?ok=disetujui`);
+    expect(record).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ showPhoto: true, keepPhoto: true, photoBytes: null }), priorId);
+
+    // Server photo_missing -> clear Indonesian refusal
+    record.mockRejectedValueOnce(new DoctorListingError("ERR_INVALID_INPUT", "photo_missing"));
+    expect((await saveDoctorConsentAction({}, noFile({ keepPhoto: "ya", replaces: priorId }))).error).toBe(
+      "Foto yang tersimpan sudah tidak ada. Pilih foto dokter lagi, atau matikan Tampilkan foto.",
+    );
+  });
 });

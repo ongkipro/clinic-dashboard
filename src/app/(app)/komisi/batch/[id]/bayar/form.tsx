@@ -50,11 +50,11 @@ export function Person({ p, rule, values }: { p: TaxPerson; rule: TaxRule | null
       <p className="m-0 text-sm text-muted-foreground">{`${p.employment ? EMPLOYMENT[p.employment] : "Status kerja belum dicatat"} · Uang yang dibayar ${rp(p.net)}`}</p>
       {why === null && (
         <Field label="Jasa dokter yang dibayar pasien (Rp)" help={`Mulai dari komisinya, ${rp(p.earned)}. Naikkan bila ini dokter mitra dan pasien membayar lebih besar untuk jasanya.`}>
-          {(c) => <FormInput {...c} lock="rupiah" name={`base_${p.staff_id}`} value={base} onChange={(e) => setBase(e.target.value)} className="tabular-nums" />}
+          {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`base_${p.staff_id}`} value={base} onChange={(e) => setBase(e.target.value)} className="tabular-nums" />}
         </Field>
       )}
       <Field label={`Pajak ${p.staff} (Rp)`} help={why ?? `Usulan ${rp(proposed ?? 0)}: ${rule!.base_percent}% dari ${p.gross_before > 0 ? `${rp(p.gross_before + gross)} yang dibayar bulan ini` : rp(gross)} adalah ${rp(half)}, dikali tarif${p.gross_before > 0 ? ", dikurangi hitungan pembayaran sebelumnya" : ""}.`}>
-        {(c) => <FormInput {...c} lock="rupiah" name={`tax_${p.staff_id}`} value={typed ?? (proposed === null || over ? "" : whole(proposed))} onChange={(e) => setTyped(e.target.value)} placeholder="Contoh: 300.000" className="tabular-nums" />}
+        {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name={`tax_${p.staff_id}`} value={typed ?? (proposed === null || over ? "" : whole(proposed))} onChange={(e) => setTyped(e.target.value)} placeholder="Contoh: 300.000" className="tabular-nums" />}
       </Field>
       {over && (
         <p role="status" className="m-0 text-sm text-[var(--status-warning-foreground)]">

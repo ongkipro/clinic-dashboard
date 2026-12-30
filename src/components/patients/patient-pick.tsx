@@ -4,7 +4,8 @@
 import { useActionState, useId } from "react";
 import Link from "next/link";
 import { Button } from "../ui/button";
-import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../ui/form-styles";
+import { FIELD_HINT, FIELD_LABEL } from "../ui/form-styles";
+import { SearchInput } from "../ui/search-input";
 import { RefusalAlert } from "../ui/refusal-alert";
 import { phoneHint } from "../../modules/patients/normalise";
 import { MORE_PATIENTS, patientLine } from "./label";
@@ -19,7 +20,7 @@ export function PatientPick({ href, suggest }: { href: string; suggest?: { label
       <form action={act} aria-label="Cari pasien" className="grid min-w-0 gap-2">
         <label htmlFor={id} className={FIELD_LABEL}>Nama, No. RM, nomor HP atau nomor tagihan</label>
         <div className="grid min-w-0 gap-2 @[30rem]:grid-cols-[minmax(0,1fr)_auto]">
-          <input id={id} name="q" defaultValue={s.q ?? ""} required minLength={2} maxLength={80} autoComplete="off" placeholder="Tulis minimal 2 huruf" className={FIELD_INPUT} />
+          <SearchInput id={id} name="q" defaultValue={s.q ?? ""} required minLength={2} maxLength={80} autoComplete="off" placeholder="Tulis minimal 2 huruf" />
           <Button type="submit" variant="outline" aria-disabled={pending}>{pending ? "Mencari…" : "Cari Pasien"}</Button>
         </div>
       </form>

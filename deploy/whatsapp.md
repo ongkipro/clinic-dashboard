@@ -15,8 +15,9 @@ Code: `src/modules/messaging/cloud/` (`config.ts` all-or-nothing, `cloud.ts` Gra
 1. **Meta Business portfolio** for the platform (the vendor PT, not a clinic): complete **Business Verification** (NIB / akta,
    domain or utility proof). Without it the number stays at the low messaging tier.
 2. **Meta app** (type Business) with the WhatsApp product; note the **App Secret** (App settings → Basic).
-3. **Phone number** for the platform OTP sender: a number not active on the WhatsApp app (or migrated), display name approved
-   (e.g. the product brand). Note its **Phone number ID** (WhatsApp Manager → Phone numbers), not the number itself.
+3. **Phone number** for the platform OTP sender: a number not active on the WhatsApp app (or migrated), display name approved:
+   KlinikMu, the name the booking page gives for the sender. Note its **Phone number ID** (WhatsApp Manager → Phone numbers), not the
+   number itself.
 4. **System user** in Business Settings with `whatsapp_business_messaging` and `whatsapp_business_management` on that WABA;
    generate a **permanent token**. Store it only in Coolify (secret), never in the repository, a ticket or a chat.
 5. **Payment method** on the WABA (authentication and utility conversations are billed per message).
@@ -28,7 +29,7 @@ PRIV-15); never add a treatment, diagnosis or product name to a template.
 
 | Name | Category | Used by | Variables (in order) |
 |---|---|---|---|
-| `kode_otp` | Authentication | public booking OTP (PR-6) on the platform number | `{{1}}` = 6-digit code |
+| `kode_otp` | Authentication | public booking OTP (PR-6) on the platform number; the code of the patient page (PR-70) on each clinic's own WABA | `{{1}}` = 6-digit code |
 | `pengingat_janji` | Utility | appointment reminder (PR-31, per clinic WABA) | `{{1}}` patient name, `{{2}}` "Klinik – Cabang, Senin 5 Januari 2027 pukul 10:00" |
 | `konfirmasi_janji` | Utility | one message when a booking is made (0649, per clinic WABA); optional: without it nothing is sent | as `pengingat_janji` |
 | `tagihan_kunjungan` | Utility | Kasir, Kirim Tagihan (PR-15, 0652, per clinic WABA); optional: without it Kasir says the template is missing | `{{1}}` patient name, `{{2}}` invoice number(s), `{{3}}` "Rp400.000", `{{4}}` "kasir Cabang Utama" |
@@ -76,9 +77,12 @@ Sample values: `Rina`, `Klinik Contoh – Cabang Utama`, `/aftercare/contohtoken
 host, switch to a URL button with base `https://<BOOKING_HOST>/aftercare/{{1}}` — that needs a code change (the param today is the
 whole path), so ask engineering first.
 
-The clinic templates (`konfirmasi_janji`, `pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
+The clinic templates (`kode_otp`, `konfirmasi_janji`, `pengingat_janji`, `perawatan_anda`, `tagihan_kunjungan`, promos) live on **each clinic's own WABA**
 (Embedded Signup, T-089). With all five variables set, the worker's queue, the replies from Pesan and the photos patients send go
 through the Cloud API with the clinic's own token; messages that waited too long are skipped, never sent late (0451). A clinic is connected as in section 3a.
+
+`kode_otp` is needed twice: on the platform WABA for booking and on each clinic's WABA for the patient page. Without an approved one on
+the clinic's WABA the page offers no code by WhatsApp; staff can still hand one over.
 
 ## 3. Application variables (Coolify runtime, app and worker; all five or none)
 

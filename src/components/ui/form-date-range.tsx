@@ -248,7 +248,7 @@ export function FormDateRangePicker({
           ref={inputRef}
           id={id}
           type="text"
-          inputMode={isMobile ? "none" : "text"}
+          inputMode="none"
           autoComplete="off"
           value={shown}
           placeholder={placeholder}

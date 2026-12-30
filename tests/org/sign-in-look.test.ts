@@ -377,3 +377,39 @@ describe("the form of Pengaturan", () => {
     expect(await L.lookByKey(app, io.jar.get(device.LOOK_COOKIE)!)).toMatchObject({ name: "Klinik Bunga" });
   });
 });
+
+describe("the staff app in the look of the clinic (loadShell)", () => {
+  const shell = async (r: Rig, role: Role, branch: string | null = role === "manager" ? r.b : null) => {
+    const { loadShell } = await import("../../src/components/shell/data");
+    io.rc = { kind: "ok", accountId: "x", active: {
+      context: { tenantId: r.t, staffId: r.staff[role], roles: [role], actingRole: role, allowedBranchIds: role === "manager" ? [r.b] : "*", ...(branch && { activeBranchId: branch }) },
+      tenantWide: role !== "manager", roles: [role], branches: [], clinic: { name: "Klinik" }, clinics: [], staffName: role } };
+    const s = await loadShell({ counts: true });
+    if (s.kind !== "ok") throw new Error(s.kind);
+    await s.context.menuCounts;
+    return s.context;
+  };
+  const colour = (r: Rig, aksen: string) => as(r, "admin_pusat", (db) => changeSetting(db, { key: "SET-1", branchId: null, value: { nama: "Klinik Menu", aksen }, reason: "Uji menu" }));
+
+  it("every role gets logo and colour of its own clinic; a colour taken back in SET-1 is gone, one from Situs Klinik shows", async () => {
+    const C = await rig();
+    const D = await rig();
+    const pic = pngOf(40, 12, [90, 30, 60]);
+    await colour(C, "#8A2E5C");
+    await save(C, { logoFile: pic });
+    const { key } = await as(C, "owner", (db) => L.signInLook(db));
+    for (const role of ["owner", "marketing", "manager"] as Role[]) {
+      expect(await shell(C, role), role).toMatchObject({ accent: "#8A2E5C", logo: `/masuk/klinik/${key}/${nameOf(pic)}`, clinicBranches: 1 });
+      const other = await shell(D, role);
+      expect([other.accent, other.logo, other.clinicBranches], role).toEqual([undefined, undefined, 1]);
+    }
+    const nowhere = await shell(C, "manager", null); // no branch chosen yet: the letters, and the rest of the frame
+    expect([nowhere.accent, nowhere.logo, nowhere.clinicBranches]).toEqual(["#8A2E5C", undefined, 1]);
+    await colour(C, "#0A6E86");
+    const back = await shell(C, "owner");
+    expect([back.accent, back.logo]).toEqual([undefined, `/masuk/klinik/${key}/${nameOf(pic)}`]);
+    // SET-1 never held this one: it came from Situs Klinik when the Owner saved the look
+    await h.admin.query(`insert into sign_in_looks (tenant_id, version, enabled, name, accent, link_key, set_by) select tenant_id, version + 1, true, name, '#1F4E79', link_key, set_by from sign_in_look_of($1)`, [C.t]);
+    expect((await shell(C, "manager")).accent).toBe("#1F4E79");
+  });
+});

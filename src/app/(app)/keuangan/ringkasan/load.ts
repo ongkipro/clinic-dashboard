@@ -61,7 +61,7 @@ export async function financeIn(db: pg.ClientBase, q: Query, now: Date = new Dat
     if (role) data.cues = { ...data.cues, reviews: await reviewsDue(db, now), tax: ["owner", "finance", "auditor"].includes(role) ? await taxDue(db) : null };
     if (role) data.cashOut = await cashOut(db, f.branch);
     await db.query("release savepoint ringkasan_keuangan_page");
-    return { kind: "ok", props: { scope, settlement, ledgerHref: `${HREF.ledger}?${windowQuery(w)}`, closeHref: role && navAdmits("/keuangan/tutup-bulan", role) ? "/keuangan/tutup-bulan" : undefined, state: { kind: "ready", data } } };
+    return { kind: "ok", props: { scope, settlement, ledgerHref: `${HREF.ledger}?${windowQuery(w)}`, closeHref: role && navAdmits("/keuangan/tutup-bulan", role) ? "/keuangan/tutup-bulan" : undefined, taxHref: role === "owner" ? "/keuangan/pajak" : undefined, state: { kind: "ready", data } } };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_keuangan_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" }; // another tenant's branch (TEN-1)

@@ -14,6 +14,7 @@ import { decideCall, followUpCalls, recordCall } from "../../../src/modules/trea
 import { bookingEarly, intervalRule, setIntervalRule, visitIntervals } from "../../../src/modules/treatment/intervals";
 import { visitRecord } from "../../../src/modules/treatment/record";
 import { adoptValues, clinicalValues, setRescue } from "../../../src/modules/treatment/adopt-values";
+import { patientAhead } from "../../../src/modules/scheduling/booking/ahead";
 import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
 import { billAndPay } from "../../support/bill";
 import { stepUpForTests } from "../../support/step-up";
@@ -219,6 +220,16 @@ export default defineCases(
       const early = await mine(env, "fo_cashier", (db) => bookingEarly(db, v.patient, v.version, day(7))).then((x) => x, nothing);
       const check = await outcome(mine(env, "fo_cashier", (db) => bookingEarly(db, v.patient, v.version, day(7))));
       return { attempts: { check }, body: early && { read: early.from + v.name } };
+    },
+  },
+  {
+    kind: "action", id: "app/(app)/jadwal/baru/ahead-action", marker,
+    async run(env) {
+      const v = await victim(env);
+      const ahead = await mine(env, "fo_cashier", (db) => patientAhead(db, env.actor.branchId, v.patient)).then((x) => x, nothing);
+      const check = await outcome(mine(env, "fo_cashier", (db) => patientAhead(db, env.actor.branchId, v.patient)));
+      const foreignBranch = await outcome(mine(env, "fo_cashier", (db) => patientAhead(db, env.victim.branchId, v.patient)));
+      return { attempts: { check, foreignBranch }, body: ahead && { read: v.name, visits: ahead.visits.length, packages: ahead.packages.length } };
     },
   },
 );

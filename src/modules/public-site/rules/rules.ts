@@ -152,6 +152,7 @@ export type TreatmentSource = {
   sessions: number | null;
   intervalDays: number | null;
   contraindications: string | null;
+  preparation?: string | null;
   priceNote: string | null;
   heroPhoto?: string | null;
   heroAlt?: string | null;
@@ -180,6 +181,7 @@ export type PublicTreatment = Readonly<{
   downtime: string | null;
   sessions: string | null;
   contraindications: string | null;
+  preparation?: string;
   heroPhoto: string | null;
   heroAlt: string | null;
   caption: string | null;
@@ -188,7 +190,7 @@ export type PublicTreatment = Readonly<{
 
 export type Projection = { ok: true; page: PublicTreatment; artifactDigest: string } | { ok: false; violations: Violation[] };
 
-const TEXT_FIELDS = ["name", "purpose", "performedBy", "downtime", "contraindications", "heroAlt", "caption"] as const;
+const TEXT_FIELDS = ["name", "purpose", "performedBy", "downtime", "contraindications", "preparation", "heroAlt", "caption"] as const;
 
 const optTrim = (v: string | null | undefined): string | null => {
   const t = v?.trim();
@@ -196,6 +198,10 @@ const optTrim = (v: string | null | undefined): string | null => {
 };
 
 // Canonical review artifact identity (shared 1:1 with SQL public._site_web_review_artifact_sha).
+// SP-13: `preparation` (catalog_versions.before_text / before_days) is intentionally NOT a line in this digest:
+// those clinical fields live on the immutable catalog version (0054) and require clinical approval in Master Layanan (0531),
+// while every public web review already requires clinical_reviewed_version = the active catalog version. Any change creates a new
+// catalog version that forces re-review, and existing approvals remain valid without rewriting the SQL digest or public_booking_* functions.
 export function computeArtifactDigest(
   s: Pick<
     TreatmentSource,
@@ -245,7 +251,7 @@ export function checkTreatment(s: TreatmentSource): Violation[] {
 
 /** The words of a page as staff read them beside a refusal. */
 export const FIELD_LABEL: Record<string, string> = { name: "Nama perawatan", purpose: "Tujuan tindakan", performedBy: "Dilakukan oleh", downtime: "Masa pemulihan", contraindications: "Kontraindikasi di katalog",
-  heroAlt: "Isi foto untuk pembaca layar", caption: "Keterangan foto", priceNote: "Catatan harga" };
+  preparation: "Petunjuk sebelum tindakan", heroAlt: "Isi foto untuk pembaca layar", caption: "Keterangan foto", priceNote: "Catatan harga" };
 /** Words the site may not carry, said while they are written and again when they are reviewed: publishing refuses the same ones (checkTreatment). */
 export const wordsRefused = (s: Pick<TreatmentSource, (typeof TEXT_FIELDS)[number] | "priceNote" | "publishPrice">): string[] =>
   [...TEXT_FIELDS, ...(s.publishPrice ? ["priceNote" as const] : [])].flatMap((f) => checkText(f, s[f])).map((v) => `${FIELD_LABEL[v.field] ?? v.field}: "${v.match.trim()}" (${RULE_LABEL[v.rule].toLowerCase()})`);
@@ -267,6 +273,7 @@ export function projectTreatment(s: TreatmentSource): Projection {
   const violations = checkTreatment(s);
   if (violations.length > 0) return { ok: false, violations };
   const sessions = s.sessions ? `${nf.format(s.sessions)} sesi${s.intervalDays ? `, jarak ${nf.format(s.intervalDays)} hari` : ""}` : null;
+  const preparation = s.preparation?.trim();
   const artifactDigest = computeArtifactDigest(s);
   return {
     ok: true,
@@ -280,6 +287,7 @@ export function projectTreatment(s: TreatmentSource): Projection {
       downtime: s.downtime?.trim() || null,
       sessions,
       contraindications: s.contraindications?.trim() || null,
+      ...(preparation ? { preparation } : {}),
       heroPhoto: s.heroPhoto ?? null,
       heroAlt: s.heroAlt?.trim() || null,
       caption: s.caption?.trim() || null,
@@ -329,7 +337,14 @@ export const CHECKLIST = [
 export function checklist(pages: { name: string; violations: Violation[] }[]) {
   return CHECKLIST.map((c) => {
     const failing = pages.flatMap((p) =>
-      p.violations.filter((v) => (c.rules as readonly RuleId[]).includes(v.rule)).map((v) => `${p.name} · ${v.message}`),
+      p.violations
+        .filter((v) => (c.rules as readonly RuleId[]).includes(v.rule))
+        .map((v) => {
+          const hint = v.field === "preparation" || v.field.endsWith(".preparation")
+            ? " Ubah di Petunjuk sebelum tindakan, Master Layanan."
+            : "";
+          return `${p.name} · ${v.message}${hint}`;
+        }),
     );
     return { id: c.id, label: c.label, pass: failing.length === 0, failing };
   });

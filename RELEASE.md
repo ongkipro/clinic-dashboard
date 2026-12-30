@@ -121,9 +121,17 @@ Last resort — database point-in-time restore (owner decision required, in writ
 
 ## Migrations in this release
 
-All of `drizzle/` from `0000_uuid_v7.sql` (667 files, `0000`–`0668`, some numbers unused, on 2026-12-30; `0662` to `0668` belong together), applied in order by `src/db/migrate.ts`
-from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0668_vendor_home_three_matters.sql` is
+All of `drizzle/` from `0000_uuid_v7.sql` (671 files, `0000`–`0672`, some numbers unused, on 2026-12-30; `0662` to `0668` belong together), applied in order by `src/db/migrate.ts`
+from `drizzle/meta/_journal.json`. At freeze, record the exact list with `ls drizzle/*.sql` and the journal's last entry here (`0672_report_speed.sql` is
 the last today).
+
+`0662` to `0668` were tried on 2026-12-30 on a filled local database (199,232 visits, synthetic data) with the previous application working beside them. No clinic row changed. Three conditions, all about `0667`, which locks `visits` completely:
+
+- Deploy at a quiet hour, with no long report, export or `pg_dump` running. While the migration waits for `visits` (up to 5 s a try), everything that touches `visits` waits too.
+- When `migrate` stops on `0667` with a lock timeout, run it again. `0662` to `0666` stay, `0667` was undone whole, and the previous application works at `0666`.
+- Expect a pause of about one second for somebody who checks a patient in at that moment.
+
+Not tried: the previous application on rows written by the new one (a rollback after use). `0672` builds 22 indexes; on the same data they took 0.13 s together, and writes to those tables wait that long.
 
 How they are applied, and what was measured on 2026-12-27 (local throwaway databases, synthetic data, nothing deployed):
 

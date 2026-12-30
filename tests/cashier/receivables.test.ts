@@ -34,6 +34,7 @@ import { addPrescriptionItem, confirmSelection, createPrescription, prepareDispe
 import { handOver } from "../support/hand-over";
 import { correctionSheet, correctMethod } from "../../src/modules/cashier/corrections/corrections";
 import { collectReceivable, convertToReceivable, payRefund, piutang, receivableSource, refundOptions, refundPicks, requestRefund, requestWriteOff, writeOffAsOwner } from "../../src/modules/cashier/receivables/receivables";
+import { setInstalmentSchedule } from "../../src/modules/packages/schedules/schedules";
 import { changeSetting } from "../../src/modules/settings/settings";
 import { mergePatients } from "../../src/modules/patients/merge/merge";
 import { blockersOf, finishTreatment, startTreatment } from "../../src/modules/treatment/treatment";
@@ -539,6 +540,34 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
     expect(await h.admin.query(`update invoice_lines set receivable_amount = 1 where id = $1`, [invLine]).then(() => "ok", (e) => e.message as string)).toMatch(/frozen/);
     expect(await why(as(FO, (db) => requestRefund(db, key(), invLine, { amount: 1_000, reason: "Sudah piutang" })))).toBe("ERR_VERSION_CONFLICT:line_on_receivable");
     // Piutang lists it with the collector; collected in two parts (EDC, then the balance).
+    const invNumber = (await h.admin.query(`select number from invoices where id = $1`, [inv])).rows[0].number as string;
+    const renderReceivable = async (p: P) => {
+      io.pool = app; io.rc = { kind: "ok", active: { context: await resolveContext(app, p.acc, { tenantId: p.tenantId, actingRole: p.role, activeBranchId: p.branch }), branches: [] } };
+      const { loadReceivable } = await import("../../src/app/(app)/piutang/data");
+      const loaded = await loadReceivable(rc.receivable_id);
+      const { default: Page } = await import("../../src/app/(app)/piutang/[receivableId]/page");
+      const body = (Page({ params: Promise.resolve({ receivableId: rc.receivable_id }) } as never) as ReactElement<{ children: ReactElement<{ children: ReactElement }> }>).props.children.props.children;
+      return { loaded, html: renderToStaticMarkup(await (body.type as (x: unknown) => Promise<ReactElement>)(body.props)) };
+    };
+    const foView = await renderReceivable(FO);
+    expect(foView.loaded.kind === "ok" ? foView.loaded.reminder?.text : null).toContain("Rp400.000");
+    expect(foView.loaded.kind === "ok" ? foView.loaded.reminder?.text : null).toContain(invNumber);
+    expect(foView.html).toContain("Teks pengingat");
+    expect(foView.html).toContain(invNumber);
+    // the text calls the agreed date a part when the schedule covers less than the debt, and the date of the whole when it covers all
+    const words = async () => { const v = await renderReceivable(FO); return v.loaded.kind === "ok" ? v.loaded.reminder?.text : null; };
+    for (const [amount, said] of [[100_000, "Cicilan terdekat yang disepakati"], [400_000, "Tanggal bayar yang disepakati"]] as const) {
+      const dueOn = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+      await as(FO, (db) => setInstalmentSchedule(db, key(), { receivableId: rc.receivable_id }, [{ dueOn, amount }]));
+      expect(await words(), said).toContain(said);
+    }
+    const dueOn = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    await as(FO, (db) => setInstalmentSchedule(db, key(), { receivableId: rc.receivable_id }, [{ dueOn, amount: 300_000 }]));
+    for (const p of [FIN, AU]) {
+      const v = await renderReceivable(p);
+      expect(v.loaded.kind === "ok" ? v.loaded.reminder : "bad", p.role).toBeNull();
+      expect(v.html, p.role).not.toContain("Teks pengingat");
+    }
     const list = await as(FO, (db) => piutang(db, null));
     const row = list.receivables.find((x) => x.id === rc.receivable_id)!;
     expect([row.open, row.bucket, row.state, row.collector]).toEqual([400_000, "0-30", "open", expect.stringMatching(/^Staf Piutang/)]);
@@ -547,10 +576,15 @@ describe("money scenario 3b and PR-15: a performed addition unpaid becomes a rec
     expect(await why(as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "edc", amount: 400_001, details: EDC })))).toBe("ERR_INVALID_INPUT:overpayment");
     const c1 = await as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "edc", amount: 150_000, details: EDC }));
     expect([c1.open, c1.number.startsWith("KW-")]).toEqual([250_000, true]);
+    // Rp300.000 of Rp400.000 was agreed and Rp150.000 is paid: the date asks for Rp150.000 more, not for the whole Rp250.000
+    expect(await words()).toContain("Cicilan terdekat yang disepakati");
     await h.admin.query(`select balance_post($1, $2, $3, 'from_refund', 250000, $4::jsonb, $5, $6, 'fo_cashier')`,
       [A.tenantId, s.pid, A.b1, JSON.stringify({ source_kind: "uji", source_id: key() }), `cr-${key()}`, FO.staffId]);
     const c2 = await as(FO, (db) => collectReceivable(db, key(), rc.receivable_id, { method: "balance", amount: 250_000 }));
     expect([c2.open, await balance(s.pid)]).toEqual([0, 0]); // the balance paid it
+    const paidView = await renderReceivable(FO);
+    expect(paidView.loaded.kind === "ok" ? paidView.loaded.reminder : "bad").toBeNull();
+    expect(paidView.html).not.toContain("Teks pengingat");
     // A collected receivable is not written off.
     expect(await why(as(OWN, (db) => writeOffAsOwner(db, key(), rc.receivable_id, "Sudah lunas dibayar pasien")))).toBe("ERR_VERSION_CONFLICT:receivable_settled");
     expect((await h.admin.query(`select state, collected_amount::int c from receivables where id = $1`, [rc.receivable_id])).rows[0]).toEqual({ state: "collected", c: 400_000 });

@@ -190,7 +190,7 @@ async function Body({ params, searchParams }: Props) {
       primaryAction={p.canEdit && !pending && !c?.pendingReview ? { label: "Ubah", icon: <Pencil />, href: `/layanan/${p.item.id}/ubah` } : undefined}
       sections={open.shown}
     >
-      {tabs.length > 1 && <LinkTabs as="nav" label="Bagian layanan" items={tabs.map((t) => ({ label: t.label, href: t === tabs[0] ? `/layanan/${p.item.id}` : `/layanan/${p.item.id}?tab=${t.id}`, active: t === open }))} />}
+      {tabs.length > 1 && <LinkTabs as="nav" label="Bagian layanan" fold={false} items={tabs.map((t) => ({ label: t.label, href: t === tabs[0] ? `/layanan/${p.item.id}` : `/layanan/${p.item.id}?tab=${t.id}`, active: t === open }))} />}
     </DetailPage>
   );
 }

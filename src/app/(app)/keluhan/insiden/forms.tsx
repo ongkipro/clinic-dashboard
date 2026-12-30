@@ -71,7 +71,7 @@ export function ReportForm({ ctx, branch, patients, now, from }: { ctx: Rendered
       </FormSection>
       {s.error && <FormNotice answer={s} />}
       <FormFoot>
-        <Button asChild variant="ghost"><Link href={listHref(ctx, branch)}>Batal</Link></Button>
+        <Button asChild variant="outline"><Link href={listHref(ctx, branch)}>Batal</Link></Button>
         <SubmitButton>Simpan Laporan</SubmitButton>
       </FormFoot>
     </form>

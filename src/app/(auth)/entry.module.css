@@ -54,6 +54,10 @@
   color: var(--on-tint);
   font-size: 0.8125rem; /* the initials of a clinic without a logo */
 }
+.markApp {
+  flex: none;
+  display: block;
+}
 .markLogo {
   flex: none;
   display: block;

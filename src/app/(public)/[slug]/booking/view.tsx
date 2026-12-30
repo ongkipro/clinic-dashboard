@@ -36,6 +36,7 @@ import {
   type WaLink,
   zoneLabel,
 } from "../../../../modules/public-site/booking/model";
+import { channelOf, keepChannel } from "../../../../modules/public-site/links";
 import { FollowChoice } from "./follow-choice";
 import { SubmitOnce } from "./submit-once";
 import { TurnstileWidget } from "./turnstile";
@@ -66,30 +67,35 @@ export function BookingUnavailable() {
   );
 }
 
-export type ContactLink = { href: string; label: string } | null; // WhatsApp, or tel: when the number is no WhatsApp number
+export type ContactLink = { href: string; label: string; number?: string } | null; // WhatsApp, or tel: when the number is no WhatsApp number
 export type ClosedBranch = { slug: string; name: string; view: BranchView | null; link: ContactLink }; // view null: the clinic keeps its addresses off its site
 
 function ContactButton({ link, main }: { link: NonNullable<ContactLink>; main: boolean }) {
   const wa = !link.href.startsWith("tel:");
   return (
     <a href={link.href} {...(wa ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={siteButton(main ? "default" : "outline", "min-h-[48px] justify-self-start")}>
-      {wa ? "Buat Janji lewat WhatsApp" : link.label}
+      {link.label}
     </a>
   );
 }
 
 // No code can be sent now (booking/open.ts): said at the start, with the way that does work. The branch she came for stands first.
-export function BookingClosed({ brand, branches }: { brand: string; branches: ClosedBranch[] }) {
+export function BookingClosed({ brand, branches, homeHref = "/" }: { brand: string; branches: ClosedBranch[]; homeHref?: string }) {
   const reachable = branches.some((b) => b.link);
   const main = branches.find((b) => b.link)?.slug; // one main button a page
   return (
     <div className={cn(WRAP, "grid min-w-0 gap-6 py-8 min-[700px]:gap-8 min-[700px]:py-12")} data-booking="closed">
       <div className="grid min-w-0 justify-items-start gap-3">
-        <BackLink href="/" to="Beranda" />
+        <BackLink href={homeHref} to="Beranda" />
         <h1>Buat Janji</h1>
         <p role="status" className="m-0 max-w-[68ch] text-[1.0625rem] leading-relaxed text-[var(--label)] [overflow-wrap:anywhere]">
           {`Booking online ${brand} belum dibuka. ${reachable ? "Buat janji langsung dengan klinik." : "Untuk membuat janji, datang langsung ke klinik."}`}
         </p>
+        {branches.some((b) => b.link && !b.link.href.startsWith("tel:")) && ( // a message to write only where WhatsApp opens
+          <p className="m-0 max-w-[68ch] text-[1rem] leading-relaxed text-[var(--label)] [overflow-wrap:anywhere]">
+            Kirim nama, nomor HP, hari, dan jam yang Anda inginkan. Janji Anda tercatat setelah klinik membalas dengan hari dan jamnya.
+          </p>
+        )}
       </div>
       <ul className="m-0 grid list-none gap-4 p-0 min-[900px]:grid-cols-2">
         {branches.map((b) => (
@@ -101,7 +107,12 @@ export function BookingClosed({ brand, branches }: { brand: string; branches: Cl
                 {b.view.today && <p className="m-0 font-semibold text-[var(--label)]">{b.view.today}{b.view.today.startsWith("Buka") ? ` ${b.view.zone}` : ""}</p>}
               </div>
             )}
-            {b.link && <ContactButton link={b.link} main={b.slug === main} />}
+            {b.link && (
+              <div className="grid min-w-0 justify-items-start gap-1">
+                <ContactButton link={b.link} main={b.slug === main} />
+                {b.link.number && !b.link.href.startsWith("tel:") && <p className={muted}>{`WhatsApp ${b.link.number}`}</p>}
+              </div>
+            )}
             {b.view?.map && <a href={b.view.map} target="_blank" rel="noopener noreferrer" className={TEXT_LINK}>Peta</a>}
             {b.view && <WeekHours branch={b.view} />}
           </li>
@@ -122,7 +133,7 @@ function BackLink({ href, to }: { href: string; to: string }) {
 
 /** The step before this one, with every choice so far; from the first step the clinic's home page. */
 function backOf(p: BookingViewProps): { href: string; to: string } {
-  if (p.step === 1) return { href: "/", to: "Beranda" };
+  if (p.step === 1) return { href: p.homeHref ?? keepChannel(channelOf(p.prefill.source))("/"), to: "Beranda" };
   const step = (p.step - 1) as Step;
   return { href: stepHref(p.actions.step1, p.prefill, { step, date: step > 1 ? p.chosenDate : null, slot: step > 1 ? p.chosenSlot : null }), to: STEPS[step - 1] };
 }
@@ -147,6 +158,7 @@ export type BookingViewState =
 export type BookingViewProps = {
   brand: string;
   whatsapp: string | null;
+  homeHref?: string;
   catalog: PublishedBookingCatalog;
   prefill: Prefill;
   step: Step;
@@ -426,12 +438,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
               {`${p.treatmentGone} belum bisa dipesan online.${p.wa ? " Tanya jadwalnya ke klinik lewat WhatsApp" : " Hubungi klinik untuk jadwalnya"}${p.catalog.treatments.length > 0 ? ", atau pilih layanan lain di bawah ini" : ""}.`}
             </p>
           )}
-          {p.catalog.treatments.length === 0 ? (
-            <p role="status" className={muted}>
-              Belum ada layanan yang bisa dijadwalkan secara online.
-              {p.wa ? " Hubungi klinik lewat WhatsApp untuk membuat janji." : ""}
-            </p>
-          ) : (
+          {p.catalog.treatments.length > 0 && (
             <fieldset className="m-0 grid gap-2.5 border-0 p-0 @min-[53rem]:grid-cols-2">
               <legend className="sr-only">Layanan</legend>
               {p.catalog.treatments.map((x) => {
@@ -705,7 +712,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
             </label>
           </div>
 
-          <p className={muted}>{otpSender(p.brand, p.whatsapp)}</p>
+          <p className={muted}>{otpSender(p.brand)}</p>
           {p.turnstileSiteKey && <TurnstileField siteKey={p.turnstileSiteKey} />}
           <p className={muted} data-privacy-notice="">
             Data Anda dipakai {p.brand} untuk mengatur janji dan mengirim pengingat.{" "}
@@ -726,7 +733,7 @@ function StepBody({ p }: { p: BookingViewProps }) {
           <form method="post" action={p.actions.step4} className={cn(siteCard, clear)} aria-labelledby="h-otp">
             <h2 id="h-otp">Masukkan kode OTP</h2>
             <p className="m-0 max-w-[68ch] text-[0.9375rem] leading-relaxed text-[var(--label-2)] [overflow-wrap:anywhere]">
-              {otpSender(p.brand, p.whatsapp, p.maskedPhone)}
+              {otpSender(p.brand, p.maskedPhone)}
             </p>
             <label className={label}>
               Kode 6 digit

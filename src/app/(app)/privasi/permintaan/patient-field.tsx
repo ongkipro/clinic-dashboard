@@ -7,7 +7,8 @@ import { patientLine } from "../../../../components/patients/label";
 import { patientSearchAction, type PatientSearchState } from "../../../../components/patients/search-action";
 import { PersonCell } from "../../../../components/templates/person";
 import { Button } from "../../../../components/ui/button";
-import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from "../../../../components/ui/form-styles";
+import { FIELD_HINT, FIELD_LABEL } from "../../../../components/ui/form-styles";
+import { SearchInput } from "../../../../components/ui/search-input";
 import { RefusalAlert } from "../../../../components/ui/refusal-alert";
 
 export type Picked = { id: string; name: string; line: string };
@@ -46,8 +47,8 @@ export function PatientField({ picked, onPick, help }: { picked: Picked | null; 
       <label htmlFor={id} className={FIELD_LABEL}>Cari pasien</label>
       <div className="grid min-w-0 gap-2 @[30rem]:grid-cols-[minmax(0,1fr)_auto]">
         {/* No name: the search text is never part of the form. Enter searches instead of sending the form. */}
-        <input ref={(el) => { box.current = el; focus(el); }} id={id} aria-describedby={help && `${id}-h`} defaultValue={s.q ?? ""} maxLength={80} autoComplete="off"
-          placeholder="Nama, No. RM, atau nomor HP" className={FIELD_INPUT}
+        <SearchInput ref={(el) => { box.current = el; focus(el); }} id={id} aria-describedby={help && `${id}-h`} defaultValue={s.q ?? ""} maxLength={80} autoComplete="off"
+          placeholder="Nama, No. RM, atau nomor HP"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); search(); } }} />
         <Button type="button" variant="outline" aria-disabled={pending || undefined} onClick={search}>{pending ? "Mencari…" : "Cari Pasien"}</Button>
       </div>

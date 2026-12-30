@@ -423,4 +423,29 @@ describe("words refused while they are written (AU-growth-vendor-9)", () => {
     expect(wordsRefused(note as never)).toEqual([]);
     expect(wordsRefused({ ...note, publishPrice: true } as never)[0]).toMatch(/^Catatan harga: /);
   });
+
+  it("SP-13: preparation is projected only when filled, linted by rules, and points to Master Layanan in checklist", () => {
+    const empty = projectTreatment(baseTreatment({ preparation: "   " }));
+    expect(empty.ok).toBe(true);
+    if (empty.ok) expect("preparation" in empty.page).toBe(false);
+
+    const filled = projectTreatment(baseTreatment({ preparation: "  Mulai 3 hari sebelumnya. Datang tanpa riasan.  " }));
+    expect(filled.ok).toBe(true);
+    if (filled.ok) expect(filled.page.preparation).toBe("Mulai 3 hari sebelumnya. Datang tanpa riasan.");
+
+    expect(wordsRefused({ ...s, preparation: "Hasil dijamin mulus." } as never)).toEqual([
+      'Petunjuk sebelum tindakan: "dijamin" (janji atau jaminan hasil)',
+    ]);
+
+    const bad = projectTreatment(baseTreatment({ preparation: "Hasil terbaik dijamin." }));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      const bareSummary = checklist([{ name: "Facial", violations: bad.violations }]);
+      const sup = bareSummary.find((c) => c.id === "superlatif")!;
+      expect(sup.pass).toBe(false);
+      expect(sup.failing.every((x) => x.endsWith(" Ubah di Petunjuk sebelum tindakan, Master Layanan."))).toBe(true);
+      const prefixed = checklist([{ name: "facial", violations: bad.violations.map((v) => ({ ...v, field: `facial.${v.field}` })) }]);
+      expect(prefixed.find((c) => c.id === "superlatif")!.failing[0]).toContain(" Ubah di Petunjuk sebelum tindakan, Master Layanan.");
+    }
+  });
 });

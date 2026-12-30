@@ -13,7 +13,7 @@ import { LoadingList, SuccessNotice } from "../../../../../components/ui/states"
 import { FOR } from "../../../pembelian/labels";
 import { READERS, loadExpense } from "../data";
 import { ReverseForm } from "../forms";
-import { day, FUNDING, PAYABLE, ROLE, rp } from "../labels";
+import { day, PAYABLE, ROLE, rp, SOURCE } from "../labels";
 
 export const metadata: Metadata = { title: "Biaya" };
 const button = cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto min-h-8 justify-self-start gap-1.5 whitespace-normal no-underline");
@@ -33,7 +33,7 @@ async function Body({ params, searchParams }: { params: Promise<{ id: string }>;
   const canReverse = d.d.can_reverse && e.state === "recorded" && (!e.payable || (e.payable.paid === 0 && e.payable.credited === 0));
   const facts: [string, string][] = [
     ["Tanggal", day(e.business_date)], ["Cabang", e.branch.name], ["Kategori", e.category.name], ["Jumlah", rp(Number(e.amount))],
-    ["Sumber dana", FUNDING[e.funding]], ["Keterangan", e.description], ["Dicatat oleh", [e.recorded_by, ROLE[e.recorded_as] ?? e.recorded_as].filter(Boolean).join(" · ")],
+    ["Sumber dana", SOURCE[e.funding]], ["Keterangan", e.description], ["Dicatat oleh", [e.recorded_by, ROLE[e.recorded_as] ?? e.recorded_as].filter(Boolean).join(" · ")],
   ];
   if (e.supplier) facts.splice(5, 0, ["Pemasok", e.supplier.name]);
   return (

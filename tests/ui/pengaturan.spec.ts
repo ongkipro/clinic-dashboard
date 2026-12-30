@@ -188,8 +188,8 @@ async function run() {
     await rem.getByRole("button", { name: "Simpan" }).click();
     await rem.getByText("Tanggal berlaku tidak boleh di masa lalu.").waitFor();
     const keptTyped = { h1: await rem.getByLabel("Sehari sebelum jadwal, pukul").inputValue(), effective: await rem.locator("input[type=hidden][name=effective]").inputValue() };
-    flow.push(["HYG-AUDIT-87: a refused save keeps the typed time and the typed date", keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05"]);
-    if (!(keptTyped.h1 === "08:00" && keptTyped.effective === "2026-01-05")) flow.push(["HYG-AUDIT-87 pengaturan (detail)", keptTyped]);
+    flow.push(["HYG-AUDIT-87: a refused save keeps the typed time and the typed date", keptTyped.h1 === "08.00" && keptTyped.effective === "2026-01-05"]);
+    if (!(keptTyped.h1 === "08.00" && keptTyped.effective === "2026-01-05")) flow.push(["HYG-AUDIT-87 pengaturan (detail)", keptTyped]);
     await rem.getByLabel("Berlaku mulai").fill("");
     await rem.getByRole("button", { name: "Simpan" }).click();
     await rem.getByText("Riwayat (1)").waitFor();

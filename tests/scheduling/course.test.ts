@@ -6,6 +6,7 @@ import { publish } from "../../src/modules/catalog/catalog";
 import { cancelAppointmentShown } from "../../src/modules/scheduling/appointments/appointments";
 import { addClosure, setHours, setServices, upsertRoom } from "../../src/modules/org/branches/branches";
 import { book, slots } from "../../src/modules/scheduling/booking/booking";
+import { patientAhead } from "../../src/modules/scheduling/booking/ahead";
 import { bookCourse, courseSources, proposeCourse, type Source } from "../../src/modules/scheduling/course/course";
 import { type CourseStart, nearest, pickDay, weekdayOf } from "../../src/modules/scheduling/course/pick";
 import { addFriend, friendTimes } from "../../src/modules/scheduling/friends/friends";
@@ -241,5 +242,51 @@ describe("friends at the same hour", () => {
     const v = await q(`select patient_id from visits where id = any($1::uuid[])`, [one.visitIds]);
     expect(v.map((x) => x.patient_id).sort()).toEqual([a.pid, b].sort());
     expect(await why(on(w.FO, (db) => checkIn(db, key(), a.id)))).toMatch(/^ERR_/);
+  });
+});
+
+describe("patientAhead: visits across branches and open packages", () => {
+  it("hides other-branch details from branch FO, shows both to Central CS, includes package left/lastDay, and rejects other clinics", async () => {
+    const all = [0, 1, 2, 3, 4, 5, 6];
+    await w.as(w.OWN, (db) => setHours(db, w.A.b2, all.map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" }))));
+    await w.as(w.OWN, (db) => setServices(db, w.A.b2, [w.facial]));
+    await w.as(w.OWN, (db) => setWeek(db, w.A.b2, D(42), [w.DOC.staffId], [
+      { staffId: w.DOC.staffId, date: D(45), starts: "19:00", ends: "22:00", kind: "work" as const },
+    ]));
+    const a = await sold("Pasien Depan");
+    const row = await w.pkgRow(a.pkg);
+    const b1Start = at(D(44), "09:00");
+    const b2Start = new Date(`${D(45)}T19:00:00+08:00`);
+    const ap1 = (await on(w.FO, (db) => book(db, key(), { branchId: w.A.b1, patientId: a.pid, versionId: w.facialV, startsAt: b1Start, staffId: w.DOC.staffId, channel: "phone" }))).appointmentId;
+    const ap2 = (await on(w.FO2, (db) => book(db, key(), { branchId: w.A.b2, patientId: a.pid, versionId: w.facialV, startsAt: b2Start, staffId: w.DOC.staffId, channel: "phone" }))).appointmentId;
+
+    const fo = await on(w.FO, (db) => patientAhead(db, w.A.b1, a.pid));
+    expect(fo.visits).toHaveLength(2);
+    expect(fo.visits[0]).toMatchObject({ id: ap1, startsAt: b1Start, timezone: "Asia/Jakarta", branch: "PK1", service: "Facial Paket", state: "booked" });
+    expect(fo.visits[1]).toEqual({ id: ap2, startsAt: b2Start, timezone: null, branch: null, service: null, performer: null, state: null });
+    expect(fo.packages).toMatchObject([{ kind: "package", id: a.pkg, left: 5, lastDay: row.last_day }]);
+
+    const cs = await on(CS, (db) => patientAhead(db, w.A.b1, a.pid));
+    expect(cs.visits).toHaveLength(2);
+    expect(cs.visits[0]).toMatchObject({ id: ap1, branch: "PK1", service: "Facial Paket", state: "booked", timezone: "Asia/Jakarta" });
+    expect(cs.visits[1]).toMatchObject({ id: ap2, branch: "PK2", service: "Facial Paket", state: "booked", timezone: "Asia/Makassar" });
+
+    expect(await why(w.as(w.BOWN, (db) => patientAhead(db, w.B.b1, a.pid)))).toMatch(/^ERR_NOT_FOUND/);
+  });
+  it("an appointment after the twenty that patient_next_appointments gives still shows, with its branch, and never as one of another branch", async () => {
+    const pid = await w.patient(w.A, w.A.b1, "Pasien Banyak Janji");
+    const made: string[] = [];
+    for (let k = 14; k < 56 && made.length < 22; k++) {
+      const date = D(k);
+      const s = await on(w.FO, (db) => slots(db, { branchId: w.A.b1, versionId: w.facialV, date, staffId: w.DOC.staffId }));
+      if (s.length > 0) made.push((await on(w.FO, (db) => book(db, key(), { branchId: w.A.b1, patientId: pid, versionId: w.facialV, startsAt: s[s.length - 1].startsAt, staffId: w.DOC.staffId, channel: "phone" }))).appointmentId);
+    }
+    expect(made).toHaveLength(22);
+    const { visits } = await on(w.FO, (db) => patientAhead(db, w.A.b1, pid));
+    expect(visits.map((v) => v.id)).toEqual(made);
+    expect(visits.map((v) => [v.branch, v.timezone, v.state])).toEqual(made.map(() => ["PK1", TZ, "booked"]));
+    // the patient came early: here now, so no longer ahead
+    await q(`update appointments set state = 'arrived', state_changed_at = clock_timestamp(), state_changed_by = $2 where id = $1`, [made[21], w.FO.staffId]);
+    expect((await on(w.FO, (db) => patientAhead(db, w.A.b1, pid))).visits).toHaveLength(21);
   });
 });

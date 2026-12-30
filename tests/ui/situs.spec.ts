@@ -280,7 +280,7 @@ async function run() {
       const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
       return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
     };
-    const row = (title: string) => ap.locator(`main:visible form:has(h3:text-is("${title}"))`);
+    const row = (title: string) => ap.locator(`main:visible [role=group]:has(h3:text-is("${title}"))`);
     const answer = async (title: string) => { const st = row(title).locator("[data-slot=form-error], [data-slot=form-ok]").first(); await st.waitFor({ timeout: 20_000 }); return (await st.innerText()).trim(); };
     const pick = async (title: string, file: { name: string; mimeType: string; buffer: Buffer }) => {
       await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
@@ -334,7 +334,7 @@ async function run() {
     await appPage.screenshot({ path: `${OUT}/w18-media-refusal-size-1440.png`, fullPage: true });
     await ap.unroute("**/situs");
     await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
-    const marks = await ap.evaluate(() => [...document.querySelectorAll("main form h3 + span")].map((e) => e.textContent), null);
+    const marks = await ap.evaluate(() => [...document.querySelectorAll("main [role=group] h3 + span")].map((e) => e.textContent), null);
     flow.push(["refusals stored nothing: Foto Utama and Logo still \"Belum ada\"", JSON.stringify(marks) === JSON.stringify(["Belum ada", "Belum ada"])]);
 
     // Upload the hero photo and the logo, then publish.
@@ -346,7 +346,7 @@ async function run() {
       flow.push([`upload: ${title} saved`, (await answer(title)) === ok]);
     }
     await ap.goto(`${APP_BASE}/situs`, { waitUntil: "networkidle" });
-    const marks2 = await ap.evaluate(() => [...document.querySelectorAll("main form h3 + span")].map((e) => e.textContent), null);
+    const marks2 = await ap.evaluate(() => [...document.querySelectorAll("main [role=group] h3 + span")].map((e) => e.textContent), null);
     flow.push(["after upload: Foto Utama and Logo \"Terpasang\"", JSON.stringify(marks2) === JSON.stringify(["Terpasang", "Terpasang"])]);
     for (const w of [390, 820, 1180, 1440]) await checkLayout(appPage, "app-situs-media", w);
     await checkLayout(appPage, "app-situs-media", 390, 2);

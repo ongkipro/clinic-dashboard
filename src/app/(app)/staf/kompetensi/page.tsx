@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { ItemCell, PersonCell } from "../../../../components/templates/person";
 import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
+import { Notice } from "../../../../components/ui/notice";
 import { LoadingList } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import type { CompetenceDoctor } from "../../../../modules/safety/delegation";
@@ -40,11 +41,13 @@ async function Body() {
   return (
     <ListPage noun="dokter" as="section" title={TITLE} subtitle="Mengingatkan surat yang hampir habis, tidak menghentikan pelayanan."
       toolbar={o.shared_heads.length > 0 && (
-        <section aria-label="Penanggung Jawab Klinik di lebih dari satu cabang" className="grid min-w-0 gap-2 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm">
-          <h2 className="m-0 text-sm font-semibold text-warning">Satu orang memimpin lebih dari satu cabang</h2>
-          <ul className="m-0 grid list-none gap-1 p-0">{o.shared_heads.map((x) => <li key={x.name} className="[overflow-wrap:anywhere]">{`${x.name}: ${x.branches.join(", ")}`}</li>)}</ul>
-          <p className="m-0">Setiap cabang perlu Penanggung Jawab Klinik sendiri. Ubah perannya di <Link href="/staf" className="font-medium text-primary underline underline-offset-2">Data Staf</Link>.</p>
-        </section>
+        <Notice tone="note" role="region" aria-label="Penanggung Jawab Klinik di lebih dari satu cabang">
+          <div className="grid min-w-0 gap-2 font-normal text-foreground">
+            <h2 className="m-0 text-sm font-semibold">Satu orang memimpin lebih dari satu cabang</h2>
+            <ul className="m-0 grid list-none gap-1 p-0">{o.shared_heads.map((x) => <li key={x.name} className="[overflow-wrap:anywhere]">{`${x.name}: ${x.branches.join(", ")}`}</li>)}</ul>
+            <p className="m-0">Setiap cabang perlu Penanggung Jawab Klinik sendiri. Ubah perannya di <Link href="/staf" className="font-medium text-primary underline underline-offset-2">Data Staf</Link>.</p>
+          </div>
+        </Notice>
       )}
       state={o.doctors.length === 0 ? { kind: "empty", message: "Belum ada dokter di klinik atau cabang ini." } : { kind: "rows" }}>
       <TableOrRows from="48em" label="Daftar dokter" rows={o.doctors} rowKey={(x) => x.staff_id} columns={[

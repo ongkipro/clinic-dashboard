@@ -2,14 +2,19 @@
 // The Ajukan Demo form (HYG-AUDIT-94, RES2 §3.3.4). A plain POST form to /api/v1/site/ajukan-demo, so it works without JavaScript
 // (the endpoint answers with a 303 back to the page). After hydration it sends the same urlencoded body with fetch and asks for
 // JSON, so a refused field keeps everything typed: the message stands at the field, which gets focus. Each answer re-renders the
-// Turnstile widget, because the server spends a token when it checks it. Success loads the thank-you state in place of the form.
+// Turnstile widget, because the server spends a token when it checks it. Success keeps the submitted WhatsApp number in page memory
+// only (never in the URL, cookies or storage), updates the address bar to ?terkirim=1 via replaceState so a reload lands on the
+// server thank-you state, and shows SentCard while keeping the form mounted. "Perbaiki Nomor" reopens the form with a fresh Turnstile
+// widget and a hidden nomor_lama field so a correction submits a new application whose notes carry the last four digits of the
+// previous number (read as "Catatan pemohon" in Konsol Vendor, and removed when cleared).
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { NativeSelect } from "../../../components/ui/native-select";
 import { SITE_API } from "../../../lib/hosts";
-import { BRANCH_BANDS, BRANCH_LABEL, DEMO_ROLES, ROLE_LABEL } from "../../../modules/vendor/demo/labels";
+import { formatPhone } from "../../../lib/phone";
+import { BRANCH_BANDS, BRANCH_LABEL, DEMO_ROLES, ROLE_LABEL, waNumber } from "../../../modules/vendor/demo/labels";
 import { TurnstileWidget } from "../../(public)/[slug]/booking/turnstile";
-import { CARD, LINKS, PRIMARY, SITE_PRIVACY_VERSION } from "../_site";
+import { CARD, LINKS, PRIMARY, SECONDARY, SITE_PRIVACY_VERSION } from "../_site";
 
 export type Galat = "verifikasi" | "versi" | "data" | "batas" | "gagal";
 export type FormError = { galat: Galat | "putus"; kolom: string | null } | null; // "putus": no answer came, only ever set in the browser
@@ -64,12 +69,39 @@ function Field({ id, label, optional, help, alert, children }: { id: string; lab
   );
 }
 
-export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial: FormError }) {
+export function SentCard({ number, scene, onFix, headingRef }: { number: string; scene: ReactNode; onFix?: () => void; headingRef?: RefObject<HTMLHeadingElement | null> }) {
+  return (
+    <div className={`${CARD} grid min-w-0 gap-5`}>
+      {scene}
+      <h2 ref={headingRef} tabIndex={-1} className="m-0 scroll-mt-28 text-[clamp(1.375rem,7vw,1.75rem)] font-bold leading-tight tracking-tight">
+        Terima kasih, pengajuan Anda sudah kami terima
+      </h2>
+      <p className="m-0 leading-relaxed text-[var(--label-2)]">
+        Kami akan menghubungi {formatPhone(number)} lewat WhatsApp. Bila nomornya salah, perbaiki sekarang.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={onFix} className={`${SECONDARY} cursor-pointer`}>
+          Perbaiki Nomor
+        </button>
+        <a href={LINKS.home} className={SECONDARY}>
+          Kembali ke Beranda
+        </a>
+      </div>
+    </div>
+  );
+}
+
+export function DemoForm({ siteKey, initial, scene }: { siteKey: string | null; initial: FormError; scene: ReactNode }) {
   const formRef = useRef<HTMLFormElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState<FormError>(initial);
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
+  const [sent, setSent] = useState<string | null>(null);
+  const [fixing, setFixing] = useState(false);
+
+  const showingCard = sent !== null && !fixing;
 
   // After a refused send, the refused field takes focus; any other refusal moves focus to the message.
   useEffect(() => {
@@ -78,6 +110,18 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
     if (el instanceof HTMLElement) el.focus();
     else alertRef.current?.focus();
   }, [error, round]);
+
+  // Focus the thank-you heading each time the card appears; never on first load.
+  useEffect(() => {
+    if (showingCard) headingRef.current?.focus();
+  }, [showingCard]);
+
+  // Move focus to the WhatsApp field after React un-hides the form.
+  useEffect(() => {
+    if (!fixing) return;
+    const el = formRef.current?.elements.namedItem("whatsapp");
+    if (el instanceof HTMLElement) el.focus();
+  }, [fixing]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -90,8 +134,11 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
       const res = await fetch(form.action, { method: "POST", headers: { accept: "application/json" }, body });
       const json = (await res.json().catch(() => null)) as { ok?: boolean; galat?: Galat; kolom?: string } | null;
       if (json?.ok) {
-        // A full load (the site never navigates on the client) that replaces the filled form in the history, so Back cannot send it twice.
-        window.location.replace(`${LINKS.demo}?terkirim=1`);
+        setError(null);
+        setSent(waNumber(body.get("whatsapp") ?? ""));
+        setFixing(false);
+        setBusy(false);
+        window.history.replaceState(window.history.state, "", `${LINKS.demo}?terkirim=1`);
         return;
       }
       if (json?.galat) next = { galat: json.galat, kolom: json.kolom ?? null };
@@ -101,6 +148,11 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
     setError(next);
     setRound((r) => r + 1);
     setBusy(false);
+  }
+
+  function startFixing() {
+    setFixing(true);
+    setRound((r) => r + 1);
   }
 
   // The refused field is marked and points at the message; help text stays its description.
@@ -126,9 +178,25 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
   );
 
   return (
-    <form ref={formRef} method="post" action={SITE_API} onSubmit={submit} className={`${CARD} grid min-w-0 gap-5`}>
-      {/* The privacy policy version this page shows: the endpoint refuses another one, so the consent is stored with the version read. */}
-      <input type="hidden" name="versi" value={SITE_PRIVACY_VERSION} />
+    <div className="min-w-0">
+      {showingCard && <SentCard number={sent} scene={scene} onFix={startFixing} headingRef={headingRef} />}
+      <div hidden={showingCard} className="grid min-w-0 gap-4">
+        {fixing && sent && (
+          <div className={`${CARD} grid min-w-0 gap-3`}>
+            <p className="m-0 leading-relaxed text-[var(--label)]">
+              Pengajuan Anda sudah kami terima dengan nomor {formatPhone(sent)}. Perbaiki nomor WhatsApp di formulir ini, lalu kirim lagi.
+            </p>
+            <div>
+              <button type="button" aria-disabled={busy || undefined} onClick={() => { if (busy) return; setError(null); setFixing(false); }} className={`${SECONDARY} cursor-pointer`}>
+                Nomornya Sudah Benar
+              </button>
+            </div>
+          </div>
+        )}
+        <form ref={formRef} method="post" action={SITE_API} onSubmit={submit} className={`${CARD} grid min-w-0 gap-5`}>
+          {/* The privacy policy version this page shows: the endpoint refuses another one, so the consent is stored with the version read. */}
+          <input type="hidden" name="versi" value={SITE_PRIVACY_VERSION} />
+          {fixing && sent && <input type="hidden" name="nomor_lama" value={sent} />}
       <div className="rounded-[var(--radius-field)] bg-[var(--warning-soft)] px-4 py-3 text-[1rem] leading-relaxed">
         <p className="m-0 flex items-start gap-2 font-semibold text-[var(--label)]">
           <TriangleAlert aria-hidden="true" className="mt-[0.28em] size-4 shrink-0 text-[var(--warning)]" />
@@ -227,6 +295,8 @@ export function DemoForm({ siteKey, initial }: { siteKey: string | null; initial
           {busy ? "Mengirim…" : "Kirim Pengajuan"}
         </button>
       </div>
-    </form>
+        </form>
+      </div>
+    </div>
   );
 }

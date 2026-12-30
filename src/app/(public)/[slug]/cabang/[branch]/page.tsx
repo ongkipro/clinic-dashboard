@@ -18,10 +18,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return pageMeta(dto, `/cabang/${branch}`, pageWords(page.input).branch(dto.branches.find((b) => b.slug === branch)!));
 }
 
-export default async function Page({ params }: { params: Promise<{ slug: string; branch: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ slug: string; branch: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const { slug, branch } = await params;
-  const page = await loadPage(slug, { page: "branch", slug: branch });
+  const [{ slug, branch }, sp] = [await params, searchParams ? await searchParams : undefined];
+  const page = await loadPage(slug, { page: "branch", slug: branch }, sp?.sumber);
   if (!page) notFound();
   const { dto } = page.site;
   return <DrawnPage {...page} ld={branchLd(dto, dto.branches.find((b) => b.slug === branch)!, await urlOf(slug))} pixel={`/cabang/${branch}`} />;

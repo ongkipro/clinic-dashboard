@@ -50,7 +50,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     <ListPage noun="tindakan atau produk" title={TITLE} back={BACK} subtitle={`Keluhan yang dilaporkan pada ${monthName(month)} di ${p.branch.name}, per tindakan, produk, dan batch.`}
       exportHref={r.total > 0 ? `${PATH}/ekspor?bulan=${month}&cabang=${p.branch.id}` : undefined}
       branch={<>
-        <DateSteps prev={to(monthStep(month, -1))} next={to(monthStep(month, 1))}>{monthName(month)}</DateSteps>
+        <DateSteps prev={to(monthStep(month, -1))} next={to(monthStep(month, 1))} pick={{ by: "month", at: month, min: "2020-01", max: p.today.slice(0, 7), href: `${PATH}?bulan=TANGGAL${bq}` }}>{monthName(month)}</DateSteps>
         <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path={PATH} keep={{ bulan: month }} />
       </>}
       figures={r.total > 0 ? <KpiRow items={[

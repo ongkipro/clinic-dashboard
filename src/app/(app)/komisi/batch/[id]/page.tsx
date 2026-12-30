@@ -1,6 +1,6 @@
 // One commission batch (UX-16): per-recipient lines with contribution types, gross, adjustments, carry-forward in/out and net payable;
 // Ajukan Persetujuan (finance, after the closing day), Setujui Batch in Persetujuan (owner, not the requester), Tandai Dibayar (finance),
-// Ekspor per penerima (CSV, once submitted). No patient data.
+// Ekspor per penerima (CSV, once submitted). No patient data on this page (each name opens /rincian/[staf], which shows the record number).
 import { cn } from "cn";
 import { Banknote, Download, HandCoins, ListChecks, Percent, ReceiptText } from "lucide-react";
 import type { Metadata } from "next";
@@ -13,13 +13,14 @@ import { PersonCell } from "../../../../../components/templates/person";
 import { DetailPage, ListPage } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { FormNotice } from "../../../../../components/ui/form-notice";
+import { Notice } from "../../../../../components/ui/notice";
 import { LoadingList, SuccessNotice } from "../../../../../components/ui/states";
 import type { BatchBranch, BatchLine, TaxCorrection } from "../../../../../modules/commission/commission";
 import { LIMIT_REACHED } from "../../../keuangan/export-refusal";
 import { BATCH_READERS, loadBatch } from "../../data";
 import { MarkPaidForm, SubmitBatchForm } from "../../forms";
 import { SETTLED } from "../../slip-rows";
-import { BATCH, closes, day, METHOD, month, overdue, rp, TYPE } from "../../labels";
+import { BATCH, closes, day, HALF, METHOD, month, overdue, rp, TYPE } from "../../labels";
 
 export const metadata: Metadata = { title: "Batch Komisi" };
 const muted = "m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]";
@@ -30,8 +31,8 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<str
 const sum = (lines: BatchLine[], of: (l: BatchLine) => number) => lines.reduce((s, l) => s + of(l), 0);
 // The amounts of a line in the order they add up. Since 0269: komisi + penurunan + potongan utang lama = dibayarkan, and beside it what is still owed.
 // A batch from before it: komisi + penyesuaian + bawaan bulan lalu (shown negative) + dibawa ke bulan berikutnya = dibayarkan. A part that is zero for every recipient has no column, and without any part the commission is the payment, so it stands once.
-// slip: the address of a person's slip, once the batch is paid (0278). With tax recorded the payment is shown before tax, the tax and what was received.
-function columns(lines: BatchLine[], slip?: (staff: string) => string): [DataColumn<BatchLine>, ...DataColumn<BatchLine>[]] {
+// batchId: every recipient links to their per-person breakdown (/komisi/batch/<id>/rincian/<staff>); the slip stands one step further when paid. With tax recorded the payment is shown before tax, the tax and what was received.
+function columns(lines: BatchLine[], batchId: string): [DataColumn<BatchLine>, ...DataColumn<BatchLine>[]] {
   const part = (id: string, label: string, of: (l: BatchLine) => number): DataColumn<BatchLine>[] =>
     lines.some((l) => of(l) !== 0) ? [{ id, label, numeric: true, cell: (l) => rp(of(l)), total: rp(sum(lines, of)) }] : [];
   const now = lines.every((l) => l.recovered !== null);
@@ -43,7 +44,7 @@ function columns(lines: BatchLine[], slip?: (staff: string) => string): [DataCol
     ...part("bawaan-keluar", "Dibawa ke bulan berikutnya", (l) => Number(l.carry_forward_out)),
   ];
   return [
-    { id: "penerima", label: "Penerima", cell: (l) => <PersonCell name={l.staff} staffId={l.staff_id} href={slip?.(l.staff_id)} detail={slip && "Lihat slip"} /> },
+    { id: "penerima", label: "Penerima", cell: (l) => <PersonCell name={l.staff} staffId={l.staff_id} href={`/komisi/batch/${batchId}/rincian/${l.staff_id}`} detail="Lihat rincian" /> },
     { id: "jenis", label: "Jenis kontribusi", cell: (l) => l.types.map((t) => TYPE[t]).join(", ") || (now ? "Belum ada komisi bulan ini" : "Bawaan dari bulan sebelumnya") },
     ...(parts.length > 0 ? [{ id: "komisi", label: "Komisi", numeric: true, cell: (l: BatchLine) => rp(Number(l.gross)), total: rp(sum(lines, (l) => Number(l.gross))) }] : []),
     ...parts,
@@ -67,7 +68,6 @@ const corrections: [DataColumn<TaxCorrection>, ...DataColumn<TaxCorrection>[]] =
   { id: "selisih", label: "Selisihnya", cell: (x) => SETTLED[x.method](Number(x.amount) > 0) }, { id: "nilai", label: "Pajak", numeric: true, cell: (x) => `${Number(x.amount) > 0 ? "+" : ""}${rp(Number(x.amount))}` },
   { id: "menjadi", label: "Menjadi", numeric: true, cell: (x) => rp(Number(x.withheld_after)) },
 ];
-const HALF = "Utang lama dipotong paling banyak setengah dari komisi bulan itu. Sisanya dibawa ke batch berikutnya.";
 // Question 49 (PP 36/2021 Pasal 63(3), 65): of an employee all deductions of one payment together stay within half, also those in payroll, and a debt needs a
 // written agreement. set_off (the same money earned again) can bring the batch itself above half; it is said by name, never changed here.
 const over = (l: BatchLine) => 2 * Number(l.recovered) > Number(l.gross) - Number(l.lowered);
@@ -76,11 +76,13 @@ function DebtNotes({ lines, debt }: { lines: BatchLine[]; debt: { employees: str
   const names = (ids: string[]) => lines.filter((l) => ids.includes(l.staff_id)).map((l) => l.staff).join(", ");
   const high = debt.employees.filter((id) => lines.some((l) => l.staff_id === id && over(l)));
   return (
-    <section aria-label="Potongan utang pegawai" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] bg-warning-soft px-4 py-3 text-sm text-warning [overflow-wrap:anywhere]">
-      <p className="m-0">Untuk pegawai, semua potongan sekali bayar paling banyak setengah upahnya. Potongan lewat gaji ikut dihitung.</p>
-      {debt.missing.length > 0 && <p className="m-0"><strong className="font-medium">Kesepakatan tertulis belum dicatat: </strong>{`${names(debt.missing)}. Owner atau Admin Pusat mencatatnya di Staf, bagian Status Kerja.`}</p>}
-      {high.length > 0 && <p className="m-0"><strong className="font-medium">Potongan lebih dari setengah: </strong>{`${names(high)}, karena komisi yang sama dihitung ulang bulan ini. Jangan potong lagi lewat gaji.`}</p>}
-    </section>
+    <Notice tone="todo" role="region" aria-label="Potongan utang pegawai">
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
+        <p className="m-0">Untuk pegawai, semua potongan sekali bayar paling banyak setengah upahnya. Potongan lewat gaji ikut dihitung.</p>
+        {debt.missing.length > 0 && <p className="m-0"><strong className="font-medium">Kesepakatan tertulis belum dicatat: </strong>{`${names(debt.missing)}. Owner atau Admin Pusat mencatatnya di Staf, bagian Status Kerja.`}</p>}
+        {high.length > 0 && <p className="m-0"><strong className="font-medium">Potongan lebih dari setengah: </strong>{`${names(high)}, karena komisi yang sama dihitung ulang bulan ini. Jangan potong lagi lewat gaji.`}</p>}
+      </div>
+    </Notice>
   );
 }
 
@@ -94,7 +96,7 @@ async function Body({ params, searchParams }: Props) {
   const { batch: b, branches, preview } = d.d;
   const lines = preview.length > 0 ? preview : d.d.lines; // a draft as it stands now
   const until = closes(b.period_end);
-  const cols = columns(lines, b.state === "paid" ? (staff) => `/komisi/batch/${b.id}/slip/${staff}` : undefined); // with the parts of the amount a table needs 896 px, or Dibayarkan (the last column) is out of view
+  const cols = columns(lines, b.id); // with the parts of the amount a table needs 896 px, or Dibayarkan (the last column) is out of view
   // What happens next and by whom. "Langkah berikutnya", not "Tindakan": in this app "Tindakan" is a treatment.
   const step = d.d.can_submit ? <SubmitBatchForm ctx={d.ctx} batch={b.id} seen={d.d.seen ?? ""} payOn={sum(lines, (l) => Number(l.net_payable)) > 0 ? d.d.window : null} />
     : d.d.can_pay && d.sheet && d.sheet.state !== "paid" // 0500: paid with the sheet, never beside it

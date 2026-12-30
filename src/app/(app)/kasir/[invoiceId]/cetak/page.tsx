@@ -12,6 +12,7 @@ import { loadBillPrint } from "../../data";
 import { link, Main, NotOkState } from "../../frame";
 import { payState, rp } from "../../labels";
 import { ZONE } from "../../../hari-ini/labels";
+import { branchContact, withPhone } from "../../../ruang/clinic-phone";
 
 export const metadata: Metadata = { title: "Cetak Tagihan · Kasir" };
 
@@ -40,11 +41,12 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
   const sum = (label: string, value: number, strong = false) => (
     <tr><td colSpan={3}>{strong ? <strong>{label}</strong> : label}</td><td data-number>{strong ? <strong>{rp(value)}</strong> : rp(value)}</td></tr>
   );
+  const contact = await branchContact(i.branch.id);
   return (
     <>
       <PageTitle title="Cetak Tagihan" status={st} back={back} subtitle={i.number ?? undefined} actionSlot={<PrintButton />} />
       {d.tax && !d.tax.address && <FormNotice answer={{ error: "Alamat terdaftar PT belum diisi. Owner mengisinya di Pengaturan, bagian Pajak." }} />}
-      <PrintDocument clinic={d.clinic} legal={d.legal} registered={d.tax} branch={i.branch.name} address={d.address} title={`Tagihan ${i.number ?? ""}`.trim()} printedBy={d.by} printedAt={at(new Date())}>
+      <PrintDocument clinic={d.clinic} legal={d.legal} registered={d.tax} branch={i.branch.name} address={withPhone(d.address, contact?.phone)} title={`Tagihan ${i.number ?? ""}`.trim()} printedBy={d.by} printedAt={at(new Date())}>
         <p><strong>{paid > 0 ? `Baru dibayar ${rp(paid)}, sisa ${rp(i.outstanding)}` : "Belum dibayar"}</strong></p>
         <p>{i.patient ? `Pasien: ${i.patient.name ?? "Pasien"} (${i.patient.mrn})` : "Penjualan langsung"}</p>
         {i.issued_at && <p>{`Tanggal tagihan: ${at(i.issued_at)}`}</p>}

@@ -11,6 +11,7 @@ import { TitleTabsProvider } from "../../components/templates/title-tabs";
 import { ActivityReport } from "../../components/shell/activity";
 import { AttendanceReminder } from "../../components/shell/attendance-reminder";
 import { Going } from "../../components/shell/going";
+import { ClinicAccent, ClinicLogoProvider } from "../../components/clinic-logo";
 import { StaffPhotos } from "../../components/photo";
 import { loadShell } from "../../components/shell/data";
 import { FrameSkeleton } from "../../components/shell/frame-skeleton";
@@ -40,6 +41,8 @@ async function Gated({ children }: { children: React.ReactNode }) {
   if (data.kind === "blocked") return <NoRole />;
   return (
     <StaffPhotos files={data.context.staffPhotos}>
+    <ClinicAccent accent={data.context.accent} />
+    <ClinicLogoProvider src={data.context.logo} icon={data.context.logoIcon}>
     <Shell {...data.context}>
       <ApplyTampilan />
       <ActivityReport staffId={data.context.staffId} name={data.context.name} clinic={data.context.clinic} limitMs={data.context.locksAfterMs ?? IDLE_LOCK_MS} />
@@ -53,6 +56,7 @@ async function Gated({ children }: { children: React.ReactNode }) {
         <TitleTabsProvider bar={<PageTabs role={data.context.role} counts={data.context.menuCounts} branches={data.context.clinicBranches} />} mark={<HeadTile role={data.context.role} />} role={data.context.role}><NotOpenArea notOpen={data.context.notOpen} held={data.context.held} role={data.context.role}>{children}</NotOpenArea></TitleTabsProvider>
       </div>
     </Shell>
+    </ClinicLogoProvider>
     </StaffPhotos>
   );
 }

@@ -7,6 +7,7 @@ import { blindIndex } from "../../../lib/keys/envelope";
 import { ensureTenantKeys, EncryptionUnavailableError, kekRing, tenantKeys } from "../../../lib/keys/runtime";
 import { formatPhone } from "../../../lib/phone";
 import { refusals } from "../../refusals";
+import { codeRouteOpen } from "../../public-site/booking/open";
 import { boundMainName, siteUrl } from "../../public-site/hosts";
 
 const KNOWN = new Set(["ERR_FORBIDDEN", "ERR_NOT_FOUND", "ERR_INVALID_INPUT", "ERR_VERSION_CONFLICT", "ERR_TENANT_SUSPENDED", "ERR_GATE_CLOSED"]);
@@ -120,6 +121,6 @@ export async function readyFacts(db: pg.ClientBase, branchId: string | null = nu
   const main = f.site_slug ? await boundMainName(db, f.site_slug) : null;
   return {
     clinic: f.clinic, contact: f.contact ? `WhatsApp ${formatPhone(f.contact)}` : "[isi: nomor WhatsApp klinik]", vendor: f.vendor ?? "KlinikMu", officer: f.officer,
-    privacyLink: main && siteUrl(main, "/kebijakan-privasi", env), bookingLink: main && siteUrl(main, "/booking", env),
+    privacyLink: main && siteUrl(main, "/kebijakan-privasi", env), bookingLink: main && codeRouteOpen(1, env) ? siteUrl(main, "/booking", env) : null,
   };
 }

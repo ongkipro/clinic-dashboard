@@ -3,7 +3,7 @@
 // and a per-mount idempotency key (a retry replays; a remount after an answer gets a new key). The search
 // is a POST (the query never goes into a URL); the pairing link is shown once in this answer only.
 import { cn } from "cn";
-import { ClipboardList, DoorOpen, ExternalLink, MonitorPlay, Search, SkipForward, Undo2, UserRound } from "lucide-react";
+import { ClipboardList, DoorOpen, ExternalLink, MonitorPlay, SkipForward, Undo2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
@@ -22,6 +22,7 @@ import { FIELD_INPUT, FIELD_LABEL } from "../../../components/ui/form-styles";
 import { ConfirmSubmit } from "../kasir/confirm";
 import { useCancelArrival } from "../hari-ini/cancel-arrival";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { SearchInput } from "../../../components/ui/search-input";
 import { Key } from "../../../components/ui/form-key";
 import type { Patient } from "../jadwal/forms";
 import { CallerForm, typedPatient } from "../jadwal/baru/caller-form";
@@ -80,8 +81,8 @@ export function WalkIn({ ctx, branch, focus = false, register = null, services =
         <ContextFields ctx={ctx} />
         <label htmlFor={id} className={FIELD_LABEL}>Cari pasien (nama, No. RM atau nomor HP)</label>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <input id={id} name="q" className={`${input} flex-1 basis-56`} defaultValue={f.q ?? ""} placeholder="Nama, No. RM, atau HP" autoComplete="off" autoFocus={focus} />
-          <Button type="submit" variant="outline" aria-disabled={finding}><Search aria-hidden="true" />Cari</Button>
+          <SearchInput id={id} name="q" wrapperClassName="flex-1 basis-56" defaultValue={f.q ?? ""} placeholder="Nama, No. RM, atau HP" autoComplete="off" autoFocus={focus} />
+          <Button type="submit" variant="outline" aria-disabled={finding}>Cari</Button>
         </div>
         <FormNotice answer={f} />
       </form>
@@ -237,7 +238,7 @@ export function TicketActions({ ctx, ticket, visit, patient, label, rooms, room,
             {Object.entries(PURPOSE).map(([v, text]) => <option key={v} value={v}>{text}</option>)}
           </FormSelect></div>
           <Button type="submit" variant="outline" aria-disabled={pw}>{pw ? "Menyimpan…" : "Simpan"}</Button>
-          <Button type="button" variant="ghost" onClick={() => setAsking(false)}>Batal</Button>
+          <Button type="button" variant="outline" onClick={() => setAsking(false)}>Batal</Button>
           <FormNotice answer={w} className="w-full" />
         </form>
       )}

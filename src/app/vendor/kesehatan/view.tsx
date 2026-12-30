@@ -107,7 +107,9 @@ function Summary({ h, attention, filtered }: { h: Health; attention: number; fil
   ].filter(Boolean);
   return (
     <section aria-label="Ringkasan">
-      <KpiGrid label="Ringkasan kesehatan" cols={cards.length <= 4 ? (cards.length as 2 | 3 | 4) : 3}>{cards}</KpiGrid>
+      <div className="@container min-w-0">
+        <KpiGrid label="Ringkasan kesehatan" cols={cards.length <= 4 ? (cards.length as 2 | 3 | 4) : 3}>{cards}</KpiGrid>
+      </div>
     </section>
   );
 }

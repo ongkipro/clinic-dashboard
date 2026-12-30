@@ -12,6 +12,7 @@ import { buttonVariants } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { HeaderAnchor, HeaderMenu, type HeaderLink } from "./header-menu";
 import type { LinkTabItem } from "../ui/link-tabs";
+import { SearchInput } from "../ui/search-input";
 import { StateTile } from "../ui/state-tile";
 import { BlockedState, LoadingList, PermissionState, type Refusal } from "../ui/states";
 import { StatusBadge, type StatusTone } from "../ui/status-badge";
@@ -310,13 +311,13 @@ export function ListPage(p: ListPageProps) {
               {Object.entries(p.search.keep ?? {}).map(([k, v]) => (
                 <input key={k} type="hidden" name={k} value={v} />
               ))}
-              <input
-                type="search"
+              <SearchInput
                 name={p.search.name}
                 defaultValue={p.search.value}
                 aria-label={p.search.label}
                 placeholder={p.search.label}
-                className="h-8 min-h-[calc(1lh+0.75rem)] max-md:h-[44px] pointer-coarse:h-[44px] w-full min-w-0 rounded-md border border-input bg-background px-[12px] text-ellipsis text-base text-foreground shadow-xs outline-none placeholder:text-muted-foreground hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm"
+                wrapperClassName="w-full"
+                className="h-8 min-h-[calc(1lh+0.75rem)] max-md:h-[44px] pointer-coarse:h-[44px] text-ellipsis md:text-sm"
               />
             </form>
           )}

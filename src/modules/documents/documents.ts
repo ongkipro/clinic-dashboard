@@ -154,15 +154,52 @@ export async function letterOptions(db: pg.ClientBase, visitId: string | null): 
 }
 
 export const LETTER_TITLE: Record<LetterType, string> = { surat_keterangan: "Surat Keterangan", rujukan: "Surat Rujukan", resume: "Resume Medis" };
-// The PDF of a signed letter (its current version): title, body, signature line (branch time). Drafts have no PDF.
-export function letterPdf(l: LetterDetail): Buffer {
-  if (l.state !== "signed") throw new DocumentError("ERR_VERSION_CONFLICT", "not_signed");
+
+export function letterSignature(l: LetterDetail): string {
   const v = l.versions[0];
+  return `Ditandatangani secara elektronik oleh ${l.author_name} pada ${at(l.signed_at!, l.timezone)} · versi ${v?.version ?? 1}`;
+}
+
+export type LetterHead = { legal: string; branch: string; address: string | null; phone: string | null };
+
+export async function letterHead(db: pg.ClientBase, branchId: string): Promise<LetterHead> {
+  const row = (await db.query<LetterHead>(
+    `select t.legal_name as legal, b.name as branch, b.address, b.whatsapp_number as phone from branches b join tenants t on t.id = b.tenant_id where b.id = $1`,
+    [branchId],
+  )).rows[0];
+  return row ?? { legal: "", branch: "", address: null, phone: null };
+}
+
+export function letterLines(
+  head: LetterHead & { clinic: string },
+  body: string,
+): { clinic: string; legal: string | null; branch: string | null; address: string | null; phone: string | null } {
+  const lines = new Set(body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+  const keep = (v: string | null | undefined) => {
+    const s = v?.trim() || null;
+    return s && !lines.has(s) ? s : null;
+  };
+  const clinic = head.clinic.trim();
+  const legal = keep(head.legal);
+  return {
+    clinic,
+    legal: legal && legal !== clinic ? legal : null,
+    branch: keep(head.branch),
+    address: keep(head.address),
+    phone: head.phone?.trim() || null,
+  };
+}
+
+// The PDF of a signed letter (its current version): optional letterhead, title, body, signature line (branch time). Drafts have no PDF.
+export function letterPdf(l: LetterDetail, head?: readonly string[]): Buffer {
+  if (l.state !== "signed") throw new DocumentError("ERR_VERSION_CONFLICT", "not_signed");
+  const prefix = head?.filter((line) => line.trim() !== "") ?? [];
   return renderPdf([
+    ...(prefix.length > 0 ? [...prefix.map((text) => ({ text })), { text: "" }] : []),
     { text: LETTER_TITLE[l.letter_type].toUpperCase(), bold: true },
     { text: "" },
     { text: l.body },
     { text: "" },
-    { text: `Ditandatangani secara elektronik oleh ${l.author_name} pada ${at(l.signed_at!, l.timezone)} · versi ${v?.version ?? 1}` },
+    { text: letterSignature(l) },
   ]);
 }

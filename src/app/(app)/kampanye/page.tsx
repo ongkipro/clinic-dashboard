@@ -12,6 +12,7 @@ import { FormSection } from "../../../components/templates/form-page";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, RowList } from "../../../components/templates/templates";
 import { NotActive } from "../../../components/ui/not-active";
+import { Notice } from "../../../components/ui/notice";
 import { BlockedState, EmptyState, LoadingList, SuccessNotice } from "../../../components/ui/states";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { whatsappSending } from "../../../lib/sending";
@@ -78,11 +79,13 @@ async function Content({ searchParams }: { searchParams: Promise<SP> }) {
       <FormSection stacked title="Kampanye" description="Satu kampanye dikirim ke satu segmen pasien, dengan templat promosi yang sudah disetujui.">
         <PromoRules message className="-my-1" />
         {d.promoNotes.length > 0 && (
-          <div role="note" aria-label="Periksa isi templat promosi" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/25 bg-warning-soft/40 p-4 text-sm">
-            <p className="m-0 font-medium text-foreground">Periksa isi templat sebelum dikirim</p>
-            <ul className="m-0 grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">{d.promoNotes.map((n) => <li key={n.id}>{`Templat ${n.name}: ${n.notes.join("; ")}.`}</li>)}</ul>
-            <p className="m-0 text-muted-foreground">Catatan ini tidak menahan kampanye. Klinik yang memutuskan dan bertanggung jawab atas isinya. <Link href="/pesan/templat" className="font-medium text-primary underline-offset-2 hover:underline">Buka Templat WhatsApp</Link></p>
-          </div>
+          <Notice tone="todo" aria-label="Periksa isi templat promosi">
+            <div className="grid min-w-0 gap-1 font-normal text-foreground">
+              <p className="m-0 font-medium text-foreground">Periksa isi templat sebelum dikirim</p>
+              <ul className="m-0 grid list-disc gap-1 pl-5 [overflow-wrap:anywhere]">{d.promoNotes.map((n) => <li key={n.id}>{`Templat ${n.name}: ${n.notes.join("; ")}.`}</li>)}</ul>
+              <p className="m-0 text-muted-foreground">Catatan ini tidak menahan kampanye. Klinik yang memutuskan dan bertanggung jawab atas isinya. <Link href="/pesan/templat" className="font-medium text-primary underline-offset-2 hover:underline">Buka Templat WhatsApp</Link></p>
+            </div>
+          </Notice>
         )}
         {d.campaigns.length === 0 ? <EmptyState message={`Belum ada kampanye.${d.can_manage ? " Mulai dengan Tambah Kampanye." : ""}`} /> : (
           <RowList label="Daftar kampanye">

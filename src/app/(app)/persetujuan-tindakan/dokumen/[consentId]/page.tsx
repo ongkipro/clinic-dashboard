@@ -16,6 +16,7 @@ import { mayOpen } from "../../../../../lib/may-open";
 import { consentSignature } from "../../../../../modules/clinical/consent/consent";
 import { consentDocument } from "../../../../../modules/clinical/consent/refusal";
 import { appPool, requestContext } from "../../../../../modules/org/context/store";
+import { branchContact, phoneHint, withPhone } from "../../../ruang/clinic-phone";
 import { moment } from "../../../ruang/record-text";
 import { documentState, RELATION_LABEL, roleLabel, SIGNER_LABEL } from "../../labels";
 
@@ -28,18 +29,22 @@ async function Body({ params }: Props) {
   const { consentId } = await params;
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
-  const c = rc.kind === "ok" ? rc.active.context : null;
-  if (!c || !READERS.has(c.actingRole)) return <PermissionState title="Dokumen Persetujuan" object="dokumen persetujuan tindakan" roles={[...READERS] as Role[]} role={c?.actingRole} />;
+  const active = rc.kind === "ok" ? rc.active : null;
+  const c = active?.context ?? null;
+  if (!active || !c || !READERS.has(c.actingRole)) return <PermissionState title="Dokumen Persetujuan" object="dokumen persetujuan tindakan" roles={[...READERS] as Role[]} role={c?.actingRole} />;
   if (!UUID.test(consentId)) notFound();
   const d = await withTenantContext(await appPool(), c, async (db) => {
     const doc = await consentDocument(db, consentId);
-    return { doc, signature: await consentSignature(db, consentId) };
+    const signature = await consentSignature(db, consentId);
+    const branchId = (await db.query<{ branch_id: string }>(`select branch_id from procedure_consents where id = $1`, [consentId])).rows[0]?.branch_id ?? null;
+    return { doc, signature, branchId };
   }).catch((e) => {
     if (e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN")) return null;
     throw e;
   });
   if (!d) notFound();
   const { doc } = d;
+  const contact = d.branchId ? await branchContact(d.branchId) : null;
   const when = (iso: string) => moment(iso, doc.timezone);
   const title = doc.refusal ? "Penolakan Tindakan" : "Persetujuan Tindakan";
   const st = documentState(doc);
@@ -60,8 +65,8 @@ async function Body({ params }: Props) {
   return (
     <>
       <PageTitle title={title} subtitle={`${doc.patient.name}, ${doc.patient.mrn}`} back={back} status={st} actionSlot={<PrintButton />} />
-      <PrintPreview title="Dokumen ini" items={["Isi dan tanda tangannya sama seperti saat ditandatangani.", "Setiap pembukaan tercatat di Log Audit.", SAVE_PDF]}>
-        <PrintDocument clinic={doc.clinic} branch={doc.branch_name} title={title} printedBy={doc.reader_name ?? roleLabel(c.actingRole)} printedAt={when(new Date().toISOString())}>
+      <PrintPreview title="Dokumen ini" items={[d.branchId ? phoneHint(contact) : false, "Isi dan tanda tangannya sama seperti saat ditandatangani.", "Setiap pembukaan tercatat di Log Audit.", SAVE_PDF]}>
+        <PrintDocument clinic={active.clinic.name} legal={doc.clinic} branch={doc.branch_name} address={withPhone(contact?.address, contact?.phone)} title={title} printedBy={doc.reader_name ?? roleLabel(c.actingRole)} printedAt={when(new Date().toISOString())}>
           <table><tbody>{facts.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td className="[overflow-wrap:anywhere]">{v}</td></tr>)}</tbody></table>
           <div data-consent-text="" className="mt-4 whitespace-pre-wrap [overflow-wrap:anywhere]">{doc.text}</div>
           <figure className="m-0 mt-4 grid max-w-[320px] gap-1 break-inside-avoid">

@@ -4,6 +4,7 @@ import "server-only";
 import Link from "next/link";
 import { cache } from "react";
 import { Button } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import type { VisitIntervals } from "../../../modules/treatment/intervals";
 import { visitIntervals } from "../../../modules/treatment/intervals";
 import { CLINICAL_CONTROL } from "./labels";
@@ -21,12 +22,14 @@ export function IntervalNotes({ n, item }: { n: VisitIntervals | null; item: str
   const p = n?.pairs?.[item];
   if (!e && !p) return skin ? <p className={muted}>{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p> : null;
   return (
-    <section aria-label="Jarak perawatan" className="grid min-w-0 gap-1 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
-      {e && <p className="m-0 font-medium">{`Baru ${e.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${day(e.from)}.`}</p>}
-      {p && <p className="m-0 font-medium">{pairText(p)}</p>}
-      {skin && skin.name !== p?.name && <p className="m-0">{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p>}
-      <p className="m-0">Tindakan tetap bisa dimulai. Tulis alasannya di bawah.</p>
-    </section>
+    <Notice tone="safety" role="region" aria-label="Jarak perawatan">
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
+        {e && <p className="m-0 font-medium">{`Baru ${e.days} hari sejak perawatan ini terakhir dilakukan, disarankan mulai ${day(e.from)}.`}</p>}
+        {p && <p className="m-0 font-medium">{pairText(p)}</p>}
+        {skin && skin.name !== p?.name && <p className="m-0">{`Perawatan kulit terakhir: ${skin.name}, ${day(skin.on)}.`}</p>}
+        <p className="m-0">Tindakan tetap bisa dimulai. Tulis alasannya di bawah.</p>
+      </div>
+    </Notice>
   );
 }
 export function EarlyReason({ n, item }: { n: VisitIntervals | null; item: string }) {

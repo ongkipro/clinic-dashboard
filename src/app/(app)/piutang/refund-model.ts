@@ -56,6 +56,10 @@ export function refundQuestion({ cause, reason, asked, price, name, whole, given
     : `Refund ${rp(asked)} untuk ${name} dihitung sebagai potongan. Bila masih dalam batas Anda, langsung masuk saldo pasien. Bila tidak, menunggu persetujuan. Lanjutkan?`;
 }
 
+export const RECEIVABLE_STATE: Record<string, [string, "warning" | "success" | "neutral"]> = {
+  open: ["Terbuka", "warning"], collected: ["Lunas", "success"], written_off: ["Dihapus buku", "neutral"],
+  opening_reversed: ["Impor dibatalkan", "neutral"],
+};
 export const REFUND_STATE: Record<string, [string, StatusTone]> = {
   requested: ["Diajukan", "warning"], approved: ["Siap dibayar", "warning"], paid: ["Dibayar", "success"], failed: ["Tidak jadi", "neutral"],
 };

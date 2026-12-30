@@ -35,7 +35,7 @@ export function DepositRow({ d, ctx, role, branch, inVisit, tz }: { tz: string; 
           {may.stop && d.visit_id && <StopVisit ctx={ctx} visit={d.visit_id} who={who} causes={causesFor(role, d.group)} />}
           {may.withdraw && d.visit_id && <WithdrawStop ctx={ctx} visit={d.visit_id} who={who} />}
           {!inVisit && d.visit_id && LINKS_VISIT.has(d.group) && <Link href={`/kasir/kunjungan/${d.visit_id}`} className={rowLink}>Buka Kunjungan</Link>}
-          {d.group === "asked" && d.refund_state === "approved" && role !== "auditor" && <Link href="/piutang" className={rowLink}>Buka Piutang & Refund</Link>}
+          {d.group === "asked" && d.refund_state === "approved" && role !== "auditor" && <Link href="/piutang?lihat=refund&status=siap" className={rowLink}>Buka Refund</Link>}
           {d.group === "asked" && d.refund_state === "requested" && (role === "owner" || role === "manager") && <Link href="/persetujuan" className={rowLink}>Buka Persetujuan</Link>}
           {d.group === "missed" && d.appointment_id && role !== "finance" && role !== "auditor" && <Link href={`/jadwal/${d.appointment_id}`} className={rowLink}>Buka Janji</Link>}
           {d.group === "imported" && ["owner", "manager", "fo_cashier"].includes(role) && <Link href={`/kasir/paket-saldo/${d.patient.id}#dp`} className={rowLink}>Pasangkan ke Janji</Link>}

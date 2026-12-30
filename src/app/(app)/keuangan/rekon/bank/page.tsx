@@ -13,6 +13,7 @@ import { ListPage } from "../../../../../components/templates/templates";
 import { buttonVariants } from "../../../../../components/ui/button";
 import { FormMonthPicker } from "../../../../../components/ui/form-month";
 import { StatusBadge } from "../../../../../components/ui/status-badge";
+import { mayOpen } from "../../../../../lib/may-open";
 import type { BankCompare } from "../../../../../modules/accounting/cash/bank";
 import { Figures } from "../../figures";
 import { instant, rp } from "../../kewajiban/labels";
@@ -81,7 +82,11 @@ async function Body({ searchParams }: Props) {
         <section aria-labelledby="h-sebab" className="grid min-w-0 gap-3 rounded-[var(--radius-group)] border border-border bg-card p-4 min-[700px]:p-6">
           <h2 id="h-sebab" className="m-0 text-base font-semibold text-foreground">Yang bisa menjelaskan selisih</h2>
           {why.length > 0 && <dl className="m-0 grid min-w-0 gap-1.5 text-sm">{why.map(([k, v]) => <div key={k} className="flex min-w-0 flex-wrap justify-between gap-x-3"><dt>{k}</dt><dd className="m-0 ml-auto font-medium tabular-nums">{v}</dd></div>)}</dl>}
-          <p className={muted}>Periksa juga biaya admin bank, bunga, dan uang masuk yang belum dicatat. Catat pencairan di <Link href="/keuangan/mutasi" className={link}>Mutasi Pembayaran</Link> dan setoran kasir di <Link href="/keuangan/kas-kecil" className={link}>Kas Kecil</Link>.</p>
+          <p className={muted}>
+            {mayOpen(d.role, "/keuangan/mutasi")
+              ? <>Periksa juga biaya admin bank, bunga, dan uang masuk yang belum dicatat. Catat pencairan di <Link href="/keuangan/mutasi" className={link}>Mutasi Pembayaran</Link> dan setoran kasir di <Link href="/keuangan/kas-kecil" className={link}>Kas Kecil</Link>.</>
+              : <>Periksa juga biaya admin bank, bunga, dan uang masuk yang belum dicatat. Keuangan mencatat pencairan di Mutasi Pembayaran. Setoran kasir ada di <Link href="/keuangan/kas-kecil" className={link}>Kas Kecil</Link>.</>}
+          </p>
         </section>
       )}
     </ListPage>

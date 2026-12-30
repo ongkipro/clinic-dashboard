@@ -126,7 +126,6 @@ export function refusal(def: SettingDef, v: Value): string | null {
 
 // One sentence under the name, only where the name and the value do not say it.
 const NOTE: Record<string, string> = {
-  "SET-1": "Logo diunggah di Situs Klinik.",
   "SET-6": "Kapan biaya konsultasi dibebaskan sudah ditetapkan aplikasi.",
   "SET-7": "Jumlah ini dipakai untuk layanan baru. Layanan yang sudah ada diubah di Master Layanan. Masa berlaku dihitung dari tanggal kontrol yang dijadwalkan.",
   "SET-8": "Paket tertentu boleh memakai angka lain.",

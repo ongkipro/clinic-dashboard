@@ -10,6 +10,7 @@ import { CopyText } from "../../../components/ui/copy-text";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { FormSelect } from "../../../components/ui/form-select";
 import { SubmitButton } from "../../../components/ui/submit-button";
@@ -52,11 +53,13 @@ export function EndMembership({ staffId, name, left, planned, canPlan, today, ct
   return (
     <div className="grid min-w-0 gap-4">
       {left.length > 0 && (
-        <div className="grid gap-1 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-sm text-warning [overflow-wrap:anywhere]">
-          <p className="m-0 font-medium">Masih atas nama {name}:</p>
-          <ul className="m-0 grid list-disc gap-0.5 pl-5">{left.map((x) => <li key={x}>{x}</li>)}</ul>
-          <p className="m-0">Tidak ada yang dibatalkan. Manajer cabang mendapat pemberitahuan untuk membaginya ke rekan lain.</p>
-        </div>
+        <Notice tone="todo">
+          <div className="grid gap-1 font-normal text-foreground">
+            <p className="m-0 font-medium">Masih atas nama {name}:</p>
+            <ul className="m-0 grid list-disc gap-0.5 pl-5">{left.map((x) => <li key={x}>{x}</li>)}</ul>
+            <p className="m-0">Tidak ada yang dibatalkan. Manajer cabang mendapat pemberitahuan untuk membaginya ke rekan lain.</p>
+          </div>
+        </Notice>
       )}
       {canPlan && (
         <Field label="Kapan berhenti">

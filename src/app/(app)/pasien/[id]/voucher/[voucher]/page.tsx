@@ -13,6 +13,7 @@ import { CommandError } from "../../../../../../lib/command";
 import { appPool, requestContext } from "../../../../../../modules/org/context/store";
 import { getPatient } from "../../../../../../modules/patients/patients";
 import { type PatientVouchers, patientVouchers, voucherTerms } from "../../../../../../modules/promo/vouchers";
+import { branchContact, withPhone } from "../../../../ruang/clinic-phone";
 import { VOUCHER_READERS } from "../../tabs";
 
 export const metadata: Metadata = { title: "Cetak Voucher", robots: { index: false, follow: false } };
@@ -40,9 +41,15 @@ async function Body({ params }: Props) {
   const back = { label: "Voucher pasien", href: `/pasien/${id}?bagian=voucher` };
   if (v.state !== "active") return <ListPage as="section" title="Cetak Voucher" back={back} state={{ kind: "blocked", reason: "Voucher ini tidak bisa dipakai lagi", unblock: "Lihat keadaannya di bagian Voucher" }} />;
   const now = `${new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }).format(new Date())} WIB`;
+  const activeBranch = rc.active.context.activeBranchId;
+  const contact = activeBranch ? await branchContact(activeBranch) : null;
+  const branchName = activeBranch ? rc.active.branches.find((b) => b.id === activeBranch)?.name : undefined;
+  const address = activeBranch
+    ? [branchName ? `Diberikan di ${branchName}` : null, withPhone(contact?.address, contact?.phone)].filter(Boolean).join(", ") || null
+    : null;
   return (
     <ListPage as="section" title="Cetak Voucher" back={back} state={{ kind: "rows" }} actionSlot={<PrintButton />} subtitle="Berikan ke pasien di kasir.">
-      <PrintDocument clinic={rc.active.clinic.name} branch={v.branches.length ? v.branches.join(", ") : "Semua cabang"} title="Voucher Pasien" printedBy={rc.active.staffName} printedAt={now}>
+      <PrintDocument clinic={rc.active.clinic.name} branch={v.branches.length ? v.branches.join(", ") : "Semua cabang"} address={address} title="Voucher Pasien" printedBy={rc.active.staffName} printedAt={now}>
         <table><tbody>
           <tr><th scope="row">Untuk</th><td>{name}</td></tr>
           <tr><th scope="row">Kode</th><td>{v.code}</td></tr>

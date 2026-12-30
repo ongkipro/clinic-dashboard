@@ -39,8 +39,8 @@ export type FinanceSummaryData = {
 
 export type ScreenState<D> = Exclude<ListState, { kind: "rows" }> | { kind: "ready"; data: D };
 export type Scope = { branches: { id: string; name: string }[]; branch: string | null; from: string; to: string; action: string; period: string; today?: string };
-// settlement: where a payout is recorded (finance) or the clearing is read (owner). closeHref: Tutup Bulan, for the roles whose menu has it (finance locks, the owner reads)
-export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; closeHref?: string; settlement?: { href: string; label: string }; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
+// settlement: where a payout is recorded (finance) or the clearing is read (owner). closeHref: Tutup Bulan, for the roles whose menu has it (finance locks, the owner reads). taxHref: Pajak for the owner (finance already has the menu row).
+export type FinanceSummaryProps = { scope: Scope; ledgerHref: string; closeHref?: string; taxHref?: string; settlement?: { href: string; label: string }; state: ScreenState<FinanceSummaryData>; as?: "main" | "section" };
 
 export const UNAVAILABLE = "Belum tersedia";
 export const BATCH: Record<BatchState, string> = { draft: "Draf", pending_approval: "Menunggu persetujuan", approved: "Disetujui", paid: "Dibayar" };

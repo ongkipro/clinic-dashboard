@@ -8,7 +8,8 @@
 
 import type { LINK_CHANNELS } from "../../crm/sources/labels";
 import { formatPhone } from "../../../lib/phone";
-import { normalizeSourceHint, waNumber, zoneLabel } from "../links";
+import { PRODUCT } from "../../../lib/product";
+import { normalizeSourceHint, zoneLabel } from "../links";
 
 // Addresses and the words shared with the pages of the site live in the module.
 export { bookingHref, clockLabel, normalizeSourceHint, PAGES, type Page, type WaLink, waNumber, whatsappLink, zoneLabel } from "../links";
@@ -186,9 +187,9 @@ export const STEPS = ["Layanan", "Cabang & Waktu", "Data Diri", "Kode OTP"] as c
 export type Step = 1 | 2 | 3 | 4;
 export const firstStep = (p: Prefill): Step => (p.treatmentSlug ? 2 : 1);
 
-// `to`: the masked number the code went to (step 4).
-export function otpSender(brand: string, tenantWhatsapp: string | null, to?: string | null): string {
-  return `Kode dikirim ${waNumber(tenantWhatsapp) ? "lewat WhatsApp" : "dari nomor layanan"} ${brand}${to ? ` ke ${to}` : ""}.`;
+// `to`: the masked number the code went to (step 4). Exception to DEC-138 (8): WhatsApp shows PRODUCT as the sender.
+export function otpSender(brand: string, to?: string | null): string {
+  return `Kode dikirim lewat WhatsApp${to ? ` ke ${to}` : ""} dari ${PRODUCT}, sistem yang dipakai ${brand}.`;
 }
 
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });

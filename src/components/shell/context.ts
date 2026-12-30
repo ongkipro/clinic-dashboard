@@ -32,6 +32,9 @@ export type ShellContext = {
   roleCounts?: Promise<RoleCounts>; // what waits for the other roles of this person, streamed after the page; never rejects
   staffPhotos?: Record<string, string>; // who has a photo: staff id -> file name (components/photo.tsx)
   menuCounts?: Promise<MenuCounts>; // counts beside menu items, streamed after the page (counts.ts); never rejects
+  accent?: string; // the clinic's own accent (#RRGGBB), only when it differs from COLORS.tint
+  logo?: string; // the clinic's logo path on this site (sign_in_looks)
+  logoIcon?: string; // its square icon, for the icon rail
 };
 
 export type ShellData =

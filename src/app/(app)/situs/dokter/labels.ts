@@ -1,5 +1,6 @@
 // Persetujuan Dokter copy (PR-66).
 import type { DoctorConsents, DoctorRow } from "./data";
+import type { NoProposal } from "../../../../modules/public-site";
 
 const fmt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 export const when = (iso: string) => `${fmt.format(new Date(iso))} WIB`;
@@ -24,3 +25,12 @@ export function doctorNote(x: DoctorRow): string | null {
 // "dr. Nadia Santoso, Sp.DVE" → "dr-nadia-santoso-sp-dve": a first suggestion for the page address.
 export const suggestSlug = (name: string) =>
   name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 60).replace(/-+$/, "");
+
+/** Under "Jadwal praktik" when the roster gives no text to fill in. "empty" also stands for somebody who is away all four weeks, so it does not say why. */
+export const NO_PROPOSAL: Record<NoProposal, string> = {
+  unreadable: "Jadwal Praktik dokter ini tidak bisa dibaca dengan peran Anda.",
+  elsewhere: "Dokter ini juga praktik di cabang lain. Jadwal lengkapnya hanya bisa dibaca Owner, Admin Pusat, atau dokter itu sendiri.",
+  empty: "Tidak ada jadwal praktik 4 minggu ke depan di cabang yang tampil di situs.",
+  irregular: "Jadwal Praktik 4 minggu ke depan belum berpola tetap setiap minggu. Tulis jadwalnya sendiri.",
+  long: "Jadwal Praktik terlalu panjang untuk kolom ini. Tulis ringkasannya, paling banyak 240 huruf.",
+};

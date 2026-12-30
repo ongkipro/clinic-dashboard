@@ -4,6 +4,7 @@ import Link from "next/link";
 import { WorkRow } from "../../../../components/templates/rows";
 import { RowList } from "../../../../components/templates/templates";
 import { buttonVariants } from "../../../../components/ui/button";
+import { Notice } from "../../../../components/ui/notice";
 import type { UnbilledVisit } from "../../../../modules/cashier/shifts/shifts";
 import { when } from "../labels";
 
@@ -18,9 +19,9 @@ export const billHref = (v: Pick<UnbilledVisit, "why" | "draft_id" | "visit_id">
 export function UnbilledVisits({ visits, branch, tz }: { tz: string; visits: UnbilledVisit[]; branch: string | null }) {
   return (
     <div className="grid min-w-0 gap-4 print:hidden">
-      <p role="status" className="m-0 rounded-lg border border-warning/30 bg-warning-soft/55 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+      <Notice tone="todo" role="status">
         {`${visits.length} kunjungan belum punya tagihan. Tagih dulu jika pasien masih di klinik. Kasir tetap bisa ditutup.`}
-      </p>
+      </Notice>
       <RowList label="Kunjungan belum ditagih">
         {visits.map((v) => {
           const name = v.patient ? v.patient.name ?? "Pasien" : "Tanpa pasien";

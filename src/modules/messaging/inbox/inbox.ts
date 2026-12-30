@@ -428,9 +428,12 @@ async function queueInboxMessage(db: pg.ClientBase, key: string, conversationId:
     const status = String(cur?.status ?? q.status);
     return { messageId: String(q.message_id), status: status === "queued" ? "unknown" : status, replayed: true };
   }
-  const route = (await db.query(`select w.meta_waba_id, n.phone_number_id, c.contact_wa_id, c.waba_id
+  const route = (await db.query(`select w.meta_waba_id, n.phone_number_id, c.contact_wa_id, c.waba_id,
+         (select m.template_category from messages m where m.id = $2) as category
        from conversations c join waba_accounts w on w.tenant_id = c.tenant_id and w.id = c.waba_id
-       join wa_numbers n on n.tenant_id = c.tenant_id and n.id = c.wa_number_id where c.id = $1`, [conversationId])).rows[0];
+       join wa_numbers n on n.tenant_id = c.tenant_id and n.id = c.wa_number_id where c.id = $1`, [conversationId, q.message_id])).rows[0];
+  // The list leaves these templates out (inboxThread); a request made by hand is refused here, and the queued row goes with the transaction.
+  if (route.category === "authentication") throw new InboxError("ERR_VERSION_CONFLICT", "code_template");
   if (!route.contact_wa_id) throw new InboxError("ERR_VERSION_CONFLICT", "contact_cleared");
   const sealed = (await call(() => db.query(`select encrypted_token from inbox_sealed_token($1)`, [route.waba_id]))).rows[0];
   if (!sealed) throw new InboxError("ERR_VERSION_CONFLICT", "no_active_token");
@@ -534,8 +537,10 @@ export async function inboxThread(db: pg.ClientBase, conversationId: string): Pr
   const r = await call(async () => (await db.query(`select inbox_thread_get($1) r`, [conversationId])).rows[0].r);
   const keys = await staffKeys(db, false);
   const { contact_name_enc, ...conv } = r.conversation;
+  // Only the system sends authentication codes (through codeMessage, with Meta's copy-code button); staff cannot pick them in Pesan.
   return { ...r, conversation: { ...conv, contact_name: open(keys, P_CONTACT, contact_name_enc) },
-    messages: r.messages.map(({ body_enc, ...m }: { body_enc: string | null } & ThreadMessage) => ({ ...m, body: open(keys, P_BODY, body_enc) })) };
+    messages: r.messages.map(({ body_enc, ...m }: { body_enc: string | null } & ThreadMessage) => ({ ...m, body: open(keys, P_BODY, body_enc) })),
+    templates: r.templates.filter((t: Thread["templates"][number]) => t.category !== "authentication") };
 }
 export type TemplateList = { role: string; can_manage: boolean;
   templates: { id: string; name: string; language: string; category: string; status: string; body: string; param_count: number; updated_at: string }[] };

@@ -13,6 +13,7 @@ import { TableOrRows, WorkRow } from "../../../../components/templates/rows";
 import { ListPage } from "../../../../components/templates/templates";
 import { CopyText } from "../../../../components/ui/copy-text";
 import { SuccessNotice } from "../../../../components/ui/states";
+import { WorklistRefresh } from "../../../../components/ui/worklist-refresh";
 import { CommandError } from "../../../../lib/command";
 import { formatPhone } from "../../../../lib/phone";
 import { aboutPatients, callbacks } from "../../../../modules/patients/contact/contact";
@@ -97,6 +98,7 @@ export function Besok({ p, done }: { p: Data; done: boolean }) {
   const range = (hari: string) => `/jadwal/daftar?${new URLSearchParams({ cabang: p.branch.id, hari })}`;
   return (
     <>
+      <WorklistRefresh />
       {done && <div className="mb-4"><SuccessNotice message="Kedatangan dikonfirmasi." /></div>}
       <ListPage noun="janji"
         title="Daftar Reservasi" subtitle={p.rows.length === 0 ? (calls ? "Hubungi pasien sebelum hari janjinya." : "Pasien dihubungi front office cabang sebelum hari janjinya.") : `${waiting} belum dikonfirmasi, ${p.rows.length - waiting} sudah. ${calls ? "Hubungi pasien, lalu catat hasilnya." : "Front office cabang menelepon pasien ini. Tekan Konfirmasi bila pasien sudah menjawab lewat WhatsApp."} Batal atau minta jadwal lain: tekan namanya.`}
@@ -104,7 +106,7 @@ export function Besok({ p, done }: { p: Data; done: boolean }) {
         figures={p.again.length > 0 && <CallAgain ctx={p.ctx} branch={p.branch} today={p.today} rows={p.again} />}
         branch={
           <>
-            <DateSteps prev={p.day > p.today ? besokHref(p.branch.id, addDays(p.day, -1)) : undefined} next={besokHref(p.branch.id, addDays(p.day, 1))}>{dayTitle(p.day)}</DateSteps>
+            <DateSteps prev={p.day > p.today ? besokHref(p.branch.id, addDays(p.day, -1)) : undefined} next={besokHref(p.branch.id, addDays(p.day, 1))} pick={{ by: "day", today: p.today, at: p.day, min: p.today, href: besokHref(p.branch.id, "TANGGAL") }}>{dayTitle(p.day)}</DateSteps>
             <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal/daftar" keep={{ hari: "besok", dari: p.day === p.tomorrow ? undefined : p.day }} />
             <SecondTrack end label="Rentang" items={[
               { label: "Besok", href: besokHref(p.branch.id), active: p.day === p.tomorrow },

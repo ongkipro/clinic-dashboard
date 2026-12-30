@@ -2,6 +2,7 @@
 // (corrections within 48 h add a version, later an addendum; 0169), photo views are logged (media_view, media_compared), consent is signed on the screen.
 import alergiHp from "../gambar/alergi-hp.webp";
 import alergi from "../gambar/alergi.webp";
+import { DRAWING, Dot, Outline } from "../../(app)/pemeriksaan/point-map";
 import { Band, BODY, DemoButton, Exhibit, H2, H3, Near, PageHead, Pick, Shot, Waits } from "../_parts";
 
 const SHEET = [
@@ -26,18 +27,11 @@ const Version = ({ head, by, plan, last }: { head: string; by: string; plan: Rea
   </dl>
 );
 
-// Two visits of a drawn face: fewer marks the second time. No photo of a person on this site.
-const Face = ({ marks, label }: { marks: [number, number][]; label: string }) => (
-  <div className="min-w-0">
-    <svg viewBox="0 0 120 130" fill="none" aria-hidden="true" className="block h-auto w-full rounded-[var(--radius-field)] bg-[var(--c-soft)]">
-      <path d="M36 56c0-46 48-46 48 0 0 32-13 50-24 50S36 88 36 56Z" fill="var(--surface)" stroke="var(--c)" strokeWidth="2" />
-      <path d="M46 55h9M65 55h9M60 60v12M53 84c4 3 10 3 14 0" stroke="var(--c)" strokeWidth="2.5" strokeLinecap="round" />
-      <path d="M34 54c0-30 14-40 26-40s26 10 26 40c-4-16-12-24-26-24S38 38 34 54Z" fill="var(--c)" />
-      {marks.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2.6" fill="var(--c)" opacity=".6" />)}
-    </svg>
-    <p className="m-0 mt-2 text-center text-[0.9375rem] font-medium">{label}</p>
-  </div>
-);
+const POINTS = [
+  { n: 1, x: 350, y: 560, kind: "Keluhan", text: "Komedo di pipi kanan" },
+  { n: 2, x: 650, y: 560, kind: "Keluhan", text: "Bekas jerawat di pipi kiri" },
+  { n: 3, x: 500, y: 250, kind: "Pemeriksaan", text: "Kulit kering di dahi" },
+] as const;
 
 export function Rekam() {
   return (
@@ -90,18 +84,31 @@ export function Rekam() {
       <Band labelledBy="h-foto">
         <div className="grid grid-cols-1 items-center gap-10 @min-[56em]:grid-cols-2 @min-[56em]:gap-14">
           <div className="min-w-0">
-            <h2 id="h-foto" className={H2}>Hasil perawatan terlihat, dan yang melihatnya tercatat</h2>
-            <p className={`${BODY} mt-4 max-w-[60ch]`}>Foto klinis dua kunjungan dibuka berdampingan, supaya dokter dan pasien membicarakan foto yang sama. Log Audit mencatat siapa yang membuka foto dan kapan.</p>
+            <h2 id="h-foto" className={H2}>Titik dan foto tersimpan per kunjungan, dan yang membukanya tercatat</h2>
+            <p className={`${BODY} mt-4 max-w-[60ch]`}>Titik di gambar wajah menandai letak keluhan dan temuan. Foto klinis dua kunjungan dapat dibuka berdampingan, supaya dokter dan pasien membicarakan foto yang sama. Log Audit mencatat siapa yang membuka lembar dan foto, dan kapan.</p>
             <h3 className={`${H3} mt-8`}>Yang tetap menjadi tugas dokter</h3>
             <p className={`${BODY} mt-1.5 max-w-[60ch]`}>KlinikMu mencatat dan mengingatkan. Diagnosis dan pilihan perawatan tidak diambil alih.</p>
             <div className="mt-6"><Waits>KlinikMu belum mengirim data ke SATUSEHAT. Sambungannya belum selesai dibuat, dan klinik juga memerlukan akses resmi.</Waits></div>
           </div>
           <div className="min-w-0 @min-[56em]:order-first">
-            <Exhibit name="Perbandingan dua kunjungan">
-              <div className="f3 grid grid-cols-2 gap-3 @min-[30em]:gap-5">
-                <Face label="12 Januari" marks={[[44, 66], [48, 73], [42, 74], [74, 66], [78, 72], [71, 75], [50, 80], [66, 79]]} />
-                <Face label="9 Maret" marks={[[45, 70], [75, 71]]} />
+            <Exhibit name="Peta titik satu kunjungan">
+              <div className="mx-auto max-w-[20rem]">
+                <svg viewBox="0 0 1000 1000" role="img" aria-label="Wajah depan: 3 titik" className={DRAWING}>
+                  <Outline template="face_front" />
+                  {POINTS.map((p) => <Dot key={p.n} n={p.n} x={p.x} y={p.y} />)}
+                </svg>
               </div>
+              <ol className="m-0 mt-4 list-none p-0 text-[1.0625rem] leading-snug">
+                {POINTS.map((p) => (
+                  <li key={p.n} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2 border-t border-[var(--border)] py-2">
+                    <span className="font-semibold tabular-nums text-[var(--tint-ink)]">{p.n}</span>
+                    <span className="min-w-0">
+                      <span className="text-[var(--label-2)]">{p.kind}</span>{" "}
+                      <span className="font-medium">{p.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
               <p className="m-0 mt-4 border-t border-[var(--border)] pt-3 text-[1.0625rem] leading-snug">Dibuka dr. Larasati, 9 Maret, 10.12. <span className="text-[var(--label-2)]">Tercatat di Log Audit.</span></p>
             </Exhibit>
           </div>

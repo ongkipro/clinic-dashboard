@@ -185,7 +185,7 @@ export type StaffDebt = { role: string; id: string; state: "open" | "settled" | 
   debt: { branch: string; amount: number }[]; instalments: { invoice: string | null; branch: string; unpaid: number; may_earn: number }[]; entries: StaffDebtEntry[] };
 export const getStaffDebt = (db: pg.ClientBase, id: string) => call(async () => (await db.query(`select staff_debt_get($1) as r`, [id])).rows[0].r as StaffDebt);
 
-// ── readers (UX-16): the database decides who reads; no patient data in any of them ──
+// ── readers (UX-16): the database decides who reads; no patient names in any of them (commission_batch_items names the record number, masked for auditor) ──
 export type RuleVersion = { id: string; version: number; kind: "percent" | "fixed"; basis_points: number | null; fixed_amount: number | null;
   effective_from: string; state: "draft" | "active" | "superseded" | "cancelled"; ended_at: string | null; prepared_by: string | null;
   in_force: boolean; ended: boolean }; // in force now / its window over (the database clock)
@@ -239,6 +239,18 @@ export type BatchDetail = { role: string; can_submit: boolean; can_approve: bool
   can_correct_tax?: boolean; tax_corrections?: TaxCorrection[]; // 0349
   batch: Omit<BatchSummary, "submitted_by" | "recipients" | "net_payable"> & { submitted_by_me: boolean; approval_state: string | null } };
 export const getBatch = (db: pg.ClientBase, batchId: string) => call(async () => (await db.query(`select commission_batch_get($1) as r`, [batchId])).rows[0].r as BatchDetail);
+export type BatchItem = {
+  id: string; part: "earned" | "lowered" | "debt"; at: string; type: ContributionType; amount: number; basis: number | null; cause: string | null;
+  branch: string; timezone: string; item: string | null; invoice: { id: string; number: string | null } | null; mrn: string | null;
+  rule: { kind: string; basis_points: number | null; fixed_amount: number | null } | null;
+};
+export type BatchPerson = {
+  role: string; batch: { id: string; period: string; state: BatchState }; staff: string;
+  line: { gross: number; adjustments: number; carry_forward_in: number; net_payable: number; carry_forward_out: number; lowered: number | null; recovered: number | null };
+  total: number; page: number; rows: BatchItem[];
+};
+export const batchPerson = (db: pg.ClientBase, batchId: string, staffId: string, page = 1) =>
+  call(async () => (await db.query(`select commission_batch_items($1, $2, $3) as r`, [batchId, staffId, page])).rows[0].r as BatchPerson);
 // The file for the tax adviser (rulebook 72, 0278; audited in the database). It stands alone as the monthly PPh 21 input: the month, the working status, amounts before
 // tax, the month in which recovered commission was first paid, approval and payment date. Tax columns only when tax was recorded. No tax number.
 export type MonthAmount = { month: string | null; amount: number };

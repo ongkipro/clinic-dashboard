@@ -18,10 +18,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return pageMeta(dto, `/dokter/${doctor}`, pageWords(page.input).doctor(page.input.doctors.find((d) => d.slug === doctor)!));
 }
 
-export default async function Page({ params }: { params: Promise<{ slug: string; doctor: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ slug: string; doctor: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const { slug, doctor } = await params;
-  const page = await loadPage(slug, { page: "doctor", slug: doctor });
+  const [{ slug, doctor }, sp] = [await params, searchParams ? await searchParams : undefined];
+  const page = await loadPage(slug, { page: "doctor", slug: doctor }, sp?.sumber);
   if (!page) notFound();
   return <DrawnPage {...page} ld={doctorLd(page.site.dto, page.input.doctors.find((d) => d.slug === doctor)!, await urlOf(slug))} />;
 }

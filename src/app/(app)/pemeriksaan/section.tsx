@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import Link from "next/link";
 import { AllergyBox } from "../../../components/patients/allergy-box";
+import { Notice } from "../../../components/ui/notice";
 import { noAllergySaid } from "./labels";
 
 export const CLINICAL_CARD = "grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] @t4/page:p-[24px]";
@@ -48,7 +49,7 @@ export function CautionBox({ cautions, unread, none, after, children }: { cautio
 
 // The doctor's own STR or SIP does not count at this branch. It warns and holds nothing; the room does refuse to start with this name.
 export const UnlicensedNote = () => (
-  <p className="m-0 rounded-[var(--radius-group)] border border-warning/40 bg-warning-soft px-4 py-3 text-sm [overflow-wrap:anywhere]">
+  <Notice tone="todo">
     STR atau SIP Anda di cabang ini belum terverifikasi atau sudah habis. Minta Penanggung Jawab Klinik memeriksanya sebelum Anda memeriksa pasien.
-  </p>
+  </Notice>
 );

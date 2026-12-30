@@ -12,6 +12,7 @@ import { FormNotice } from "../../../../components/ui/form-notice";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { SubmitButton } from "../../../../components/ui/submit-button";
+import { mayOpen } from "../../../../lib/may-open";
 import type { Handover, ShiftNote } from "../../../../modules/cashier/shifts/recap";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { doneNoteAction, noteAction, readNotesAction, type ShiftState } from "./actions";
@@ -47,7 +48,7 @@ export function HandoverCard({ ctx, h, branch, tz }: { ctx: RenderedContext; h: 
   const matters: [number, string, string][] = ([
     [m.open_bills, "tagihan belum lunas", `/kasir/terbuka${q}`], [m.unbilled, "kunjungan selesai belum ditagih", `/kasir${q}`], [m.to_hand, "produk atau obat belum diserahkan (obat lewat apoteker)", ctx.r === "fo_cashier" ? "/apotek/produk" : ""],
     [m.corrections, "koreksi pembayaran menunggu keputusan", "/persetujuan"], [m.recount, "shift perlu dihitung ulang", "/kasir/tutup?status=recount"], [m.unconfirmed_tomorrow, "janji besok belum dikonfirmasi", "/jadwal/daftar"],
-  ] as [number, string, string][]).filter(([n]) => n > 0);
+  ] as [number, string, string][]).filter(([n]) => n > 0).map(([n, text, href]) => [n, text, href && mayOpen(ctx.r, href) ? href : ""]);
   const unread = h.notes.filter((n) => n.state === "open" && !n.read);
   return (
     <FormSection id="operan" title="Untuk shift berikutnya" description="Yang masih terbuka di cabang ini, dan pesan untuk rekan yang melanjutkan." stacked>

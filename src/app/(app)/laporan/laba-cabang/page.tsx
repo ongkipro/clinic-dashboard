@@ -9,6 +9,7 @@ import { Suspense } from "react";
 import { BranchSelect } from "../../../../components/shell/branch-select";
 import { KpiRow, ListPage } from "../../../../components/templates/templates";
 import { FormNotice } from "../../../../components/ui/form-notice";
+import { Notice } from "../../../../components/ui/notice";
 import { rupiah } from "../../../../modules/approvals/inbox";
 import { missing, type Profit, profitOf } from "../../../../modules/reporting/profit";
 import { DateSteps } from "../../jadwal/daftar/view";
@@ -40,12 +41,12 @@ function Month({ p, a, now, role }: { p: Profit; a: Asked; now: string; role: st
         { label: "Laba", value: rupiah(at("profit")), basis: percent(at("profit"), at("income")), delta: last === null || a.month === now ? undefined : { direction: last > 0 ? "naik" : last < 0 ? "turun" : "tetap", text: `${rupiah(Math.abs(last))} dari bulan sebelumnya` } },
       ]} />
       {t.gaps.length > 0 && (
-        <div role="note" className="rounded-[var(--radius-group)] border border-border bg-warning-soft p-4 text-sm [overflow-wrap:anywhere]"><p className="m-0 max-w-[80ch]">
+        <Notice tone="note"><p className="m-0 max-w-[80ch]">
           <strong className="font-semibold">{`${list(t.gaps.map((g) => `${list(g.kinds.map((k) => KIND[k]))} ${g.branch.label}`))} belum dicatat, jadi labanya tampak lebih besar.`}</strong>{" "}
           {unnamed.length > 0
             ? <>{`Belum ada kategori biaya yang ditandai ${list(unnamed.map((k) => KIND[k]))}. `}{may ? <>Tandai di <Link className={link} href="/keuangan/biaya">Biaya › Kategori Biaya</Link>.</> : "Owner atau Keuangan menandainya di Kategori Biaya."}</>
             : may ? <>Catat di <Link className={link} href="/keuangan/biaya">Biaya</Link>, atau tandai kategorinya di sana bila sudah dicatat.</> : "Owner atau Keuangan mencatatnya di Biaya."}
-        </p></div>
+        </p></Notice>
       )}
       {t.unmarked.length > 0 && (
         <div role="note" className="rounded-[var(--radius-group)] border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]"><p className="m-0 max-w-[80ch]">
@@ -88,7 +89,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       secondary={none ? [] : [{ label: "Unduh", href: address(a, `${PATH}/unduh`), icon: <Download aria-hidden="true" />, download: true }]}
       toolbar={
         <div data-slot="toolbar" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <DateSteps prev={address({ ...a, month: addMonths(a.month, a.year ? -12 : -1) })} next={a.month === now ? undefined : address({ ...a, month: [addMonths(a.month, a.year ? 12 : 1), now].sort()[0] })} today={a.month === now ? undefined : address({ ...a, month: now })}>{a.year ? `${monthName(p.from)} sampai ${monthName(p.to)}` : monthName(a.month)}</DateSteps>
+          <DateSteps prev={address({ ...a, month: addMonths(a.month, a.year ? -12 : -1) })} next={a.month === now ? undefined : address({ ...a, month: [addMonths(a.month, a.year ? 12 : 1), now].sort()[0] })} today={a.month === now ? undefined : address({ ...a, month: now })} pick={{ by: "month", at: a.month, max: now, href: address({ ...a, month: "TANGGAL" }) }}>{a.year ? `${monthName(p.from)} sampai ${monthName(p.to)}` : monthName(a.month)}</DateSteps>
           {a.year && <BranchSelect all ctx={{ b: "" }} branches={p.branches} active={a.branch ?? ""} path={PATH} keep={{ bulan: a.month, tampil: "tahun" }} />}
           <p className="m-0 text-xs text-muted-foreground">{status}</p>
         </div>

@@ -740,7 +740,7 @@ export function FormDatePicker({
         ref={inputRef}
         id={id}
         type="text"
-        inputMode={isMobile ? "none" : "text"}
+        inputMode="none"
         autoComplete="off"
         value={typed.text ?? formatDateId(resolvedIso)}
         placeholder={placeholder}

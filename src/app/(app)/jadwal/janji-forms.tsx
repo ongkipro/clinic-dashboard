@@ -17,6 +17,7 @@ import { Button } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import { FormDatePicker } from "../../../components/ui/form-date";
 import { FormNotice } from "../../../components/ui/form-notice";
+import { Notice } from "../../../components/ui/notice";
 import { FormSegmented } from "../../../components/ui/form-segmented";
 import { whole } from "../../../components/templates/whole";
 import { FormCombobox, FormSelect } from "../../../components/ui/form-select";
@@ -30,6 +31,7 @@ import { dpBack, DP_NOT_IN_DRAWER } from "../kasir/labels";
 import { FitSlots } from "./bersama/fit-slots";
 import { LastWith } from "./bersama/last-with";
 import { CallerForm, typedPatient } from "./baru/caller-form";
+import { Ahead, SameDay, useAhead } from "./baru/ahead";
 import { ControlChoices } from "./baru/control";
 import { EarlyNotice } from "./baru/early";
 import { cancelAction, confirmAction, createAction, noShowAction, rescheduleAction, slotsAction, type SlotState } from "./actions";
@@ -46,10 +48,12 @@ const link = "inline-flex min-h-[var(--target)] items-center font-semibold text-
 
 export function PermitWarning({ name, date, invalid = false }: { name: string; date: string; invalid?: boolean }) { // invalid: not past its end, yet not in force (question 33)
   return (
-    <div role="status" data-slot="permit-warning" className="grid min-w-0 gap-1 rounded-lg border border-warning/30 bg-warning-soft/55 p-3 text-sm">
-      <p className="m-0 font-medium [overflow-wrap:anywhere]">{invalid ? permitInvalidText(name) : permitText(name, dateText(date))}</p>
-      <p className="m-0 text-[var(--label-2)]">{invalid ? "Pilih petugas lain, atau minta Owner atau Admin Pusat memeriksanya di menu Staf." : "Pilih petugas lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf."}</p>
-    </div>
+    <Notice tone="todo" role="status" data-slot="permit-warning">
+      <div className="grid min-w-0 gap-1 font-normal text-foreground">
+        <p className="m-0 font-medium [overflow-wrap:anywhere]">{invalid ? permitInvalidText(name) : permitText(name, dateText(date))}</p>
+        <p className="m-0 text-[var(--label-2)]">{invalid ? "Pilih petugas lain, atau minta Owner atau Admin Pusat memeriksanya di menu Staf." : "Pilih petugas lain, atau minta Owner atau Admin Pusat mencatat izin barunya di menu Staf."}</p>
+      </div>
+    </Notice>
   );
 }
 
@@ -91,6 +95,20 @@ export function Slots({ form, moving = "", ctx, branch, tz, version, staff, date
     return (
       <div className="grid min-w-0 gap-2" data-slot="slots-full">
         <p role="status" className="m-0">{`Tidak ada jam kosong pada ${dayTitle(date)}.`}</p>
+        {s.why && (
+          <p className="m-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {s.why.ask ? `${s.why.text} ${s.why.ask}` : s.why.text}
+          </p>
+        )}
+        {s.why?.fix && (
+          <div>
+            <Button asChild variant="outline" size="sm">
+              <Link href={s.why.fix.href} target="_blank" rel="noopener" prefetch={false} className="no-underline">
+                {s.why.fix.label}<span className="sr-only"> (tab baru)</span>
+              </Link>
+            </Button>
+          </div>
+        )}
         {s.next && s.next.length > 0 && (
           <div className="grid min-w-0 gap-1">
             <p className={FIELD_HINT}>Tanggal terdekat yang masih ada jam kosong:</p>
@@ -100,6 +118,7 @@ export function Slots({ form, moving = "", ctx, branch, tz, version, staff, date
           </div>
         )}
         {onFull}
+        {reload}
       </div>
     );
   }
@@ -169,6 +188,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
   const set = (key: number, x: Partial<{ version: string; staff: string }>) => setMore((all) => all.map((m) => (m.key === key ? { ...m, ...x } : m)));
   const nameOf = (v: string) => services.find((x) => x.versionId === v)?.name ?? "";
   const { s, pending, n, act, onSubmit } = useSend(createAction);
+  const ahead = useAhead({ ctx, branch, tz, patient: picked?.id ?? "", answers: n });
   const e = s.fields ?? {};
   const solved: Record<string, boolean> = { patient: Boolean(picked), version: Boolean(version) && more.every((m) => m.version), start: Boolean(start) };
   // What still has to be chosen, in the order of the page: until then Simpan Janji is off and says so (as on /lead/[id]/janji).
@@ -198,6 +218,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
       )}
       {/* the same roles as Cari pasien: front office and Central CS */}
       {picked && canSearch && <ControlChoices key={picked.id} ctx={ctx} branch={branch} patient={picked.id} form={form} preset={picked.id === patient?.id ? control : undefined} answers={n} />}
+      {picked && <Ahead state={ahead} />}
       {e.patient && !picked && <p className="m-0 text-xs font-medium text-destructive">{e.patient}</p>}
     </FormSection>
   );
@@ -288,6 +309,7 @@ export function BookForm({ ctx, branch, tz, date, today, services, performers, p
         )}
         {more.length > 0 && <input type="hidden" form={form} name="services" value={more.every((m) => m.version) && version ? "all" : "incomplete"} />}
         <Field label="Tanggal">{(c) => <FormDatePicker validateWith={form} {...c} min={today} value={day} onChange={(x) => change(setDay)(x.target.value)} />}</Field>
+        <SameDay state={ahead} date={day} />
         {picked && version && day && <EarlyNotice ctx={ctx} patient={picked.id} version={version} date={day} today={today} />}
         <FormRow label="Jam">
           {/* the id: "Pilih slot." in the refusal leads here while no slot is listed yet */}

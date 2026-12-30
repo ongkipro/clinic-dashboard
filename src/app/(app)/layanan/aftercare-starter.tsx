@@ -4,6 +4,7 @@
 import { FileText } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { FIELD_HINT } from "../../../components/ui/form-styles";
+import { Notice } from "../../../components/ui/notice";
 import { clearDraftMark, isDraftText } from "../../../lib/draft-text";
 
 /** `starter`: the text of this category, null when there is none; `given`: when the patient gets it, in the warning of a draft. */
@@ -15,9 +16,11 @@ export function AftercareStarter({ starter, given, value, onChange }: { starter:
     </div>
   );
   return isDraftText(value) && (
-    <div role="note" className="grid min-w-0 justify-items-start gap-2 rounded-lg border border-warning/25 bg-warning-soft/40 px-3 py-2 text-sm text-foreground">
-      <p className="m-0">Teks ini masih draf dan belum bisa disimpan. {given}, jadi periksa isinya bersama dokter penanggung jawab.</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => onChange(clearDraftMark(value))}>Sudah Diperiksa, Hapus Tanda Draf</Button>
-    </div>
+    <Notice tone="todo">
+      <div className="grid min-w-0 justify-items-start gap-2 font-normal text-foreground">
+        <p className="m-0">Teks ini masih draf dan belum bisa disimpan. {given}, jadi periksa isinya bersama dokter penanggung jawab.</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange(clearDraftMark(value))}>Sudah Diperiksa, Hapus Tanda Draf</Button>
+      </div>
+    </Notice>
   );
 }

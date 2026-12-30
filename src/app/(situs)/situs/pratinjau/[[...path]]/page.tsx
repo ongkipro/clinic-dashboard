@@ -42,7 +42,7 @@ export default async function SitePreviewPage({ params, searchParams }: { params
     steps: sp.cara === undefined ? saved.steps : sp.cara === "1", accent: /^#[0-9a-f]{6}$/i.test(one(sp.warna) ?? "") ? one(sp.warna) : saved.accent, heroSmall: saved.heroSmall,
   });
   const input: SiteInput = {
-    dto, look, licences: {}, now: new Date(), bookingOpen: await onlineBookingOpen(dto.slug, db), // the buttons patients would see
+    dto, look, licences: {}, now: new Date(), bookingOpen: (await onlineBookingOpen(dto.slug, db)) && dto.treatments.some((t) => t.bookable), // the buttons patients would see
     doctors: dto.sections.doctors ? await resolvePublicDoctorsBySlug(dto.slug, db) : [], // live, so only once the site is published
     links: siteLinks((to) => previewHref(to, look), (ref) => `${PREVIEW}/berkas/${ref.slice(ref.lastIndexOf("/") + 1)}`),
   };
