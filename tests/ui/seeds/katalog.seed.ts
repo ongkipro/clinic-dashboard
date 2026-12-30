@@ -41,7 +41,7 @@ it("seeds the T-033 browser check", { timeout: 300_000 }, async () => {
   const product = await as("mgr", "manager", (db) => publish(db, { kind: "product", code: "SRM-01" }, { name: "Serum Vitamin C", tax_category: "taxable_goods", tax_basis: "Barang kena pajak", normal_price: 250_000 }, "Produk baru"));
   const facial = await as("mgr", "manager", (db) => publish(db, { kind: "service", code: "FAC-01" },
     { name: "Facial Brightening", tax_category: "exempt_medical", tax_basis: "Jasa pelayanan kesehatan medis", normal_price: 500_000, control_count: 1, control_validity_days: 14,
-      commission_scope: ["performer", "closing_bc"], indications: "Kulit kusam", contraindications: "Kulit luka terbuka", consent_template: "Saya menyetujui tindakan facial.", delegation: "Perawat terlatih" },
+      commission_scope: ["performer", "closing_bc"], category: "facial", prep_min: 10, treatment_min: 45, buffer_min: 10, indications: "Kulit kusam", contraindications: "Kulit luka terbuka", consent_template: "Saya menyetujui tindakan facial.", delegation: "Perawat terlatih" },
     "Layanan baru"));
   await as("fh", "facility_head", (db) => decideApproval(db, facial.approvalId!, true));
   await ownerPool.end();
