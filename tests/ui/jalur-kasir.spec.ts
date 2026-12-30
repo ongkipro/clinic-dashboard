@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pickOption } from "./_select.ts";
 import { targets } from "./support/layout.ts";
-import { loaded } from "./support/loaded.ts";
+import { hydrated, loaded } from "./support/loaded.ts";
 
 if (!process.env.RUN_UI) {
   const { it } = await import("vitest");
@@ -69,6 +69,7 @@ async function layouts(page: Page, path: string, name: string) {
 try {
   const b = await open("bc");
   await layouts(b, `/pendampingan/${seed.visits.ayu}`, "diskusi");
+  await hydrated(b, 'form[aria-label="Pilihan Paket Glow 5x"] button'); // a press before that does nothing (slow runner)
   await b.getByRole("button", { name: "Pasien Ambil Paket Ini Paket Glow 5x" }).click();
   await b.getByText("Dipilih, menunggu Kasir").first().waitFor();
   check("the BC marks the package; it waits for the cashier", (await b.getByRole("button", { name: "Batalkan Pilihan Paket Glow 5x" }).count()) === 1);
