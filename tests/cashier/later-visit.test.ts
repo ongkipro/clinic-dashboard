@@ -315,7 +315,7 @@ describe("a treatment paid on an earlier visit is given on a later one", () => {
     await perform(await later(s), s.itemId);
     await h.admin.query(`alter table commission_entitlements disable trigger commission_entitlements_insert_only`);
     try {
-      await h.admin.query(`update commission_entitlements set accrued_at = accrued_at - interval '1 month' where contribution_id in (select id from commission_contributions where invoice_line_id = $1)`, [s.line]);
+      await h.admin.query(`update commission_entitlements set accrued_at = ((accrued_at at time zone 'Asia/Jakarta') - interval '1 month') at time zone 'Asia/Jakarta' where contribution_id in (select id from commission_contributions where invoice_line_id = $1)`, [s.line]);
     } finally {
       await h.admin.query(`alter table commission_entitlements enable always trigger commission_entitlements_insert_only`);
     }
