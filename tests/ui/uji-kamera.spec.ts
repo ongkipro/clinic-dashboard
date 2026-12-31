@@ -42,6 +42,7 @@ async function main() {
     const layout = async (name: string) => {
       for (const width of [390, 820, 1440]) {
         await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))).then(() => null)); // a pressed button is smaller for a moment
         report.layout[`${name}-${width}`] = { overflowX: await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.offsetWidth)), ...(await targets(page)) };
         await page.screenshot({ path: join(OUT, `${name}-${width}.png`) });
       }

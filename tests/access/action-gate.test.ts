@@ -3,7 +3,7 @@
 // (another tab switched) may not write. The list comes from the file tree, so a new action or handler is in it without anybody adding it.
 // An action that refuses these values before it asks for the session proves only that; at least ASKED of them do reach the session.
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { discoverSurfaces } from "../isolation/surfaces";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -65,6 +65,7 @@ const ASKED = 280;
 const surfaces = discoverSurfaces(ROOT);
 const load = async (file: string) => Object.entries((await import(join(ROOT, file))) as Record<string, unknown>).filter((x): x is [string, Fn] => typeof x[1] === "function");
 beforeEach(() => { seen.asked = 0; seen.touched = []; });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("server actions", () => {
   const reached = { closed: [] as string[], stale: [] as string[], asked: 0 };
@@ -105,7 +106,8 @@ describe("route handlers of the clinic app", () => {
     return out;
   };
   it("are all found", () => expect(routes.length).toBeGreaterThan(38));
-  it.each(routes.map((r) => [r.id, r.file]))("%s answers no session, a locked one and one without a clinic with a refusal, before the database", async (_id, file) => {
+  it.each(routes.map((r) => [r.id, r.file]))("%s answers no session, a locked one and one without a clinic with a refusal, before the database", async (id, file) => {
+    if (id.startsWith("/saya/uji-kamera/")) vi.stubEnv("DEPLOY_ENV", "local"); // the camera test (DEC-436) is closed for everybody elsewhere: a 404 that asks for no session
     for (const c of CLOSED) for (const status of await ask(file, c)) expect(status).toBeGreaterThanOrEqual(400);
     expect(seen.touched).toEqual([]);
     expect(seen.asked).toBeGreaterThan(0);
