@@ -19,19 +19,21 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   const report = { layout: {} as Record<string, object>, flow: [] as [string, unknown][], console: [] as string[], error: undefined as string | undefined };
   const { flow } = report;
-  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream"] });
+  // A browser without a window has nobody to ask, so its answer to "may this page use the camera?" is given at the start: yes, or no.
+  const launch = (answer: "" | "=deny") => chromium.launch({ args: ["--use-fake-device-for-media-stream", `--use-fake-ui-for-media-stream${answer}`] });
+  const browsers = [await launch(""), await launch("=deny")];
   // Expected: the photo without a connection, and the camera that the page before did not allow.
   const EXPECTED = /ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|Failed to fetch RSC payload|[Pp]ermissions policy|caret-color/;
-  const person = async (role: string, permissions: string[]) => {
+  const shown = { page: undefined as { screenshot(o: { path: string }): Promise<unknown>; locator(s: string): { innerText(): Promise<string> } } | undefined };
+  const person = async (role: string, browser: (typeof browsers)[number]) => {
     const ctx = await browser.newContext({ storageState: join(STATES, `${role}.json`), viewport: { width: 390, height: 844 }, hasTouch: true });
-    await ctx.grantPermissions(permissions, { origin: BASE }); // whatever is not named is refused
-    const page = await ctx.newPage();
+    const page = shown.page = await ctx.newPage();
     page.on("console", (m: { type(): string; text(): string }) => m.type() === "error" && !EXPECTED.test(m.text()) && report.console.push(`${role} ${page.url()}: ${m.text().slice(0, 200)}`));
     page.on("pageerror", (e: Error) => report.console.push(`${role}: pageerror: ${e.message.slice(0, 200)}`));
     return { ctx, page };
   };
   try {
-    const { ctx, page } = await person("nurse", ["camera"]);
+    const { ctx, page } = await person("nurse", browsers[0]);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const says = (words: string) => page.locator('main:visible [data-slot="notice"]').filter({ hasText: words }).waitFor({ timeout: 20_000 });
     const list = page.locator('main:visible ul[aria-label="Foto di server uji"] > li');
@@ -103,7 +105,7 @@ async function main() {
     flow.push(["closing gives the camera back", await page.evaluate(() => [...document.querySelectorAll("video")].every((v) => v.srcObject === null))]);
     await ctx.close();
 
-    const refused = await person("doctor", []);
+    const refused = await person("doctor", browsers[1]);
     await refused.page.goto(`${BASE}${TEST}`, { waitUntil: "load" });
     await hydrated(refused.page, "main button");
     flow.push(["another member of staff sees none of the photos", (await refused.page.getByText("Belum ada foto yang tersimpan di server uji.").count()) === 1]);
@@ -113,10 +115,11 @@ async function main() {
     flow.push(["a refused permission says what to do", true]);
     await refused.ctx.close();
   } catch (e) {
-    report.error = String((e as Error).message).slice(0, 600);
+    await shown.page?.screenshot({ path: join(OUT, "stopped.png") }).catch(() => undefined);
+    report.error = `${String((e as Error).message).slice(0, 400)} | the page said: ${(await shown.page?.locator("main:visible").innerText().catch(() => ""))?.replace(/\s+/g, " ").slice(0, 900)}`;
     process.exitCode = 1;
   } finally {
-    await browser.close();
+    for (const b of browsers) await b.close();
     writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
   }
   console.log(`uji-kamera: ${flow.filter(([, ok]) => ok === true).length}/${flow.length} ok, ${report.console.length} console errors${report.error ? `, stopped: ${report.error}` : ""}`);
