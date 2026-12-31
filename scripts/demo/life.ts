@@ -10,7 +10,7 @@ import { countPettyCash, handOver as divideCash, recordMove } from "../../src/mo
 import { openShift, submitShiftCount } from "../../src/modules/cashier/shifts/shifts.ts";
 import { issueKasirInvoice, type KasirLine, openKasirInvoice, receivePayment, type Tender } from "../../src/modules/cashier/kasir/kasir.ts";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent.ts";
-import { addPlanItem, closePlan, createPlan, decideAllergy, examSheet, openExam, saveExam } from "../../src/modules/clinical/exam/exam.ts";
+import { addPlanItem, closePlan, createPlan, decideAllergy, examSheet, saveExam, startExam } from "../../src/modules/clinical/exam/exam.ts";
 import { type FactInput, NO_ALLERGY, openIntake, saveIntake, sendIntake, type SkinChip } from "../../src/modules/clinical/intake/intake.ts";
 import { correctRecord, signRecord } from "../../src/modules/clinical/records/records.ts";
 import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits.ts";
@@ -34,6 +34,8 @@ import { checkIn, closeVisit } from "../../src/modules/visits/visits.ts";
 
 import { desk } from "./desk.ts";
 import { planHours } from "./hours.ts";
+import { planEveryOffice } from "./every-office.ts";
+import { planEveryState } from "./every-state.ts";
 import { GONE, planGone } from "./gone.ts";
 import { planMoreFront } from "./more-front.ts";
 import { planMoreMoney } from "./more-money.ts";
@@ -247,7 +249,7 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
     const ticket = await as(fo, async (db) => (await db.query<{ id: string }>(`select id from queue_tickets where visit_id = $1`, [visitId])).rows[0]?.id, { branchId: v.branch });
     if (ticket) await as(fo, (db) => callTicket(db, key(), ticket, roomId), { branchId: v.branch });
   };
-  const openVisitExam = async (v: VisitPlan, visitId: string) => (await as(v.team.doc, (db) => openExam(db, key(), visitId), { branchId: v.branch })).examId;
+  const openVisitExam = async (v: VisitPlan, visitId: string) => (await as(v.team.doc, (db) => startExam(db, key(), visitId), { branchId: v.branch })).examId;
   const carePlan = new Map<number, string>(); // the plan of the patient's last examination: the doctor closes it at the next one
   const examine = async (v: VisitPlan, visitId: string, examId: string, versions: string[], sign = true) => {
     const c = COMPLAINTS[v.patient % COMPLAINTS.length];
@@ -298,7 +300,7 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
       await as(w.staff.PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: w.mainDepot[v.branch] }), o);
       materialRequestId = requestId;
     }
-    return (await as(by, (db) => startTreatment(db, key(), visitId, { planItemId, performerId: by.staffId, roomId: w.rooms[v.branch].treat[v.room], materialRequestId, identityConfirmed: true }), o)).executionId;
+    return (await as(by, (db) => startTreatment(db, key(), visitId, { planItemId, performerId: by.staffId, ...(service === "SVC-INF-VIT" && by !== v.team.doc ? { supervisorId: v.team.doc.staffId } : {}), roomId: w.rooms[v.branch].treat[v.room], materialRequestId, identityConfirmed: true }), o)).executionId;
   };
   const finish = (v: VisitPlan, executionId: string) => as(performer(v), (db) => finishTreatment(db, key(), executionId, { outcome: "completed" }), { branchId: v.branch });
   const dispensing = (v: VisitPlan, visitId: string) =>
@@ -397,13 +399,16 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
     if (product) chosen.push({ catalogVersionId: product.versionId, quantity: "1" });
     const { selectionId } = await select(v, visitId, chosen);
     yield 3;
-    if (v.buys) {
-      const p = w.packages[v.buys];
+    // A course can last longer than its package: the patient then buys the package again, as at the counter.
+    const over = v.uses !== undefined && (await as(w.fo[v.branch], async (db) => (await db.query<{ over: boolean }>(`select validity_end <= $2::timestamptz as over from packages where id = $1`, [bought.get(`${v.patient}:${v.uses}`), new Date()])).rows[0]?.over ?? true, o));
+    const buys = v.buys ?? (over ? v.uses : undefined);
+    if (buys) {
+      const p = w.packages[buys];
       const sale = await bill(v, null, [{ itemId: p.itemId, quantity: 1 }]);
       await pay(v, sale.invoiceId, sale.total);
       await attribute(v, sale.invoiceId);
       const pkg = await as(w.fo[v.branch], async (db) => (await db.query<{ id: string }>(`select id from packages where invoice_id = $1`, [sale.invoiceId])).rows[0].id, o);
-      bought.set(`${v.patient}:${v.buys}`, pkg);
+      bought.set(`${v.patient}:${buys}`, pkg);
     }
     const session = v.buys ?? v.uses;
     const lines: KasirLine[] = [];
@@ -465,7 +470,7 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
       await as(w.staff.CS, (db) => recordSurvey(db, key(), { visitId, score }));
     }
   }
-  return { arrive, intake, call, openVisitExam, examine, consent, select, bill, pay, attribute, start, finish, dispensing, prepare, hand, close, guide, performer, full, withAddition, selectionRow, noShow, bought, drawer, drawerAdd, cards };
+  return { arrive, intake, call, openVisitExam, carePlan, examine, consent, select, bill, pay, attribute, start, finish, dispensing, prepare, hand, close, guide, performer, full, withAddition, selectionRow, noShow, bought, drawer, drawerAdd, cards };
 }
 
 // ── The plan of the past weeks ──────────────────────────────────────────────────────────────────────────────────
@@ -567,6 +572,8 @@ export async function pastWeeks(w: World, more?: (t: ReturnType<typeof timeline>
       await cash((db) => countPettyCash(db, key(), branch, { counted: 0, start: true }));
       await cash((db) => recordMove(db, key(), branch, { kind: "fill", amount: 2_500_000, date: w.day(-w.days), reference: `KAS-KECIL-${code}-01`, note: "Isi awal kas kecil" }));
     });
+    for (let d = -w.days + 28, n = 1; d <= -56; d += 28, n++) // the months before the eight weeks
+      t.plan(wib(w.day(d), "10:40"), () => cash(async (db) => void (await recordMove(db, key(), branch, { kind: "fill", amount: 1_500_000, date: w.day(d), reference: `KAS-KECIL-${code}-L${n}`, note: "Tambahan kas kecil" }))));
     t.plan(wib(w.day(-1), "17:30"), async () => {
       const book = Number((await w.owner.query<{ n: string }>(`select petty_cash_book(tenant_id, id) as n from branches where id = $1`, [branch])).rows[0].n);
       await cash((db) => countPettyCash(db, key(), branch, { counted: book }));
@@ -710,6 +717,8 @@ export async function pastWeeks(w: World, more?: (t: ReturnType<typeof timeline>
   planMoreFront(w, t);
   planMoreMoney(w, t);
   planMoreOffice(w, t);
+  planEveryState(w, t);
+  planEveryOffice(w, t);
   more?.(t); // the console of the KlinikMu team (more-console.ts), on the same clock
   await t.run();
   return { ...count, ...office.out, ...today.out };

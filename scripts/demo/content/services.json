@@ -70,5 +70,11 @@
     "contraindications": null,
     "consent_template": null,
     "aftercare_text": null
+  },
+  "SVC-INF-VIT": {
+    "indications": "Tubuh terasa lelah atau kurang cairan setelah aktivitas padat, dan dokter menilai infus vitamin boleh diberikan.",
+    "contraindications": "Gangguan ginjal, riwayat batu ginjal, gagal jantung, kekurangan enzim G6PD, hamil tanpa persetujuan dokter kandungan, atau alergi salah satu isi infus.",
+    "consent_template": "Saya telah mendapat penjelasan dengan bahasa yang saya pahami tentang diagnosis atau keadaan saya, dan sudah diberi kesempatan bertanya.\n\nAlasan tindakan: Tubuh terasa lelah atau kurang cairan setelah aktivitas padat, dan dokter menilai infus vitamin boleh diberikan.\nTujuan: Memberi cairan dan vitamin melalui pembuluh darah.\nCara: Jarum kecil dipasang di lengan, cairan dialirkan perlahan, dan perawat memantau tekanan darah serta nadi.\nPilihan lain: Minum cukup air, makan bergizi, atau vitamin yang diminum.\nRisiko pilihan lain: Vitamin yang diminum dapat mengganggu lambung.\nBila tidak dilakukan: Menunda tindakan tidak membahayakan, kecuali dokter menjelaskan lain.\nRisiko yang sering: Nyeri atau memar di tempat jarum.\nRisiko yang jarang tetapi dapat berat: Reaksi alergi, infeksi, atau kelebihan cairan.\nHasil: Hasil bersifat sementara. Hasil tidak dijamin.\nBiaya: perkiraan biaya sudah disampaikan kepada saya; jumlah akhir sesuai tagihan.",
+    "aftercare_text": "Tekan bekas jarum beberapa menit dan biarkan plester sampai malam. Minum cukup air hari ini.\n\nHubungi klinik bila ada keluhan. Sulit bernapas, wajah atau lidah bengkak, pandangan terganggu, atau pingsan: segera ke IGD terdekat atau telepon 119."
   }
 }
