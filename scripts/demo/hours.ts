@@ -2,6 +2,7 @@
 // with the code of that minute. Now and then somebody is late, somebody stays away, somebody forgets Pulang: the manager corrects the older ones the next
 // morning, the last ones still wait. Its own random series, so the visits of the clinic stay the same.
 import { correctAttendance, markAttendance, pairScreen, screenFeed } from "../../src/modules/attendance/attendance.ts";
+import { office, OFFICE_HOURS, weekday } from "./every-office.ts";
 import { addItem, setRate } from "../../src/modules/pay/pay.ts";
 import { type Actor, key, series, type timeline, wib, type World } from "./life.ts";
 
@@ -14,7 +15,7 @@ export function planHours(w: World, t: ReturnType<typeof timeline>) {
   const out = { marks: 0, corrected: 0 };
   const until = w.realNow() - 5 * MIN;
   const lastMonth = new Date(`${w.day(0).slice(0, 7)}-01T00:00:00Z`);
-  lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+  lastMonth.setUTCMonth(lastMonth.getUTCMonth() - (w.days > 84 ? 2 : 1)); // a longer life has a month whose pay is already paid
   const first = Math.max(-w.days, Math.round((lastMonth.getTime() - Date.parse(`${w.day(0)}T00:00:00Z`)) / 86_400_000));
   for (const [i, branch] of [w.b1, w.b2].entries())
     t.plan(wib(w.day(first), "07:05"), async () => {
@@ -37,12 +38,13 @@ export function planHours(w: World, t: ReturnType<typeof timeline>) {
       const team = (n: number) => { const x = w.teams[n]; return [x.doc, x.nurse, x.therapist, x.bc]; };
       const shifts: [Actor, string, string][] = [
         ...team(i).map((x): [Actor, string, string] => [x, "08:00", "14:30"]), ...team(1 - i).map((x): [Actor, string, string] => [x, "15:00", "20:30"]), [w.fo[branch], "08:00", "20:30"],
+        ...(i === 0 && weekday(day) ? office(w).map((x): [Actor, string, string] => [x, ...OFFICE_HOURS]) : []),
       ];
       for (const [who, starts, ends] of shifts) {
         const lateBy = r.chance(0.07) ? r.int(12, 38) : -r.int(1, 13);
         const stay = r.int(1, 14);
         const never = r.chance(0.012);
-        const forgets = !never && who !== w.fo[branch] && r.chance(0.018);
+        const forgets = !never && starts !== OFFICE_HOURS[0] && who !== w.fo[branch] && r.chance(0.018);
         const came = wib(day, starts) + lateBy * MIN + r.int(0, 50) * 1000;
         const left = wib(day, ends) + stay * MIN + r.int(0, 50) * 1000;
         if (never || came > until) continue;

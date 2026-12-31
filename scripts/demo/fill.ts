@@ -12,6 +12,7 @@ import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context.ts";
 import { openAppPool } from "../../src/db/rls/pool.ts";
 import { cancelApproval, decideApproval } from "../../src/modules/approvals/approvals.ts";
 import { type CatalogFields, publish, type VersionRow, versionsOf } from "../../src/modules/catalog/catalog.ts";
+import { addComplaintPhoto } from "../../src/modules/clinical/complaints/followed.ts";
 import { openExam, saveExam } from "../../src/modules/clinical/exam/exam.ts";
 import { openIntake, saveIntake, sendIntake } from "../../src/modules/clinical/intake/intake.ts";
 import { setGoals } from "../../src/modules/clinical/plans/plans.ts";
@@ -256,6 +257,13 @@ export async function fillDemo({ owner, app, env = process.env }: { owner: pg.Po
         const { examId } = await openExam(db, key(), visitId);
         await saveExam(db, key(), examId, { subjective: text.subjective, objective: text.objective, assessment: text.assessment, plan_note: text.plan_note });
       }, kemang);
+  }
+
+  // ── A photo with a complaint (every-state.ts) ── only now is there a text for the consent it needs
+  for (const c of await rows<{ id: string; patient: string; branch: string }>(`select t.id, t.patient_id as patient, t.branch_id as branch from complaint_tasks t
+      where t.tenant_id = $1 and t.summary like 'Kulit pipi masih kusam%' and not exists (select 1 from complaint_photos p where p.task_id = t.id)`, [tenantId])) {
+    await as("frontOffice", async (db) => grantConsent(db, key(), { patientId: c.patient, purpose: "clinical_photo", textId: (await currentText(db, "clinical_photo"))!.id, channel: "in_person" }), c.branch);
+    await as("nurse", (db) => addComplaintPhoto(db, key(), c.id, { bytes: asset("klinis/ilma-1-serong.webp"), area: "face" }), c.branch);
   }
 
   // ── The desk ──
