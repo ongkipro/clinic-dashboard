@@ -21,6 +21,7 @@ import { key, type P, type PackageWorld, packageWorld } from "../packages/packag
 
 let w: PackageWorld;
 let active: Awaited<ReturnType<typeof activeContext>>;
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }) })); // the remembered drawer (0677)
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/modules/org/context/store", () => ({
   appPool: async () => w.app, requestContext: async () => ({ kind: "ok", active }),

@@ -38,6 +38,7 @@ import { resolveContext } from "../../src/modules/org/identity";
 const io = vi.hoisted(() => ({ rc: null as unknown, pool: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }) })); // the remembered drawer (0677)
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect: (to: string) => { throw new Error(`redirect ${to}`); } }));
 vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => io.rc, appPool: async () => io.pool }));

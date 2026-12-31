@@ -14,10 +14,12 @@ import { handOver } from "../../../../modules/accounting/cash/cash";
 import { addShiftNote, finishShiftNote, readShiftNotes } from "../../../../modules/cashier/shifts/recap";
 import { chooseMachines, saveSlips } from "../../../../modules/cashier/machines/machines";
 import { openShift, submitShiftCount } from "../../../../modules/cashier/shifts/shifts";
+import type { ActingContext } from "../../../../modules/org/identity";
 import { STALE_CONTEXT, staleContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 import { nAfter } from "../retry";
+import { DRAWER_REASON, forgetDrawer, openFrom } from "../drawer";
 
 export type ShiftState = { error?: string; ok?: string; n?: number; values?: Record<string, string>; go?: string }; // go: a server redirect
 const COPY: Record<string, string> = {
@@ -39,6 +41,7 @@ const REASON: Record<string, string> = {
   counted_cash: "Isi jumlah uang tunai di laci.",
   opening_float: "Isi modal awal (Rp0 atau lebih).",
   "branch not found": "Pilih cabang.",
+  ...DRAWER_REASON,
   explain_only: "Uang shift ini sudah dibagi atau shift berikutnya sudah dibuka, jadi jumlahnya tidak berubah. Muat ulang halaman lalu tulis penjelasannya.",
   handed_over: "Uang shift ini sudah dibagi. Muat ulang halaman untuk melihatnya.",
   not_counted: "Hitung uang di laci dulu, baru dibagi.",
@@ -77,7 +80,7 @@ const message = (e: unknown) => {
   }
   return unsure("tutup-kasir", e);
 };
-async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => ShiftState): Promise<ShiftState> {
+async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string, ctx: ActingContext) => Promise<R>, done: (r: R) => ShiftState | Promise<ShiftState>): Promise<ShiftState> {
   const rc = await requestContext();
   if (rc.kind === "redirect") redirect(rc.to);
   if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN, values: keep(f) });
@@ -86,13 +89,14 @@ async function run<R>(p: ShiftState, f: FormData, fn: (db: Db, key: string) => P
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT, values: keep(f) });
   let r: R;
   try {
-    r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
+    r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key, rc.active.context));
   } catch (e) {
+    if (e instanceof CommandError && ((e as { reason?: string }).reason ?? "") in DRAWER_REASON) revalidatePath("/kasir/tutup", "layout"); // the floats as they stand now, so the refused one is no choice any more
     // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
     return { error: message(e), values: keep(f), n: nAfter(p, e) };
   }
   revalidatePath("/kasir/tutup", "layout");
-  const out = done(r);
+  const out = await done(r);
   if (out.go) redirect(out.go);
   return next(p, out);
 }
@@ -101,10 +105,11 @@ export async function openAction(p: ShiftState, f: FormData): Promise<ShiftState
   const branch = str(f, "branch");
   const float = money(str(f, "opening_float") || "0");
   if (branch && !UUID.test(branch)) return stay(p, { error: REASON["branch not found"], values: keep(f) });
-  const drawer = str(f, "drawer"); // asked only when a colleague left a float in the drawer
-  if (f.has("drawer") && !["take", "own"].includes(drawer)) return stay(p, { error: "Pilih laci yang Anda pakai.", values: keep(f) });
+  const drawer = str(f, "drawer"); // asked only when a colleague's float waits, or more than one (openFrom looks again); "take": a page rendered before 0677
+  if (f.has("drawer") && !drawer) return stay(p, { error: "Pilih laci yang Anda pakai.", values: keep(f) });
   if (!Number.isSafeInteger(float) || float < 0 || float > 10_000_000_000) return stay(p, { error: REASON.opening_float, values: keep(f) });
-  return run(p, f, (db, key) => openShift(db, key, { branchId: branch || null, openingFloat: float, takeOver: drawer === "take" }), (r) => ({ ok: "Kasir dibuka.", go: `/kasir/tutup/${r.shiftId}` }));
+  return run(p, f, async (db, key, ctx) => openShift(db, key, { branchId: branch || null, openingFloat: float, ...(await openFrom(db, ctx, key, branch, drawer)) }),
+    async (r) => { await forgetDrawer(); return { ok: "Kasir dibuka.", go: `/kasir/tutup/${r.shiftId}` }; });
 }
 // Bagi Uang (P13): what of the counted cash goes to the bank and to petty cash, and who takes it; the rest stays as the next float.
 export async function handOverAction(p: ShiftState, f: FormData): Promise<ShiftState> {

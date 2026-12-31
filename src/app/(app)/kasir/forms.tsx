@@ -40,6 +40,9 @@ import { memberCode, offersFor, PromoOffers } from "./promo-offers";
 import type { PromoDue, PromoLost, PromoOffer } from "../../../modules/promo/offers";
 import { payWith } from "../../../modules/promo/terms";
 import { enterMoves } from "./enter";
+import type { Helping } from "./drawer";
+import { DrawerQuestion, PaidInto, useDrawer } from "./drawer-question";
+import { nameParts, undividedText, undividedWay } from "./tutup/labels";
 import { useKept, useOpener } from "./kept";
 import { ProductPicture } from "../../../components/photo";
 import { StockMark } from "../../../components/stock-mark";
@@ -387,7 +390,8 @@ export function IssueForm({ ctx, branch, visit, patient, initial, options, label
 const LOST: Record<string, string> = { promo_with_item: "item pasangannya dibatalkan", promo_min_items: "jumlah tindakannya sudah kurang" };
 // d: the EDC, transfer and QRIS details of the row, kept here so a refusal does not empty them (React resets the form after every answer).
 type Row = { k: number; method: TenderMethod; amount: string; tendered: string; d: Record<string, string> };
-export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false, anonymous = false }: {
+export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given, patient, due = [], lost = [], minDp = 0, balance = null, platforms = [], course = false, anonymous = false, helping = null }: {
+  /** the colleague's drawer cash goes into, shown before the press */ helping?: Helping | null;
   /** a sale without a patient: no balance to pay from */ anonymous?: boolean;
   /** MF-6: the voucher platforms that are on */ platforms?: string[];
   ctx: RenderedContext; invoice: string; outstanding: number; /** what the server takes now: without a line whose discount waits */ payable: number; tenders: TenderOption[]; patient: string | null; /** a package sale: all sessions can be scheduled at once (FF-8) */ course?: boolean; /** promo codes that ask for a payment of their own */ due?: PromoDue[]; /** codes whose terms no longer hold: nothing can be paid until they are off */ lost?: PromoLost[]; /** the least first payment of a package; 0: none */ minDp?: number; /** what the patient has left in the clinic; null: not known here */ balance?: number | null;
@@ -409,6 +413,7 @@ export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given
     }
     return [{ k: 0, method: asked && avail.includes(asked) ? asked : avail[0] ?? "cash", amount: payable > 0 ? thousands(payable) : "", tendered: "", d: (asked === "edc" && due[0].pay_bank ? { bank: due[0].pay_bank } : {}) as Row["d"] }];
   });
+  const drawer = useDrawer(s, helping);
   // The receipt panel stays until it is put away: after a part payment "Terima Sisa" opens the sheet again for the rest.
   const [seen, setSeen] = useState<string | null>(null);
   const receipt = s.receipt && s.receipt !== seen ? s.receipt : null;
@@ -426,15 +431,19 @@ export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given
       <section aria-label="Pembayaran diterima" className="grid w-full min-w-0 gap-4 rounded-[var(--radius-group)] border border-border bg-card p-[16px] min-[700px]:p-[24px]">
         <FormNotice answer={s} />
         {s.change ? <p className="m-0 text-2xl font-bold tabular-nums">{`Kembalian ${rp(s.change)}`}</p> : null}
+        {s.drawer && <PaidInto name={s.drawer} />}
         {s.taken && (
           <p className="m-0 max-w-prose text-sm text-muted-foreground">
-            {`Shift Anda dibuka otomatis dan melanjutkan laci ${s.taken.from ? s.taken.from : "shift sebelumnya"} dengan modal awal ${rp(s.taken.amount)}. Cocokkan uangnya di laci. `}
+            {s.taken.joined ? `Shift Anda melanjutkan laci ${nameParts(s.taken.from ?? "")[0]} dengan uang ${rp(s.taken.amount)}. Cocokkan uangnya di laci. `
+              : `Shift Anda dibuka otomatis dan melanjutkan laci ${s.taken.from ? nameParts(s.taken.from)[0] : "shift sebelumnya"} dengan modal awal ${rp(s.taken.amount)}. Cocokkan uangnya di laci. `}
             <Link href={`/kasir/tutup/${s.taken.shift}`} className="font-medium text-primary underline underline-offset-2">Lihat Shift</Link>
           </p>
         )}
         {s.opened && (
           <p className="m-0 max-w-prose text-sm text-muted-foreground">
-            {`Pembayaran ini membuka shift atas nama Anda dengan modal awal ${rp(s.opened.amount)}. Hitung lacinya dan tutup shift ini setelah selesai. `}
+            {s.opened.undivided ? `${s.opened.joined ? "Shift Anda" : "Pembayaran ini membuka shift atas nama Anda. Shift ini"} ${undividedText(s.opened.undivided, null)} `
+              : `Pembayaran ini membuka shift atas nama Anda dengan modal awal ${rp(s.opened.amount)}. Hitung lacinya dan tutup shift ini setelah selesai. `}
+            {s.opened.undivided && undividedWay(s.opened.undivided) && <><Link href={`/kasir/tutup/${s.opened.undivided.shift}`} className="font-medium text-primary underline underline-offset-2">{undividedWay(s.opened.undivided)}</Link>{" "}</>}
             <Link href={`/kasir/tutup/${s.opened.shift}`} className="font-medium text-primary underline underline-offset-2">Lihat Shift</Link>
           </p>
         )}
@@ -469,6 +478,7 @@ export function TenderSheet({ ctx, invoice, outstanding, payable, tenders: given
           <p className={`m-0 text-sm ${sumLine}`}>
             <span className="text-muted-foreground">Sisa setelah pembayaran ini</span> <span className="font-semibold" aria-live="polite">{rp(remaining)}</span>
           </p>
+          <DrawerQuestion d={drawer} cash={rows.some((r) => r.method === "cash")} />
           {(s.error || !s.receipt) && <FormNotice answer={standing(s, at)} />}
           <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > payable || short || lost.length > 0} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
           {sum > payable && <p role="alert" className="m-0 text-sm text-destructive">{sum > outstanding ? "Jumlahnya melebihi sisa tagihan." : "Jumlahnya melebihi yang bisa dibayar sekarang."}</p>}
@@ -720,21 +730,23 @@ export { ConsultationForms } from "./consultation-forms";
 
 type DepositMethod = "cash" | "edc" | "transfer" | "qris_manual" | "balance";
 // E1-10 Terima DP: the service's DP amount (fixed by the catalogue), Tunai/EDC/Transfer/QRIS with its reference (0277); a KW receipt.
-export function DepositReceiveForm({ ctx, appointment, amount, balance = 0 }: { ctx: RenderedContext; appointment: string; amount: number; balance?: number }) {
+export function DepositReceiveForm({ ctx, appointment, amount, balance = 0, helping = null }: { ctx: RenderedContext; appointment: string; amount: number; balance?: number; helping?: Helping | null }) {
   const announce = useAnnounce(); // N01: the row leaves "Janji menunggu DP" with the answer, so the answer is said above the lists
   const [s, act] = useActionState<KasirFormState, FormData>(async (prev, f) => {
     const r = await receiveDepositAction(prev, f);
-    if (r.receipt && r.ok) announce(r.ok);
+    if (r.receipt && r.ok) announce(r.drawer ? `${r.ok} Uang tunai masuk ke laci ${r.drawer}.` : r.ok);
     return r;
   }, {});
   const kept = useKept(s);
   const [method, setMethod] = useState<DepositMethod>("cash");
   const [card, setCard] = useState<Record<string, string>>({});
+  const drawer = useDrawer(s, helping);
   const id = useId();
   if (s.receipt) {
     return (
       <div className="grid min-w-0 gap-2">
         <FormNotice answer={s} />
+        {s.drawer && <PaidInto name={s.drawer} />}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <PrintSlip receipt={s.receipt} main size="sm" />
           <Link href={`/kasir/struk/${s.receipt}`} className={`${buttonVariants({ variant: "ghost", size: "sm" })} no-underline`}>Lihat Struk</Link>
@@ -770,6 +782,7 @@ export function DepositReceiveForm({ ctx, appointment, amount, balance = 0 }: { 
           <span className={hint}>Cek dulu di aplikasi bank atau mutasi rekening bahwa uangnya sudah masuk.</span>
         </label>
       )}
+      <DrawerQuestion d={drawer} cash={method === "cash"} />
       <FormNotice answer={s} />
       <SubmitButton variant="outline" pendingLabel="Memproses…" className="justify-self-start">{`Terima DP ${rp(amount)}`}</SubmitButton>
     </form>

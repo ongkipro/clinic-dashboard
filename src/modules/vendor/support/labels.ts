@@ -103,7 +103,7 @@ export const SUPPORT_KIND_LABEL: Record<string, string> = {
   dispensing_splits: "Penyerahan sebagian", medicine_compoundings: "Catatan obat racikan",
   followup_calls: "Telepon tindak lanjut", followup_call_attempts: "Catatan telepon tindak lanjut", service_interval_rules: "Jarak antar tindakan",
   treatment_interval_reasons: "Alasan tindakan lebih awal",
-  payment_method_corrections: "Koreksi metode pembayaran", payment_cancellations: "Pembatalan pembayaran", cash_shift_handovers: "Pembagian uang shift kasir", cash_moves: "Perpindahan kas", petty_cash_counts: "Hitung kas kecil", bank_accounts: "Rekening bank klinik", bank_statement_balances: "Saldo rekening koran",
+  payment_method_corrections: "Koreksi metode pembayaran", payment_cancellations: "Pembatalan pembayaran", cash_shift_handovers: "Pembagian uang shift kasir", cash_float_links: "Uang laci yang dilanjutkan di shift terbuka", cash_moves: "Perpindahan kas", petty_cash_counts: "Hitung kas kecil", bank_accounts: "Rekening bank klinik", bank_statement_balances: "Saldo rekening koran",
   payout_batch_taxes: "Pajak komisi yang dipotong", staff_employments: "Status kerja staf", payout_tax_corrections: "Koreksi pajak komisi", staff_deduction_agreements: "Kesepakatan potongan utang staf",
   balance_vat_moves: "PPN pada saldo pasien", appointment_call_attempts: "Catatan telepon sebelum janji",
   payout_batch_branches: "Pembayaran komisi per cabang", staff_debt_entries: "Keputusan utang staf",

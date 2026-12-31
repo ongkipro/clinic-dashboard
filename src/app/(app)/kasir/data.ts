@@ -26,6 +26,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { itemPhotos } from "../../../modules/org/photos/photos";
 import { atDeskNow, cosmeticList } from "../../../modules/pharmacy/cosmetics";
 import { billPrint } from "./bill-print";
+import { helpingAt } from "./drawer";
 import type { OpenRow } from "./invoice-table";
 import { COUNTER, PAYERS, READERS, rp } from "./labels";
 import { patientPackages, usableToday } from "../../../modules/packages/packages";
@@ -98,7 +99,7 @@ const listedReady = async (db: Reader) => Boolean((await db.query<{ t: string | 
 const former = async (db: Reader, branch: string, items: string[]) => (items.length && (await listedReady(db)) ? formerPrices(db, branch, [...new Set(items)].slice(0, 200)) : {});
 export async function loadInvoice(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db, role, active, _staffId, branches) => {
+  return frame(async (db, role, active, staffId, branches) => {
     const inv = (await kasirInvoice(db, id)) as KasirInvoice;
     // P3B (0328): paid cosmetics on this bill that the front office itself may hand over now
     const waits = role === "fo_cashier" && active && inv.outstanding === 0 ? inv.lines.flatMap((l) => (l.dispensing && ["queued", "prepared"].includes(l.dispensing.state) ? [l.dispensing.id] : [])) : [];
@@ -159,7 +160,9 @@ export async function loadInvoice(id: string) {
     const short = shortOf(waiting.map((l) => ({ itemId: l.item_id, quantity: l.quantity })), stock).map((x) => ({ ...x, name: waiting.find((l) => l.item_id === x.itemId)!.name }));
     // MF-6: what the voucher row may name
     const platforms = inv.tenders.some((t) => t.method === "voucher" && t.available) ? (await voucherPlatforms(db)).filter((x) => x.active).map((x) => x.name) : [];
-    return { inv, payable: await payableNow(db, inv), tz: zoneOf(branches, inv.branch.id), platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && pkgRows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
+    const payable = await payableNow(db, inv);
+    const helping = inv.state === "issued" && inv.can_pay && payable > 0 ? await helpingAt(db, { staffId, actingRole: role }, inv.branch.id) : null;
+    return { inv, payable, helping, tz: zoneOf(branches, inv.branch.id), platforms, short, why, listed, due, lost, minDp, voidOwnerOnly: v?.s === "owner", attribution, bcs: staff?.bcs ?? [], next, onSale, useToday, bundle: !inv.visit_id && !inv.counter && inv.lines.length > 1 && inv.lines.some((l) => l.dispensing) && pkgRows.length > 0, stopped, back, taken, refunds, moves, packaged, atDesk, care };
   });
 }
 export async function loadBillPrint(id: string) {

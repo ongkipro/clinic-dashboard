@@ -115,7 +115,8 @@ try {
   // and the 2nd (max is today, so the empty period is in the past; the seed's entries are today) and apply. Only the period filters.
   await page.goto(url);
   await page.getByText("Log utuh:").waitFor();
-  const back = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 2, 1));
+  const wib = new Date(Date.now() + 7 * 3_600_000); // the calendar opens on the month in Jakarta: on the 1st before 07.00 UTC still has the month before
+  const back = new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth() - 2, 1));
   const d1 = back.toISOString().slice(0, 10), d2 = `${d1.slice(0, 8)}02`;
   await openFilter();
   await page.getByLabel("Periode").click();

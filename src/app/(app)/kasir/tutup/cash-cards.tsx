@@ -8,7 +8,7 @@ import type { RenderedContext } from "../../../../modules/org/context/context";
 import type { ShiftCash, Undivided } from "../../../../modules/accounting/cash/cash";
 import { muted } from "../frame";
 import { HandOverForm } from "./cash";
-import { nameParts, rp, when } from "./labels";
+import { nameParts, rp, undividedText, when } from "./labels";
 
 const link = "font-medium text-primary underline underline-offset-2";
 const Lines = ({ items }: { items: [string, string][] }) => (
@@ -23,10 +23,11 @@ const Lines = ({ items }: { items: [string, string][] }) => (
 );
 
 /** "Modal awal" beside what the shift before it left: a difference is shown and decided with the count of this shift (0282), nobody is charged for it. */
-export function floatText(c: ShiftCash): string | null {
+export function floatText(c: ShiftCash, whose: string | null = null): string | null {
   const f = c.float;
   const filled = c.filled !== 0 ? `${c.filled > 0 ? "Ditambah" : "Dikurangi"} ${rp(Math.abs(c.filled))} ${c.filled > 0 ? "dari" : "ke"} kas kecil` : "";
-  if (!f) return [c.late_float > 0 ? `${rp(c.late_float)} tetap di laci dari shift sebelumnya, dibagi setelah shift ini dibuka` : "", filled].filter(Boolean).join(". ") || null;
+  const late = c.late_after ? `${rp(c.late_float)}${c.late_from ? ` dari ${nameParts(c.late_from)[0]}` : ""}, dilanjutkan setelah shift ini dibuka` : `${rp(c.late_float)} tetap di laci dari shift sebelumnya, dibagi setelah shift ini dibuka`;
+  if (!f) return [c.undivided ? `Shift ini ${undividedText(c.undivided, whose).replace(/\.$/, "")}` : "", c.late_float > 0 ? late : "", filled].filter(Boolean).join(". ") || null;
   const before = `Ditinggalkan ${rp(f.left)}${f.from_cashier ? ` oleh ${nameParts(f.from_cashier)[0]}` : ""}${f.added ? `, ditambah ${rp(f.added)} dari kas kecil` : ""}`;
   return [before, f.difference !== 0 && `Modal awal ${f.difference < 0 ? "kurang" : "lebih"} ${rp(Math.abs(f.difference))}, ikut menjadi selisih saat kasir ditutup`, filled].filter(Boolean).join(". ");
 }

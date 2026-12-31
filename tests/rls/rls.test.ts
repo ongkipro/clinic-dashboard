@@ -1793,6 +1793,10 @@ describe("functions (TEN-16)", () => {
     "cash_shift_hand_over(text,uuid,jsonb)",
     "cash_shift_cash(uuid)",
     "cash_shift_float(uuid)",
+    // 0677: the floats that wait, the drawers a cash payment may go into, whose drawer it went into. Each checks role, branch and clinic itself.
+    "cash_floats(uuid)",
+    "cash_drawer_options(text,uuid)",
+    "cash_drawer_of(uuid)",
     "cash_move_record(text,uuid,jsonb,bytea)",
     "cash_move_reverse(text,uuid,text)",
     "cash_move_receipt(uuid)",

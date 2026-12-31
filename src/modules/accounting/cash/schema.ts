@@ -17,6 +17,28 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const now = sql`clock_timestamp()`;
 
+// 0677: which shift goes on with the drawer of which one; no row for a divided shift: its float waits. Written by cash_shift_goes_on and cash_drawer_chosen only.
+export const cashFloatLinks = pgTable(
+  "cash_float_links",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    tenantId: uuid("tenant_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    fromShiftId: uuid("from_shift_id").notNull(),
+    shiftId: uuid("shift_id").notNull(),
+    linkedAt: at("linked_at").notNull().default(now),
+  },
+  (t) => [
+    unique("cash_float_links_tenant_id_id_key").on(t.tenantId, t.id),
+    unique("cash_float_links_from_key").on(t.tenantId, t.fromShiftId),
+    foreignKey({ name: "cash_float_links_tenant_fk", columns: [t.tenantId], foreignColumns: [tenants.id] }).onDelete("restrict"),
+    foreignKey({ name: "cash_float_links_from_fk", columns: [t.tenantId, t.branchId, t.fromShiftId], foreignColumns: [cashShifts.tenantId, cashShifts.branchId, cashShifts.id] }).onDelete("restrict"),
+    foreignKey({ name: "cash_float_links_shift_fk", columns: [t.tenantId, t.branchId, t.shiftId], foreignColumns: [cashShifts.tenantId, cashShifts.branchId, cashShifts.id] }).onDelete("restrict"),
+    index("cash_float_links_shift").on(t.tenantId, t.shiftId),
+    check("cash_float_links_check", sql`${t.fromShiftId} <> ${t.shiftId}`),
+  ],
+);
+
 export const cashShiftHandovers = pgTable(
   "cash_shift_handovers",
   {

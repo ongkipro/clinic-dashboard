@@ -23,6 +23,8 @@ import {
 import { bundleProducts } from "../../../../modules/packages/contents";
 import { expiringPackages, unscheduledPackages, packageExtension } from "../../../../modules/packages/extension";
 import { instalmentSchedules, type InstalmentSchedules } from "../../../../modules/packages/schedules/schedules";
+import type { ActingContext } from "../../../../modules/org/identity";
+import { helpingAt } from "../drawer";
 import { type RenderedContext, renderedContext } from "../../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../../modules/org/context/store";
 
@@ -33,7 +35,7 @@ export const EDITORS = new Set(["owner", "admin_pusat"]);
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; editor?: boolean; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 
-async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch: string | null) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
+async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch: string | null, who: ActingContext) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
@@ -41,7 +43,7 @@ async function frame<T>(allowed: Set<string>, fn: (db: Db, role: string, branch:
   if (!c || !allowed.has(c.actingRole)) return { kind: "forbidden", editor: !!c && EDITORS.has(c.actingRole), role: c?.actingRole };
   if (["manager", "fo_cashier", "bc"].includes(c.actingRole) && !c.activeBranchId) return { kind: "no-branch" };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null)) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.activeBranchId ?? null, c)) }));
   } catch (e) {
     if (missing(e)) return { kind: "not-found" };
     throw e;
@@ -55,7 +57,7 @@ export type DepositRow = { id: string; amount: number; state: "held" | "applied"
 export type PageOpening = Omit<OpeningDeposit, "amount"> & { amount: number | null };
 export async function loadPatient(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(READERS, async (db, role, activeBranch) => {
+  return frame(READERS, async (db, role, activeBranch, who) => {
     const p = (await patientPackages(db, id)) as PatientPackages;
     const b = (await patientBalance(db, id)) as PatientBalance;
     // The reminder schedule of each active package that can take one (T-083; a package paid in full at sale takes none).
@@ -108,15 +110,15 @@ export async function loadPatient(id: string) {
     // MW-11: what the patient owes at other branches and can pay here
     const elsewhere = branch && p.patient && PAYERS.has(role) ? await owedElsewhere(db, p.patient.id, branch) : [];
     const member = p.patient ? await patientMember(db, p.patient.id) : null; // MF-5
-    return { member, elsewhere, receipts, takesPaylater: await takesPaylater(db), paylater, vatPaid, taxed, p, b, schedules, deposits, opening, packages, offers, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
+    return { helping: await helpingAt(db, who, branch), member, elsewhere, receipts, takesPaylater: await takesPaylater(db), paylater, vatPaid, taxed, p, b, schedules, deposits, opening, packages, offers, bcs, dpDue, subs, swap, names: Object.fromEntries(names) as Record<string, string> };
   });
 }
 // MF-5 Jadi Member: the levels that are open and the periods of this patient.
 export async function loadMember(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(PAYERS, async (db) => {
+  return frame(PAYERS, async (db, _role, branch, c) => {
     const who = (await db.query(`select full_name, mrn from patients where id = $1`, [id])).rows[0] as { full_name: string; mrn: string } | undefined;
-    return { m: await patientMember(db, id), name: who?.full_name ?? null, mrn: who?.mrn ?? null, takesPaylater: await takesPaylater(db) };
+    return { helping: await helpingAt(db, c, branch), m: await patientMember(db, id), name: who?.full_name ?? null, mrn: who?.mrn ?? null, takesPaylater: await takesPaylater(db) };
   });
 }
 // MW-13 Kartu Sisa Paket: what is left, the clinic's name and the branch it is printed at.
