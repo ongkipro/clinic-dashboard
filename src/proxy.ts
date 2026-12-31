@@ -28,6 +28,7 @@ import {
 } from "./app/(public)/_pixel-policy";
 import { APP_GROUP_ROLE } from "./db/rls/context";
 import { openAppPool } from "./db/rls/pool";
+import { cameraPolicy } from "./lib/camera-test";
 import { appAlias, clinicRoute, type HostConfig, hostConfigFromEnv, hostKind, isPublicSitePath, resolveRequest, SITE_API, SITE_ROUTE, siteRoute } from "./lib/hosts";
 import { notFoundDocument, type Page } from "./lib/not-found-page";
 import { PAGE_HEADER } from "./lib/return-to";
@@ -80,6 +81,7 @@ const SANDBOXED_APP_PREFIXES = [
   "/privasi/bukti/",
   "/kepatuhan/berkas/",
   "/saya/foto/", // 0636: photos of staff and products
+  "/saya/uji-kamera/foto/", // DEC-436: the camera test (staging and local)
   "/masuk/klinik/", // 0647: logo and icons of a clinic on its sign-in pages
   "/pasien/foto/", // HYG-AUDIT-43: clinical photos and documents (per-load audited)
   // Next keeps the header set here over the one of the route, so every address that serves a file somebody sent stands in this list.
@@ -418,7 +420,7 @@ export async function proxy(request: NextRequest) {
     response.headers.set("x-content-type-options", "nosniff");
     response.headers.set("referrer-policy", "no-referrer");
     response.headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
-    response.headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    response.headers.set("permissions-policy", `${cameraPolicy(pathname, process.env.DEPLOY_ENV)}, microphone=(), geolocation=(), payment=(), usb=()`);
     response.headers.set("cache-control", "private, no-store");
     return response;
   }
