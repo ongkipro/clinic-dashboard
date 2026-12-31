@@ -42,6 +42,7 @@ process.env.DEPLOY_ENV = "local";
 // The pages of the bill and of Siapkan are read as the signed-in person `io.ctx`; the request layer is replaced.
 const io = vi.hoisted(() => ({ pool: null as unknown, ctx: null as unknown }));
 vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }) })); // the remembered drawer (0677)
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("404"); },
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }), usePathname: () => "/apotek/siapkan", useSearchParams: () => new URLSearchParams(),

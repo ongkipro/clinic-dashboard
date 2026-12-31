@@ -25,8 +25,12 @@ export async function handOver(db: pg.ClientBase, key: string, shiftId: string, 
   const out = await command<string>(db, "cash_shift_hand_over", key, { shift_id: shiftId, handover: p }, `select cash_shift_hand_over($1, $2, $3::jsonb) as r`, [key, shiftId, JSON.stringify(p)]);
   return { handoverId: out.result, replayed: out.replayed };
 }
+/** blocked: why the reader cannot divide it now. recount: it is counted again first; second: a second person divides it; role: not the reader. */
+export type UndividedDrawer = { shift: string; counted: number; blocked: "recount" | "second" | "role" | null };
 export type ShiftCash = {
   counted: number | null; can_hand_over: boolean; needs_second: boolean; counted_by_me: boolean; explain_only: number | null; late_float: number; filled: number; // filled: change from petty cash put in during the shift
+  late_from?: string | null; late_after?: boolean; // whose float late_float is; true: it was chosen after the shift had opened (0677)
+  undivided?: UndividedDrawer | null; // the drawer this open shift goes on with, while its money is not divided
   handover: { float_left: number; to_bank: number; to_petty: number; note: string | null; handed_at: string; handed_by: string; received_by: string | null } | null;
   float: { left: number; added: number; opening: number; difference: number; from_shift: string | null; from_cashier: string | null } | null;
   receivers: { id: string; name: string }[];
@@ -35,24 +39,45 @@ export type ShiftCash = {
 export const shiftCash = (db: pg.ClientBase, shiftId: string) => call(async () => (await db.query(`select cash_shift_cash($1) as r`, [shiftId])).rows[0].r as ShiftCash);
 /** The drawer money the acting cashier's next shift would start with, per branch; a branch where nothing waits is left out. */
 export type FloatWaiting = { branch_id: string; left: number; added: number; from_cashier: string | null; own: boolean }; // own: left by the person who opens, not by a colleague
+/** Every float that waits, by who left it and when, and the own drawer that is counted and not divided yet: handover_id null, undivided its closed shift (0677). */
+export type FloatOption = { branch_id: string; handover_id: string | null; undivided: string | null; own: boolean; from_cashier: string; handed_at: string; left: number };
+export const floats = (db: pg.ClientBase, branchId: string | null) => call(async () => (await db.query(`select cash_floats($1) as r`, [branchId])).rows[0].r as FloatOption[]);
+// KAS-02: into which drawers the acting person may put cash. The choice travels as app.cash_drawer; the database checks it again where it is used.
+export type DrawerOptions = {
+  ask: boolean; undecided: boolean; branch_id: string; own_shift: string | null; // undecided: no own open shift, or one that opened by itself and has seen no cash
+  helpers: { shift_id: string; cashier: string; opened_at: string }[]; floats: Omit<FloatOption, "branch_id">[];
+  takes: boolean; // the shift that opens now goes on with one of the floats by itself
+};
+export type DrawerPlace = { kind: "branch" | "invoice" | "appointment" | "receivable"; id: string | null };
+export const drawerOptions = (db: pg.ClientBase, at: DrawerPlace) => call(async () => (await db.query(`select cash_drawer_options($1, $2) as r`, [at.kind, at.id])).rows[0].r as DrawerOptions);
+export type ColleagueDrawer = { shift_id: string; branch_id: string; cashier: string };
+/** The colleague whose drawer holds what the acting person took with this receipt; null: the own drawer. */
+export const drawerOf = (db: pg.ClientBase, receiptId: string) => call(async () => (await db.query(`select cash_drawer_of($1) as r`, [receiptId])).rows[0].r as ColleagueDrawer | null);
+/** How a waiting drawer is named when it is chosen; the database refuses it when it is not that any more. */
+export const drawerRef = (x: Pick<FloatOption, "handover_id" | "undivided">) => (x.handover_id ? `float:${x.handover_id}` : `last:${x.undivided}`);
 // N8: the first payment of a cashier without an open shift opens one, and takes over the one drawer a colleague left money in (0282). `during` runs the
 // payment; the answer says whose drawer it became, or null. Called in the payment's transaction, so nobody else can have taken it in between.
 // `opened`: that shift when no drawer was taken over (AU-money-12): it stands in this person's name and has to be counted and closed.
-export type TakenFloat = { shift: string; amount: number; from: string | null };
-export async function withTakenFloat<R>(db: pg.ClientBase, during: () => Promise<R>): Promise<{ r: R; taken: TakenFloat | null; opened: { shift: string; amount: number } | null }> {
-  const mine = () => call(async () => (await db.query(`select cash_shift_mine(null) as r`)).rows[0].r as { id: string; opening_float: number; auto_opened: boolean } | null);
+export type TakenFloat = { shift: string; amount: number; from: string | null; joined?: boolean }; // joined: into the shift that was open already
+export type OpenedShift = { shift: string; amount: number; undivided: UndividedDrawer | null; joined?: boolean }; // undivided: it goes on with the own drawer whose money is not divided yet; joined: that one came into the shift that was open already
+export async function withTakenFloat<R>(db: pg.ClientBase, during: () => Promise<R>, at?: DrawerPlace): Promise<{ r: R; taken: TakenFloat | null; opened: OpenedShift | null }> {
+  const mine = () => call(async () => (await db.query(`select cash_shift_mine($1) as r`, [branch])).rows[0].r as { id: string; opening_float: number; auto_opened: boolean } | null);
   await lockClinic(db);
-  const colleagues = async () => (await floatWaiting(db, null)).filter((x) => !x.own);
+  const branch = at ? (await drawerOptions(db, at)).branch_id : null; // of the bill: a person may have a shift at two branches
+  const colleagues = async () => (await floats(db, branch)).filter((x) => !x.own);
   const before = await colleagues();
   const had = await mine();
+  const undividedOf = async (s: typeof had) => (s?.auto_opened && (await shiftCash(db, s.id)).undivided) || null;
+  const held = await undividedOf(had);
   const r = await during();
   const now = await mine();
-  const opened = now?.auto_opened && now.id !== had?.id ? { shift: now.id, amount: now.opening_float } : null;
+  const undivided = await undividedOf(now), same = now?.id === had?.id;
+  const opened = now?.auto_opened && (!same || undivided && !held) ? { shift: now.id, amount: now.opening_float, undivided, ...(same ? { joined: true } : {}) } : null;
   if (!before.length) return { r, taken: null, opened };
-  // the drawer of a branch that waited before and not any more: a person may work at two branches, with a shift or money left at the other one
+  // the float that waited before and not any more, of several; the clinic is locked, so it went into this shift
   const after = await colleagues();
-  const gone = before.find((x) => !after.some((y) => y.branch_id === x.branch_id));
-  const taken = gone && now?.auto_opened && now.opening_float > 0 ? { shift: now.id, amount: now.opening_float, from: gone.from_cashier } : null;
+  const gone = before.find((x) => !after.some((y) => y.handover_id === x.handover_id));
+  const taken = gone && now?.auto_opened && (same || now.opening_float > 0) ? { shift: now.id, amount: same ? gone.left : now.opening_float, from: gone.from_cashier, ...(same ? { joined: true } : {}) } : null;
   return { r, taken, opened: taken ? null : opened };
 }
 export const floatWaiting = (db: pg.ClientBase, branchId: string | null) => call(async () => (await db.query(`select cash_shift_float($1) as r`, [branchId])).rows[0].r as FloatWaiting[]);

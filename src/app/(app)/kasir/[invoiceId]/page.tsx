@@ -190,7 +190,7 @@ async function Body({ params }: { params: Promise<{ invoiceId: string }> }) {
               )
               // A pending port charge first (one prominent action): pay another way only after Batalkan (no double payment).
               : i.state === "issued" && i.can_pay && PAYERS.has(d.role) && !i.charges.some((c) => c.state === "pending")
-                ? <KeepTyped waits={asking.join(" ")} payable={d.payable}><TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} payable={d.payable} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} anonymous={!i.patient} /></KeepTyped>
+                ? <KeepTyped waits={asking.join(" ")} payable={d.payable}><TenderSheet ctx={d.ctx} invoice={i.id} outstanding={i.outstanding} payable={d.payable} tenders={i.tenders} platforms={d.platforms} due={d.due} lost={d.lost} minDp={d.minDp} balance={i.patient_balance} patient={i.patient && !i.counter && !d.next && !d.onSale ? i.patient.id : null} course={!i.visit_id} anonymous={!i.patient} helping={d.helping} /></KeepTyped>
               : null}
             {coded.length > 0 && (
               <FormSection title="Kode promo" description="Pasien tidak jadi memakai promo? Lepas kodenya sebelum menerima pembayaran." stacked>

@@ -7,7 +7,8 @@ import { wholeOf } from "../../../../lib/form";
 import type { RenderedContext } from "../../../../modules/org/context/context";
 import { rp } from "../labels";
 import { countAction, openAction, type ShiftState } from "./actions";
-import { nameParts, signed } from "./labels";
+import type { Drawers } from "./data";
+import { nameParts, OTHER_DRAWER, signed } from "./labels";
 import { FormSelect } from "../../../../components/ui/form-select";
 import { FormFoot, FormSection } from "../../../../components/templates/form-page";
 import { Field } from "../../../../components/ui/field";
@@ -24,10 +25,18 @@ const hint = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 // Buka Kasir: the float (Modal awal) of the signed-in person's own drawer; a tenant-wide cashier names the branch.
 // The branch starts empty unless there is one only; `waiting`: what the shift before left in the drawer, shown and never filled in, because it is counted.
 // hint: "auto" for a cashier (a payment opens the drawer too), "own" for a role that mostly looks at the shifts of others.
-export function OpenForm({ ctx, branches, hint: note, waiting = [] }: { ctx: RenderedContext; branches: { id: string; name: string }[] | null; hint: "auto" | "own"; waiting?: FloatWaiting[] }) {
+export function OpenForm({ ctx, branches, hint: note, waiting = [], drawers = [] }: { /** every float that waits; the person says which one she goes on with */ drawers?: Drawers; ctx: RenderedContext; branches: { id: string; name: string }[] | null; hint: "auto" | "own"; waiting?: FloatWaiting[] }) {
   const [s, act] = useActionState<ShiftState, FormData>(openAction, {});
   const [branch, setBranch] = useState(s.values?.branch ?? (branches?.length === 1 ? branches[0].id : ""));
-  const left = branches ? waiting.find((w) => w.branch_id === branch) : waiting[0];
+  const here = branches ? drawers.filter((w) => w.branch_id === branch) : drawers;
+  const ask = here.length > 1 || here.some((w) => !w.own);
+  const [picked, setPicked] = useState(s.values?.drawer ?? "");
+  const choice = picked === "own" || here.some((w) => w.id === picked) ? picked : ""; // a float somebody else took meanwhile is no choice
+  const from = here.find((w) => w.id === choice);
+  const next = branches ? waiting.find((w) => w.branch_id === branch) : waiting[0]; // the own float and what petty cash added
+  const left = ask ? null : next;
+  const counted = ask ? null : here.find((w) => w.id.startsWith("last:")); // the own drawer that is not divided yet, and nothing else to choose
+  const COUNT = "Hitung dulu, lalu isi jumlah yang benar ada di laci.";
   return (
     <form action={act} key={`o${s.n ?? 0}`} aria-label="Buka kasir" className="min-w-0">
       <ContextFields ctx={ctx} /><Key />
@@ -36,26 +45,26 @@ export function OpenForm({ ctx, branches, hint: note, waiting = [] }: { ctx: Ren
         {branches && (
           <Field label="Cabang">
             {(c) => (
-              <FormSelect {...c} name="branch" value={branch} onChange={(e) => setBranch(e.target.value)} required>
+              <FormSelect {...c} name="branch" value={branch} onChange={(e) => { setBranch(e.target.value); setPicked(""); }} required>
                 <option value="">Pilih cabang</option>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </FormSelect>
             )}
           </Field>
         )}
-        {left && !left.own && left.left > 0 && (
+        {ask && (
           <Field label="Laci yang dipakai">
             {(c) => (
-              <FormSelect {...c} key={left.branch_id} name="drawer" defaultValue={s.values?.drawer ?? ""} required>
+              <FormSelect {...c} key={branch} name="drawer" value={choice} onChange={(e) => setPicked(e.target.value)} required>
                 <option value="">Pilih laci</option>
-                <option value="take">{`Melanjutkan laci ${left.from_cashier ? nameParts(left.from_cashier)[0] : "shift sebelumnya"}`}</option>
-                <option value="own">Laci lain dengan uang terpisah</option>
+                {here.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+                <option value="own">{OTHER_DRAWER}</option>
               </FormSelect>
             )}
           </Field>
         )}
         {/* Empty by default (the action reads an empty float as Rp0); thousand dots allowed while typing. */}
-        <Field label="Modal awal (Rp)" help={left ? `${[left.left > 0 || !left.added ? `${left.own || !left.from_cashier ? "Shift sebelumnya" : nameParts(left.from_cashier)[0]} meninggalkan ${rp(left.left)}` : "", left.added > 0 ? `${rp(left.added)} ditambah dari kas kecil` : ""].filter(Boolean).join(", ")}. Hitung dulu, lalu isi jumlah yang benar ada di laci.` : "Uang tunai yang ada di laci saat shift mulai."}>
+        <Field label="Modal awal (Rp)" help={from ? `${from.id.startsWith("last:") ? "Hitungan terakhir Anda" : from.own ? "Anda meninggalkan" : `${from.who} meninggalkan`} ${rp(from.left)}. ${COUNT}` : ask && !choice ? "Pilih laci dulu, lalu hitung uangnya." : counted ? `Hitungan terakhir Anda ${rp(counted.left)}${next?.added ? `, ${rp(next.added)} ditambah dari kas kecil` : ""}. ${COUNT}` : left ? `${[left.left > 0 || !left.added ? `${left.own || !left.from_cashier ? "Shift sebelumnya" : nameParts(left.from_cashier)[0]} meninggalkan ${rp(left.left)}` : "", left.added > 0 ? `${rp(left.added)} ditambah dari kas kecil` : ""].filter(Boolean).join(", ")}. ${COUNT}` : "Uang tunai yang ada di laci saat shift mulai."}>
           {(c) => <FormInput {...c} lock="rupiah" preview="rupiah" name="opening_float" defaultValue={s.values?.opening_float ?? ""} placeholder="Contoh: 500.000 (kosong = Rp0)" className="tabular-nums" />}
         </Field>
         <FormNotice answer={s} />

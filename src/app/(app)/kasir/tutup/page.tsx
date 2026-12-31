@@ -15,6 +15,7 @@ import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { LoadingList, PermissionState } from "../../../../components/ui/states";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { card, ListCard, Main, Moment, muted, NoMatch, TIGHT } from "../frame";
+import { IntoDrawer } from "../drawer-question";
 import { NoneYet } from "../split";
 import type { ShiftRow } from "../../../../modules/cashier/shifts/shifts";
 import { loadShifts } from "./data";
@@ -126,13 +127,14 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   // till: they start at the list, and opening a drawer of their own is folded away below it.
   return (
     <ListPage noun="shift" as="section" title={TITLE} subtitle={wide ? "Buka kasir, hitung uang di laci, dan lihat riwayat shift." : "Buka shift, hitung uang di laci, lalu tutup kasir."} state={{ kind: "rows" }}>
-      {mine || (!wide && l.can_open && <OpenForm ctx={d.ctx} branches={null} hint={l.role === "manager" ? "own" : "auto"} waiting={d.waiting} />)}
+      {d.helping && <IntoDrawer name={d.helping.name} />}
+      {mine || (!wide && l.can_open && <OpenForm ctx={d.ctx} branches={null} hint={l.role === "manager" ? "own" : "auto"} waiting={d.waiting} drawers={d.drawers} />)}
       <UndividedShifts tz={tz} rows={d.undivided} />
       {d.handover && <HandoverCard tz={tz} ctx={d.ctx} h={d.handover} branch={wide ? d.branch : null} />}
       {history}
       {!mine && wide && (l.can_open ? (
         <Disclosure summary="Buka shift untuk saya sendiri" tone="heading">
-          <div className="pt-2"><OpenForm ctx={d.ctx} branches={l.branches} hint="own" waiting={d.waiting} /></div>
+          <div className="pt-2"><OpenForm ctx={d.ctx} branches={l.branches} hint="own" waiting={d.waiting} drawers={d.drawers} /></div>
         </Disclosure>
       ) : <p className={muted}>Anda hanya dapat melihat shift.</p>)}
     </ListPage>

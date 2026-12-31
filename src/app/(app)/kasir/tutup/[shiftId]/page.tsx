@@ -23,7 +23,7 @@ import { ExplainForm } from "../cash";
 import { DpTomorrow, floatText, HandOverCard } from "../cash-cards";
 import { CountForm } from "../forms";
 import { HandoverCard } from "../handover";
-import { nameParts, ROLE, rp, SHIFT_STATE, signed, TENDER, TENDER_NOTE, when } from "../labels";
+import { nameParts, ROLE, rp, SHIFT_STATE, signed, TENDER, TENDER_NOTE, undividedText, undividedWay, when } from "../labels";
 import { slipsMissing } from "../../../../../modules/cashier/machines/model";
 import { MachineSection } from "../machines";
 import { PrintSummary } from "../print";
@@ -43,7 +43,8 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
   if (r.kind !== "ok") return <ListPage as="section" title="Shift Kasir" state={{ kind: "empty", message: "Shift tidak ditemukan.", action: "Kembali ke Shift Kasir", actionHref: "/kasir/tutup" }} />;
   const { d, tz } = r;
   const s = d.shift;
-  const start = floatText(r.cash);
+  const before = r.cash.undivided, whose = s.cashier.id === d.staff_id ? null : s.cashier.name; // the drawer this shift goes on with, not divided yet
+  const start = floatText(r.cash, whose);
   const cash = d.expected.find((e) => e.method === "cash");
   const last = d.counts[d.counts.length - 1];
   const first = d.undecided == null ? undefined : d.counts.find((c) => !c.approval && c.variance !== 0); // a first count no reviewer has decided on
@@ -55,12 +56,19 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
   const out = d.expected.reduce((t, e) => t + (e.paid_out ?? 0), 0);
   const lessOut = out > 0 ? `, sudah dikurangi ${rp(out)} yang dikembalikan` : "";
   const [cashier, role] = nameParts(s.cashier.name);
+  const others = d.payments.flatMap((p) => p.received_by ?? []);
   const payments = (
     <FormSection id="pembayaran" title="Pembayaran di shift ini" description={d.payments.length > 0 ? `${d.payments.length} pembayaran` : undefined} stacked>
+      {others.length > 0 && <p className={muted}>{[...new Set(others)].map((n) => `Diterima ${nameParts(n)[0]}: ${others.filter((o) => o === n).length} pembayaran`).join(". ")}</p>}
       {d.payments.length === 0 ? <NoneYet message="Belum ada pembayaran." /> : (
         // The row links to the receipt by the patient's name: ten rows of "Tunai" say nothing to a screen reader or in a hurry.
         <DataTable caption="Pembayaran di shift ini" from="32em" rows={d.payments} rowKey={(p) => p.id} columns={[
-          { id: "pasien", label: "Pasien", cell: (p) => <PatientCell p={p.patient} href={`/kasir/struk/${p.receipt_id}`} /> },
+          { id: "pasien", label: "Pasien", cell: (p) => (
+            <span className="grid min-w-0">
+              <PatientCell p={p.patient} href={`/kasir/struk/${p.receipt_id}`} />
+              {p.received_by && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{`Diterima ${nameParts(p.received_by)[0]}`}</span>}
+            </span>
+          ) },
           // what it was for: a payment without a bill is money received and no sale (the first figure above)
           { id: "untuk", label: "Untuk", cell: (p) => (p.invoice_id ? "Tagihan" : "Saldo, piutang, atau DP") },
           { id: "metode", label: "Metode", cell: (p) => (
@@ -85,7 +93,7 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
         actionSlot={<PrintSummary />} secondary={[{ label: "Rekap Harian", href: `/kasir/rekap?${new URLSearchParams({ ...(r.role === "manager" || r.role === "fo_cashier" ? {} : { cabang: s.branch.id }), hari: localDate(new Date(s.closed_at ?? s.opened_at), tz) })}`, icon: <ClipboardList aria-hidden="true" /> }, { label: "Tagihan Terbuka", href: "/kasir/terbuka", icon: <ReceiptText aria-hidden="true" /> }]}
         facts={[
           ["Dibuka", when(s.opened_at, tz)], [s.closed_at && s.state !== "closed" ? "Mulai ditutup" : "Ditutup", s.closed_at ? when(s.closed_at, tz) : "Belum ditutup"],
-          ["Modal awal", `${rp(s.opening_float)}${s.auto_opened ? " (dibuka otomatis)" : ""}`], ...(start ? [["Dari shift sebelumnya", start] as [string, string]] : []),
+          ["Modal awal", `${before && s.auto_opened ? "Menunggu pembagian uang" : rp(s.opening_float)}${s.auto_opened ? " (dibuka otomatis)" : ""}`], ...(start ? [["Dari shift sebelumnya", start] as [string, string]] : []),
           ["Tagihan terbuka di cabang", `${d.open_tagihan.count} (${rp(d.open_tagihan.total)})`],
         ]} />
       {sent && <SuccessNotice message={s.state === "closed" ? "Hitungan dikirim. Kasir ditutup." : s.state === "recount" ? "Hitungan tersimpan. Uang di laci berbeda dengan jumlah menurut sistem." : "Hitungan dikirim. Menunggu persetujuan."} />}
@@ -124,6 +132,12 @@ async function Body({ params, searchParams }: { params: Promise<{ shiftId: strin
           <>
             {d.can_count && cash && (
               <FormSection id="hitung" title={r.cash.explain_only !== null ? "Jelaskan selisih" : s.state === "recount" ? "Hitung ulang" : "Tutup kasir"} stacked>
+                {before && (
+                  <p role="note" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">
+                    {`Shift ini ${undividedText(before, whose)}`}
+                    {undividedWay(before) && <>{" "}<Link href={`/kasir/tutup/${before.shift}`} className="text-primary underline underline-offset-2">{undividedWay(before)}</Link></>}
+                  </p>
+                )}
                 {!!d.correction_pending && <p role="status" className="m-0 text-sm font-semibold [overflow-wrap:anywhere]">Ada koreksi metode atau pembatalan pembayaran yang belum diputuskan. Uang di laci dihitung setelah itu.</p>}
                 {s.state === "open" && !d.correction_pending && d.payments.length > 0 && <p className={muted}>Ada pembayaran yang salah? Betulkan dulu sebelum menghitung: buka struknya dari daftar pembayaran, lalu pilih Salah Metode atau Batalkan Pembayaran.</p>}
                 {slipsMissing(r.machines) > 0 && <p role="note" className={muted}>{`${slipsMissing(r.machines)} mesin belum dicocokkan dengan slipnya. `}<a href="#mesin" className="font-medium text-primary underline underline-offset-2">Isi total slip</a>. Kasir tetap bisa ditutup.</p>}
