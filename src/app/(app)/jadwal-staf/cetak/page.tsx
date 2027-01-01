@@ -10,7 +10,7 @@ import { PrintPreview, SAVE_PDF } from "../../../../components/print/print-previ
 import { ListPage, PageTitle } from "../../../../components/templates/templates";
 import { EmptyState, LoadingList } from "../../../../components/ui/states";
 import { ZONE } from "../../jadwal/labels";
-import { LinkTabs } from "../../../../components/ui/link-tabs";
+import { SecondTrack } from "../../../../components/templates/own-tabs";
 import { loadJadwalDokter, type Paper } from "./data";
 import { Tick } from "./tick";
 import { AskBranch } from "../../pembelian/frame";
@@ -39,7 +39,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const { who, title } = PAPER[p.paper];
   const patients = p.paper === "doctor";
   const href = (peran: Paper, semua = false) => `/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week, ...(peran === "doctor" ? {} : { peran }), ...(semua ? { semua: "1" } : {}) })}`;
-  const papers = <LinkTabs label="Jadwal siapa" ariaCurrent="true" items={(Object.keys(PAPER) as Paper[]).map((x) => ({ label: PAPER[x].label, href: href(x), active: x === p.paper }))} />;
+  const papers = <SecondTrack label="Jadwal siapa" short="Jadwal" items={(Object.keys(PAPER) as Paper[]).map((x) => ({ label: PAPER[x].label, href: href(x), active: x === p.paper }))} />;
   if (p.doctors.length === 0) return <><PageTitle title={TITLE} back={back} />{papers}<EmptyState message={`Belum ada ${who} yang ditugaskan di ${p.branch.name}.`} /></>;
   const zone = ZONE[p.branch.timezone] ?? "";
   const range = `${day(p.days[0], { day: "numeric", month: "long" })} sampai ${day(p.days[6], { day: "numeric", month: "long", year: "numeric" })}`;
