@@ -27,7 +27,7 @@ import { known } from "../retry";
 import { day, rp, TENDER_REASON } from "../labels";
 import { joinMember } from "../../../../modules/promo/members";
 import { cardDetails, referenceDetails } from "../../../../modules/cashier/kasir/tender";
-import { chooseMachines } from "../../../../modules/cashier/machines/machines";
+import { takenOnMachines } from "../../../../modules/cashier/machines/machines";
 import { machineOf } from "../../../../modules/cashier/machines/model";
 import type { TopUp } from "../../../../modules/packages/packages";
 
@@ -215,9 +215,9 @@ function tender(f: FormData, methods: string[]): { t: TopUp } | { error: string;
   return { t: { method: method as TopUp["method"], amount: Number(amount), ...(tendered !== null ? { cashTendered: Number(tendered) } : {}), ...(Object.keys(details).length ? { details } : {}) } };
 }
 /** MF-7: the machine of this payment, in the same transaction. */
-async function named<T extends { receipt_id: string }>(db: Db, f: FormData, paid: Promise<T>): Promise<T> {
+async function named<T extends { receipt_id: string; replayed: boolean }>(db: Db, f: FormData, paid: Promise<T>): Promise<T> {
   const r = await paid;
-  await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, str(f, "method")) }]);
+  await takenOnMachines(db, r, [{ seq: 1, machine: machineOf(f, str(f, "method")) }]);
   return r;
 }
 export async function topUpAction(p: PaketState, f: FormData): Promise<PaketState> {

@@ -17,6 +17,8 @@ import { typedAmount } from "../../../lib/form";
 import type { TenderMethod } from "../../../modules/cashier/kasir/kasir";
 import { rp, TENDER_BLOCKED, thousands } from "../kasir/labels";
 import { CardFields, ReferenceFields } from "../kasir/card-fields";
+import type { Helping } from "../kasir/drawer";
+import { DrawerQuestion, PaidInto, useDrawer } from "../kasir/drawer-question";
 import { enterMoves } from "../kasir/enter";
 import { useKept, useKeptCard } from "../kasir/kept";
 import { MethodChips } from "../kasir/method-chips";
@@ -42,8 +44,9 @@ export function ConvertForm({ ctx, visit, amount }: { ctx: RenderedContext; visi
 
 // office: finance mostly records a transfer; cash would open a drawer of its own, which is said before it happens.
 // balance: what the patient has left; null when it is not known here. The server checks every amount again.
-export function CollectForm({ ctx, receivable, open, balance = null, office = false, paylater = false }: { ctx: RenderedContext; receivable: string; open: number; balance?: number | null; office?: boolean; paylater?: boolean }) {
+export function CollectForm({ ctx, receivable, open, balance = null, office = false, paylater = false, helping = null }: { /** the colleague's drawer cash goes into, shown before the press */ helping?: Helping | null; ctx: RenderedContext; receivable: string; open: number; balance?: number | null; office?: boolean; paylater?: boolean }) {
   const [s, act] = useActionState<PiutangState, FormData>(collectAction, {});
+  const drawer = useDrawer(s, helping);
   const kept = useKept(s);
   const usual: TenderMethod = office ? "transfer" : "cash";
   const [method, setPicked] = useState<TenderMethod>(usual);
@@ -61,7 +64,7 @@ export function CollectForm({ ctx, receivable, open, balance = null, office = fa
         <MethodChips label="Metode bayar" value={method} methods={[...(["cash", "qris_manual", "edc", "transfer"] as const).map((m) => ({ method: m, available: true })), { method: "balance", available: !empty }, ...(paylater ? [{ method: "paylater" as const, available: true }] : [])]}
           onPick={(m) => { setPicked(m); if (m === "balance" && balance !== null && sum > balance) amount.onChange({ target: { value: thousands(balance) } } as React.ChangeEvent<HTMLInputElement>); }} />
         {err.method && <p role="alert" className="m-0 text-sm text-destructive">{err.method}</p>}
-        {office && method === "cash" && <p className={FIELD_HINT}>Uangnya masuk ke laci atas nama Anda. Hitung dan tutup laci itu di Shift Kasir.</p>}
+        {office && method === "cash" && !drawer.helping && !drawer.changed && drawer.drawers.length === 0 && <p className={FIELD_HINT}>Uangnya masuk ke laci atas nama Anda. Hitung dan tutup laci itu di Shift Kasir.</p>}
         {empty ? <p className={FIELD_HINT}>{`Saldo: ${TENDER_BLOCKED.balance}. Muat ulang halaman setelah saldo diisi.`}</p> : balance !== null && <p className={`${FIELD_HINT} tabular-nums`}>{`Pasien punya saldo ${rp(balance)}.`}</p>}
       </div>
       <Field label={`Jumlah (sisa ${rp(open)})`} error={err.amount}>
@@ -77,7 +80,9 @@ export function CollectForm({ ctx, receivable, open, balance = null, office = fa
       <p className="m-0 flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm tabular-nums">
         <span className="text-muted-foreground">Sisa setelah pembayaran ini</span> <span className="font-semibold" aria-live="polite">{rp(Math.max(0, open - sum))}</span>
       </p>
+      <DrawerQuestion d={drawer} cash={method === "cash"} />
       <FormNotice answer={s} />
+      {s.drawer && !(method === "cash" && drawer.helping?.name === s.drawer) && <PaidInto name={s.drawer} />}
       {s.receipt && <div className="justify-self-start"><PrintSlip receipt={s.receipt} size="sm" /></div>}
       <SubmitButton pendingLabel="Memproses…" aria-disabled={sum < 1 || sum > open} className="w-full">{`Terima ${rp(sum)}`}</SubmitButton>
       {sum > open && <p role="alert" className="m-0 text-sm text-destructive">Jumlahnya melebihi sisa piutang.</p>}

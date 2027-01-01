@@ -30,7 +30,7 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { searchPatients, type PatientHit } from "../../../modules/packages/packages";
 import { createCharge } from "../../../modules/payments/payments";
 import { cardDetails, instalmentOf, PAYLATER_PROVIDERS, PAYLATER_REF, QRIS_REF, VOUCHER_CODE } from "../../../modules/cashier/kasir/tender";
-import { chooseMachines } from "../../../modules/cashier/machines/machines";
+import { takenOnMachines } from "../../../modules/cashier/machines/machines";
 import { machineOf, seqOf } from "../../../modules/cashier/machines/model";
 import { takeOffPromo } from "../../../modules/promo/offers";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
@@ -450,7 +450,7 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
   const seen = str(f, "left");
   const s = await run(p, f, (db, key) => withTakenFloat(db, async () => {
     const r = await receivePayment(db, key, invoice, tenders, MONEY.test(seen) ? Number(seen) : undefined);
-    await chooseMachines(db, r.receipt_id, seqOf(tenders).map((n, i) => ({ seq: n, machine: machines[i] }))); // MF-7: in the same transaction
+    await takenOnMachines(db, r, seqOf(tenders).map((n, i) => ({ seq: n, machine: machines[i] }))); // MF-7: in the same transaction
     return r;
   }, { kind: "invoice", id: invoice }), ({ r, taken, opened }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken, opened }),
   { command: "payment_receive", cash: tenders.some((t) => t.method === "cash"), kind: "invoice", id: invoice });
@@ -583,7 +583,7 @@ export async function receiveDepositAction(p: KasirFormState, f: FormData): Prom
   }
   return run(p, f, async (db, key) => {
     const r = await receiveDeposit(db, key, appt, { method, ...(cashTendered !== undefined ? { cashTendered } : {}), ...(Object.keys(details).length ? { details } : {}) });
-    await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, method) }]);
+    await takenOnMachines(db, r, [{ seq: 1, machine: machineOf(f, method) }]);
     return r;
   },
     (r) => ({ ok: r.change > 0 ? `DP diterima. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `DP diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change }),

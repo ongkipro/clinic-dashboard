@@ -69,10 +69,10 @@ export async function askDrawer(db: Db, f: FormData, door: Door): Promise<void> 
   } else if (!door.cash && /^shift:/i.test(choice)) throw new CommandError("ERR_INVALID_INPUT", "drawer"); // no cash: nothing goes into a drawer that is open
   await db.query(`select set_config('app.cash_drawer', $1, true)`, [choice]);
 }
-/** After the command, in its transaction: whose drawer the stored payment stands in, whatever was posted (a repeat gives the first answer). */
+/** After the command, in its transaction: whose drawer the stored payment stands in, whatever was posted (a repeat gives the first answer). member_join stores its result under `r`. */
 export async function paidInto(db: Db, key: string, door: Door): Promise<ColleagueDrawer | null> {
   if (!door.cash) return null;
-  const { rows } = await db.query<{ receipt: string | null }>(`select result ->> 'receipt_id' as receipt from idempotency_records where command = $1 and key = $2 and status = 'succeeded'`, [door.command, key]);
+  const { rows } = await db.query<{ receipt: string | null }>(`select coalesce(result ->> 'receipt_id', result #>> '{r,receipt_id}') as receipt from idempotency_records where command = $1 and key = $2 and status = 'succeeded'`, [door.command, key]);
   return rows[0]?.receipt ? drawerOf(db, rows[0].receipt) : null;
 }
 /** The answer to the question or to a refused drawer, with the drawers as they stand now; null: another refusal. `answered`: the database refused, so the key is used. */

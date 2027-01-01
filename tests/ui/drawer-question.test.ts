@@ -1,23 +1,24 @@
-// The question about the drawer in the three forms that take cash, the field of Buka Kasir and the names on both (KAS-01, KAS-02). No database; the answers of the
+// The question about the drawer in the four forms that take cash, the field of Buka Kasir and the names on both (KAS-01, KAS-02). No database; the answers of the
 // actions stand in. What the actions decide: tests/cashier/drawer-choice.test.ts. Synthetic data (MIG-2).
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ answer: null as unknown, kept: null as unknown[] | null, calls: 0, method: null as string | null, selects: {} as Record<string, { value?: string; onChange?: (e: { target: { value: string } }) => void }> }));
+const io = vi.hoisted(() => ({ answer: null as unknown, kept: null as unknown[] | null, calls: 0, method: null as string | null, office: null as string | null, selects: {} as Record<string, { value?: string; onChange?: (e: { target: { value: string } }) => void }> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath() {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set() {}, delete() {} }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect() {}, notFound() {} }));
 vi.mock("react", async (real) => { const r = await real<typeof import("react")>(); return { ...r, useActionState: (_a: unknown, first: unknown) => [io.answer ?? first, () => {}, false],
   // io.kept: the first two states of a form (OpenForm: branch, drawer) live on between two renders, as they do in the browser
-  useState: (first: unknown) => { if (first === "cash" && io.method) return [io.method, () => {}]; const i = io.calls++; if (!io.kept || i > 1) return r.useState(first); if (!(i in io.kept)) io.kept[i] = typeof first === "function" ? (first as () => unknown)() : first; return [io.kept[i], (v: unknown) => { io.kept![i] = typeof v === "function" ? (v as (x: unknown) => unknown)(io.kept![i]) : v; }]; } }; });
+  useState: (first: unknown) => { if (first === "cash" && io.method) return [io.method, () => {}]; if (first === "transfer" && io.office) return [io.office, () => {}]; const i = io.calls++; if (!io.kept || i > 1) return r.useState(first); if (!(i in io.kept)) io.kept[i] = typeof first === "function" ? (first as () => unknown)() : first; return [io.kept[i], (v: unknown) => { io.kept![i] = typeof v === "function" ? (v as (x: unknown) => unknown)(io.kept![i]) : v; }]; } }; });
 vi.mock("../../src/components/ui/form-select", async (real) => { const r = await real<typeof import("../../src/components/ui/form-select")>(); return { ...r, FormSelect: (p: { name?: string }) => { io.selects[p.name ?? ""] = p as never; return h(r.FormSelect as never, p); } }; });
 vi.mock("../../src/modules/org/context/store", () => ({ appPool: async () => ({}), requestContext: async () => ({ kind: "blocked" }) }));
 
 import { DepositReceiveForm, TenderSheet } from "../../src/app/(app)/kasir/forms";
 import { after, DrawerQuestion, useDrawer } from "../../src/app/(app)/kasir/drawer-question";
 import { TopUpForm } from "../../src/app/(app)/kasir/paket-saldo/forms";
+import { CollectForm } from "../../src/app/(app)/piutang/forms";
 import { floatText } from "../../src/app/(app)/kasir/tutup/cash-cards";
 import { OpenForm } from "../../src/app/(app)/kasir/tutup/forms";
 import { drawerTime, floatName, undividedText, undividedWay } from "../../src/app/(app)/kasir/tutup/labels";
@@ -33,6 +34,7 @@ const forms: [string, () => string][] = [
   ["bill", () => bill()],
   ["DP", () => html(h(DepositReceiveForm, { ctx, appointment: ID, amount: 200_000 }))],
   ["Isi Saldo", () => html(h(TopUpForm, { ctx, patient: ID, branch: ID, prominent: true }))],
+  ["Piutang", () => html(h(CollectForm, { ctx, receivable: ID, open: 150_000 }))],
 ];
 beforeEach(() => { io.answer = null; io.kept = null; io.method = null; });
 const PAST = "Uang tunai dari pembayaran tadi ada di laci Dewi.";
@@ -75,6 +77,7 @@ describe("the colleague's drawer a page shows before anybody asks", () => {
     ["bill", (method = "cash") => html(h(TenderSheet, { ctx, invoice: ID, outstanding: 850_000, payable: 850_000, tenders: [{ method, available: true }] as never, patient: ID, helping }))],
     ["DP", () => html(h(DepositReceiveForm, { ctx, appointment: ID, amount: 200_000, helping }))],
     ["Isi Saldo", () => html(h(TopUpForm, { ctx, patient: ID, branch: ID, prominent: true, helping }))],
+    ["Piutang", () => html(h(CollectForm, { ctx, receivable: ID, open: 150_000, helping }))],
   ];
   const posts = (out: string) => [...out.matchAll(/name="drawer" value="([^"]*)"/g)].map((x) => x[1]);
   it.each(shows)("%s: what is shown is what is posted, with the way out beside it", (_name, form) => {
@@ -140,6 +143,19 @@ describe("the colleague's drawer a page shows before anybody asks", () => {
     io.answer = { n: 1, ok: "Diterima.", receipt: ID, drawer: was }; io.method = "transfer";
     const out = shows[2][1](); expect(text(out)).toContain(`Uang tunai dari pembayaran tadi ada di laci ${was}.`);
     expect([posts(out), out.includes("Uang tunai masuk ke laci"), out.includes("Ganti Laci")]).toEqual([[], false, false]);
+  });
+  it("Piutang: a receipt and the next payment are told apart; finance reads of a drawer in the own name only while no other one is asked about or shown", () => {
+    io.answer = { n: 1, ok: "Diterima.", receipt: ID, drawer: "Citra" };
+    expect(text(shows[3][1]())).toMatch(/Uang tunai masuk ke laci Dewi\. Ganti Laci.*Uang tunai dari pembayaran tadi ada di laci Citra\./);
+    io.answer = { n: 1, ok: "Diterima.", receipt: ID, drawer: "Dewi" };
+    expect(text(shows[3][1]())).not.toContain("pembayaran tadi");
+    const office = (p: object = {}) => { io.answer = p; io.method = null; return text(html(h(CollectForm, { ctx, receivable: ID, open: 150_000, office: true, ...p }))); };
+    expect(office()).not.toContain("laci"); // it begins with a transfer
+    io.office = "cash";
+    try {
+      expect(office()).toContain("laci atas nama Anda");
+      expect(office({ helping })).not.toContain("atas nama Anda"); expect(office({ drawers })).not.toContain("atas nama Anda");
+    } finally { io.office = null; }
   });
   it("Isi Saldo after a payment: the drawer is named once, where the next one is typed", () => {
     io.answer = { n: 1, ok: "Diterima.", receipt: ID, drawer: "Dewi" };

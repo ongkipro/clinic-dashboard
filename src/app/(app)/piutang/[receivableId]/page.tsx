@@ -54,7 +54,7 @@ async function Body({ params }: { params: Promise<{ receivableId: string }> }) {
         ]}
       />
       <Split
-        side={collects ? <FormSection title="Terima Pembayaran" stacked><CollectForm ctx={d.ctx} receivable={r.id} open={r.open} balance={d.balance} office={d.role === "finance"} paylater={d.paylater} /></FormSection> : undefined}
+        side={collects ? <FormSection title="Terima Pembayaran" stacked><CollectForm ctx={d.ctx} receivable={r.id} open={r.open} balance={d.balance} office={d.role === "finance"} paylater={d.paylater} helping={d.helping} /></FormSection> : undefined}
         rest={(
           <>
             {(r.state === "open" || d.schedule.schedules.length > 0) && (

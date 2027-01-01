@@ -14,8 +14,9 @@ import {
   type Collection, collectReceivable, convertToReceivable, payRefund, ReceivableError, refundPicks, type RefundPick, requestRefund, requestWriteOff, writeOffAsOwner,
   type RefundAccount, type RefundCause,
 } from "../../../modules/cashier/receivables/receivables";
-import { chooseMachines } from "../../../modules/cashier/machines/machines";
+import { takenOnMachines } from "../../../modules/cashier/machines/machines";
 import { machineOf } from "../../../modules/cashier/machines/model";
+import type { ColleagueDrawer } from "../../../modules/accounting/cash/cash";
 import { refundList, type RefundListRow, requestPayout, takeOffLine, withdrawRefund } from "../../../modules/cashier/refunds/refunds";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
@@ -23,10 +24,11 @@ import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { cardDetails, PAYLATER_REF, referenceDetails } from "../../../modules/cashier/kasir/tender";
 import { parseWhole } from "../../../modules/settings/spec";
 import { DRAWER_SHORT, rp, TENDER_REASON } from "../kasir/labels";
+import { askDrawer, type Door, drawerAnswer, type DrawerState, paidInto, rememberDrawer } from "../kasir/drawer";
 import { nAfter } from "../kasir/retry";
 
 // go: a server redirect, never returned; fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
-export type PiutangState = { error?: string; ok?: string; n?: number; go?: string; /** a payment that leaves something open: its receipt, to print from the answer */ receipt?: string; fields?: Record<string, string> };
+export type PiutangState = DrawerState & { error?: string; ok?: string; n?: number; go?: string; /** a payment that leaves something open: its receipt, to print from the answer */ receipt?: string; fields?: Record<string, string> };
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta kasir atau manajer cabang.",
   ERR_NOT_FOUND: "Data tidak ditemukan. Muat ulang halaman.",
@@ -121,7 +123,7 @@ const message = (e: unknown) => {
   }
   return unsure("piutang", e);
 };
-async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => PiutangState): Promise<PiutangState> {
+async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => PiutangState, door?: Door): Promise<PiutangState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
@@ -129,16 +131,24 @@ async function run<R>(p: PiutangState, f: FormData, fn: (db: Db, key: string) =>
   if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
+  let into: ColleagueDrawer | null = null;
   try {
-    r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
+    r = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (door) await askDrawer(db, f, door);
+      const x = await fn(db, key);
+      into = door ? await paidInto(db, key, door) : null;
+      return x;
+    });
   } catch (e) {
+    const asked = door && await drawerAnswer(e, rc.active.context, door);
+    if (asked) return asked.answered ? next(p, asked.state) : stay(p, asked.state); // a question uses no key up
     // An unknown outcome keeps n (the form keeps its key, a retry replays); a refusal rotates it (kasir/retry.ts).
     if (["ask_destination", "line_moved", "take_off_moved"].includes((e as { reason?: string }).reason ?? "")) revalidatePath("/kasir", "layout"); // the form then shows the choice
     return { error: message(e), n: nAfter(p, e) };
   }
   revalidatePath("/piutang", "layout");
   revalidatePath("/kasir", "layout"); // the balance and the bill change with a refund
-  const out = done(r);
+  const out = { ...done(r), ...(door ? await rememberDrawer(rc.active.context, into, door) : {}) };
   // A write that opens its result page redirects on the server: the form that sent it may unmount on revalidation
   // (the last refundable line, the converted visit), so a client-side push would be lost.
   if (out.go) redirect(out.go);
@@ -308,11 +318,12 @@ export async function collectAction(p: PiutangState, f: FormData): Promise<Piuta
   const details = byRef ? byRef.details : cardDetails(method, str(f, "card_type"), str(f, "instalment_months"));
   return run(p, f, async (db, key) => {
     const r = await collectReceivable(db, key, receivable, { method: method as Collection["method"], amount, cashTendered: tendered, ...(Object.keys(details).length ? { details } : {}) }, optSeen(f));
-    await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, method) }]); // MF-7
+    await takenOnMachines(db, r, [{ seq: 1, machine: machineOf(f, method) }]); // MF-7
     return r;
   },
     // Paid in full: the form leaves the page with its answer, so the receipt opens (amount and change, to print).
-    (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, ...(r.open === 0 ? { go: `/kasir/struk/${r.receipt_id}?dari=${receivable}` } : { receipt: r.receipt_id }) }));
+    (r) => ({ ok: `Pembayaran piutang diterima. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, ...(r.open === 0 ? { go: `/kasir/struk/${r.receipt_id}?dari=${receivable}` } : { receipt: r.receipt_id }) }),
+    { command: "receivable_collect", cash: method === "cash", kind: "receivable", id: receivable });
 }
 export async function requestWriteOffAction(p: PiutangState, f: FormData): Promise<PiutangState> {
   const receivable = str(f, "receivable");

@@ -143,7 +143,7 @@ export async function topUpBalance(db: pg.ClientBase, key: string, patientId: st
   if (t.details) p.details = t.details;
   const out = await command<{ receipt_id: string; number: string; top_up_id: string; change: number }>(db, "balance_top_up", key,
     { patient_id: patientId, branch_id: branchId, top_up: p }, `select balance_top_up($1, $2, $3, $4::jsonb) as r`, [key, patientId, branchId, JSON.stringify(p)]);
-  return out.result;
+  return { ...out.result, replayed: out.replayed };
 }
 
 // MW-11 (0483): a package or a debt of another branch, paid here: the money comes in at this branch as Isi Saldo and pays the other branch's bill from it.
@@ -156,7 +156,7 @@ export async function payElsewhere(db: pg.ClientBase, key: string, target: { kin
   if (t.details) p.details = t.details;
   const out = await command<{ receipt_id: string; number: string; change: number; owed: number }>(db, "pay_elsewhere", key,
     { kind: target.kind, id: target.id, branch_id: branchId, payment: p }, `select pay_elsewhere($1, $2, $3, $4, $5::jsonb) as r`, [key, target.kind, target.id, branchId, JSON.stringify(p)]);
-  return out.result;
+  return { ...out.result, replayed: out.replayed };
 }
 
 // ── Readers ─────────────────────────────────────────────────────────────────────────────────────────────────────

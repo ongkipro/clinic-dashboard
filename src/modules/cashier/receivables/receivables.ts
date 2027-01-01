@@ -76,7 +76,7 @@ export async function collectReceivable(db: pg.ClientBase, key: string, receivab
     { receivable_id: receivableId, collect: p }, `select receivable_collect($1, $2, $3::jsonb) as r`, [key, receivableId, JSON.stringify(p)]);
   // As for receivePayment, the locked result gives the exact remainder before this payment. Throwing rolls back the receipt too.
   if (seen !== undefined && !out.replayed && out.result.open + c.amount !== seen) throw new ReceivableError("ERR_VERSION_CONFLICT", "receivable_moved");
-  return out.result;
+  return { ...out.result, replayed: out.replayed };
 }
 // Check the amount in the dialog under the writer lock, only on a new command. A replay must still find its original approval.
 // Missing or RLS-hidden rows fall through so the database definer returns the authoritative ERR_FORBIDDEN / ERR_NOT_FOUND.
