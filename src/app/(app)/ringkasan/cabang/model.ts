@@ -242,6 +242,7 @@ export const visibleChase = (s: BranchSummary) => s.chase.filter((c) => (c.metri
   .sort((a, b) => place(a.key) - place(b.key));
 
 function isEmpty(s: BranchSummary, now?: BranchToday): boolean {
+  if (now?.rosterEnds) return false; // nobody on duty because the roster ran out: say that, not "no activity"
   if (now && (now.staff.present.length + now.staff.absent.length + now.cash.open.length + now.cash.waiting.n + now.cash.recount.n > 0 || now.cash.last)) return false;
   const metrics = [...s.chase, ...s.todayTiles, ...s.tomorrowTiles, ...s.stockTiles].map((x) => x.metric);
   const lists = [s.hours, s.gaps, s.below, s.staff];

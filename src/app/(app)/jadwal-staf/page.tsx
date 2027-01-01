@@ -13,12 +13,15 @@ import { FormSection } from "../../../components/templates/form-page";
 import { WorkRow } from "../../../components/templates/rows";
 import { ListPage, PageTitle, RowList } from "../../../components/templates/templates";
 import { buttonVariants } from "../../../components/ui/button";
+import { Notice } from "../../../components/ui/notice";
 import { EmptyState } from "../../../components/ui/states";
 import { Announcement, Announcer } from "../../../components/ui/announcer";
 import { StatusBadge } from "../../../components/ui/status-badge";
 import { DateSteps } from "../jadwal/daftar/view";
 import { FilterSelect } from "../jadwal/filter-select";
-import { mondayOf, loadJadwal, ROSTER_ROLES } from "./data";
+import { loadJadwal } from "./data";
+import { ROSTER_ROLES } from "./roster-staff";
+import { mondayOf } from "./week-copy";
 import { affectedHref, isDate } from "../jadwal/janji-text";
 import { roleName } from "../saya/permintaan/labels";
 import { AddLeaveForm, AnswerLeaveRequest, CancelLeave, ReturnFromLeave, WeekForm } from "./forms";
@@ -57,9 +60,9 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const sameEveryDay = hours.every(([, h]) => h === hours[0][1]);
   const active = p.leave.filter((l) => !l.cancelledAt);
   const name = (id: string) => p.names[id] ?? "Staf";
-  // One row above the grid: its title, "Salin Minggu Lalu" (part of the form, so the form places the row) and the print link.
+  // One row above the grid: its title, "Salin dari Minggu" (part of the form, so the form places the row) and the print link.
   const gridTitle = <h2 id="kisi" className="m-0 text-base font-semibold text-foreground">Jadwal kerja</h2>;
-  const print = <Link className={small} href={`/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}`}><Printer aria-hidden="true" />Cetak Jadwal Dokter</Link>;
+  const print = <Link className={small} href={`/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}`}><Printer aria-hidden="true" />Cetak Jadwal</Link>;
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Announcer>
@@ -76,6 +79,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         ]} />
       </nav>
 
+      {p.ends && <Notice tone="todo" action={p.ends.week !== p.week && <Link className={small} href={href({ minggu: p.ends.week })}>Buka minggu kosong pertama</Link>}>{p.ends.text}</Notice>}
+
       {/* ADAPTIVE.md 4.10: the week first; the branch's hours and who is away beside each other under it, on a wide screen beside it. */}
       <DashboardGrid>
         <DashboardCell span={{ t3: 12, t5: 8 }}>
@@ -85,7 +90,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               ? <EmptyState message="Belum ada staf yang ditugaskan di cabang ini." />
               : staff.length === 0
                 ? <EmptyState message={`Tidak ada staf dengan peran ${ROLE_LABEL[role]} di cabang ini.`} />
-                : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} shifts={p.shifts} previous={p.previous} closures={p.closures} leave={p.leave} title={gridTitle} print={print} />}
+                : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} all={p.staff} hours={p.hours} before={p.before} shifts={p.shifts} previous={p.previous} closures={p.closures} leave={p.leave} title={gridTitle} print={print} />}
           </section>
         </DashboardCell>
         <DashboardCell span={{ t3: 12, t5: 4 }}>

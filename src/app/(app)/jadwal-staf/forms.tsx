@@ -16,11 +16,15 @@ import { useAnnounce } from "../../../components/ui/announcer";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Field } from "../../../components/ui/field";
 import type { RenderedContext } from "../../../modules/org/context/context";
+import type { Interval } from "../../../modules/org/branches/branches";
 import type { Leave, LeaveRequest, ShiftRow } from "../../../modules/scheduling/rosters/rosters";
 import { addLeaveAction, cancelLeaveAction, decideRequestAction, type JadwalState, returnLeaveAction, saveWeekAction } from "./actions";
+import { FREE, kindText, ShiftChips } from "./chips";
 import { Conflicts } from "./conflicts";
 import { CopyWeek } from "./copy-button";
-import { dayLabel, LEAVE_LABEL, ROLE_LABEL, rosterRows, SUDDEN } from "./labels";
+import { type Cover, coverOf, thin } from "./cover";
+import { RepeatSheet } from "./repeat-sheet";
+import { dayLabel, firstRole, LEAVE_LABEL, ROLE_LABEL, rosterRows, SUDDEN, weekLabel } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
 import { FIELD_INPUT } from "../../../components/ui/form-styles";
 import { FormDateRangePicker } from "../../../components/ui/form-date-range";
@@ -31,7 +35,7 @@ import { ABOVE_SAVE_BAR, SaveBar } from "../../../components/ui/save-bar";
 import { useUnsavedWhile } from "../../../components/ui/unsaved";
 import { affectedHref } from "../jadwal/janji-text";
 import { ConfirmSubmit } from "../kasir/confirm";
-import { boxText, cellError, type CellValues, copyMessage, copyWeek } from "./week-copy";
+import { addDays, boxText, cellError, type CellValues, copyMessage, copyWeek, shiftChips } from "./week-copy";
 
 const input = `${FIELD_INPUT} px-2`;
 const hintCls = "text-xs text-muted-foreground";
@@ -45,7 +49,7 @@ function cellFrom(shifts: ShiftRow[], staffId: string, date: string): CellValues
   return { starts: w?.starts ?? "", ends: w?.ends ?? "", bstart: b?.starts ?? "", bend: b?.ends ?? "" };
 }
 
-const NONE: CellValues = { starts: "", ends: "", bstart: "", bend: "" };
+const NONE = FREE;
 const same = (a: CellValues, b: CellValues) => a.starts === b.starts && a.ends === b.ends && a.bstart === b.bstart && a.bend === b.bend;
 const dot = (t: string) => t.replace(":", ".") || "?"; // "?": one of a pair is still missing
 const work = (v: CellValues) => (v.starts || v.ends ? `${dot(v.starts)}–${dot(v.ends)}` : "");
@@ -53,8 +57,9 @@ const rest = (v: CellValues) => (v.bstart || v.bend ? `${dot(v.bstart)}–${dot(
 
 // One staff × day cell: the hours as text; pressing it opens the four times beside it. The times post from hidden inputs that are always in
 // the form, so a closed cell and a day that is not shown on the phone are saved too. Past days are text only (not posted).
-function Cell({ staff, date, v, was, changed, past, onLeave, onChange }: {
-  staff: Staff; date: string; v: CellValues; was: CellValues; changed: boolean; past: boolean; onLeave: boolean; onChange: (v: CellValues) => void;
+// `brush`: a shift chip is pressed, so a press on the box takes those hours instead of opening it.
+function Cell({ staff, date, v, was, changed, past, onLeave, brush, onChange }: {
+  staff: Staff; date: string; v: CellValues; was: CellValues; changed: boolean; past: boolean; onLeave: boolean; brush: CellValues | null; onChange: (v: CellValues) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -83,9 +88,9 @@ function Cell({ staff, date, v, was, changed, past, onLeave, onChange }: {
     <div className="grid min-w-0 content-start gap-1">
       {(Object.keys(NONE) as (keyof CellValues)[]).map((k) => <input key={k} type="hidden" name={`s_${staff.id}_${date}_${k}`} value={v[k]} />)}
       <input type="hidden" name={`s_${staff.id}_${date}_was`} value={boxText(was)} />
-      <Popover open={open} onOpenChange={(o) => { setRefused(null); setOpen(o); }}>
+      <Popover open={open} onOpenChange={(o) => { setRefused(null); if (o && brush) onChange(brush); else setOpen(o); }}>
         <PopoverTrigger asChild>
-          <button type="button" aria-label={`Jam kerja ${who}: ${work(v) || "belum dijadwalkan"}${wrong ? `, ${wrong}` : ""}${rest(v) ? `, istirahat ${rest(v)}` : ""}${onLeave ? ", tidak hadir" : ""}${changed ? ", belum disimpan" : ""}`}
+          <button type="button" {...(brush ? { "aria-haspopup": undefined, "aria-expanded": undefined, "aria-controls": undefined } : { "aria-haspopup": "dialog" as const })} aria-label={`Jam kerja ${who}: ${work(v) || "belum dijadwalkan"}${wrong ? `, ${wrong}` : ""}${rest(v) ? `, istirahat ${rest(v)}` : ""}${onLeave ? ", tidak hadir" : ""}${changed ? ", belum disimpan" : ""}`}
             className={cn("grid min-h-[44px] w-full min-w-0 content-center justify-items-start rounded-lg border px-2 py-1 text-left text-[0.8125rem] leading-[1.125rem] shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:text-center",
               wrong ? "border-destructive bg-background hover:bg-accent active:bg-pressed" : changed ? "border-primary bg-tint-select hover:bg-tint-select-hover active:bg-tint-select-active" : work(v) ? "border-border bg-background hover:bg-accent active:bg-pressed" : "border-dashed border-border bg-transparent shadow-none hover:bg-accent active:bg-pressed @[52rem]:border-transparent @[52rem]:hover:border-border")}>
             <span className={cn("min-w-0 [overflow-wrap:anywhere]", work(v) ? "font-medium tabular-nums whitespace-nowrap" : "text-xs text-muted-foreground")}>{work(v) || <><span className="@[52rem]:hidden">Belum dijadwalkan</span><Plus aria-hidden="true" className="hidden size-3.5 @[52rem]:block" /></>}</span>
@@ -118,19 +123,29 @@ function Cell({ staff, date, v, was, changed, past, onLeave, onChange }: {
 // One set of inputs for every width (inputs hidden by CSS still post, so two layouts would post every name twice: browser run 3).
 // Compact: one day at a time, chosen with the day buttons. Regular: the day sections become display:contents and their cells are placed
 // into a staff × day grid by row and column; seven days fit without sideways scroll.
-export function WeekForm(p: {
-  ctx: RenderedContext; branch: string; week: string; days: string[]; today: string; staff: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; title: React.ReactNode; print: React.ReactNode;
-}) {
+type Grid = {
+  week: string; days: string[]; today: string; staff: Staff[]; all: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; hours: Interval[];
+  before: { leave: { staffId: string; from: string; to: string }[]; closures: Shut[]; planned: string[] }; title: React.ReactNode; print: React.ReactNode;
+};
+// all: everybody in the branch's roster, also while one role is shown (the count under the grid is of the branch); before: who was away and when it was closed the week before.
+export function WeekForm(p: Grid & { ctx: RenderedContext; branch: string }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(saveWeekAction, {});
   const [day, setDay] = useState(p.days.find((d) => d >= p.today) ?? p.days[0]); // here, so an answer (the key below) keeps the day shown on a phone
+  const [repeat, setRepeat] = useState(false);
+  const ids = p.staff.map((s) => s.id);
+  // What is repeated is a saved week: the one shown, or the one before it when this one is still empty (the way in from "terisi sampai").
+  const source = p.shifts.some((r) => ids.includes(r.staffId)) ? p.week : p.previous.some((r) => ids.includes(r.staffId)) ? addDays(p.week, -7) : null;
   return (
-    <form action={act} aria-label="Jadwal minggu ini" className={cn("@container grid min-w-0 gap-3", ABOVE_SAVE_BAR)} key={state.n ?? 0}>
-      <ContextFields ctx={p.ctx} />
-      <input type="hidden" name="branch" value={p.branch} />
-      <input type="hidden" name="week" value={p.week} />
-      {p.staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
-      <Week {...p} state={state} pending={pending} day={day} setDay={setDay} />
-    </form>
+    <>
+      <form action={act} aria-label="Jadwal minggu ini" className={cn("@container grid min-w-0 gap-3", ABOVE_SAVE_BAR)} key={state.n ?? 0}>
+        <ContextFields ctx={p.ctx} />
+        <input type="hidden" name="branch" value={p.branch} />
+        <input type="hidden" name="week" value={p.week} />
+        {p.staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
+        <Week {...p} state={state} pending={pending} day={day} setDay={setDay} repeat={source ? () => setRepeat(true) : undefined} />
+      </form>
+      {source && p.days[6] >= p.today && <RepeatSheet ctx={p.ctx} branch={p.branch} week={source} before={source === p.week ? p.previous.some((r) => ids.includes(r.staffId)) : p.before.planned.some((id) => ids.includes(id))} staff={ids} open={repeat} onOpenChange={setRepeat} />}
+    </>
   );
 }
 
@@ -139,9 +154,24 @@ const roleOf = (s: Staff) => s.roles.map((r) => ROLE_LABEL[r]).join(", ");
 const bracket = (s: Staff) => [...s.roles.map((r) => ROLE_LABEL[r]), "Beauty Consultant"].find((r) => s.name.toLowerCase().includes(`(${r.toLowerCase()}`));
 const at = (r: number, c: number) => ({ "--r": r, "--c": c }) as React.CSSProperties;
 const place = "@[52rem]:[grid-row:var(--r)] @[52rem]:[grid-column:var(--c)]";
+// JDW-09. A branch of a few people reads its grid at a glance, so the count starts above that.
+const SMALL = 8;
+const PERFORM = ["doctor", "nurse", "therapist"];
+const COVER_HEAD = "Paling sedikit bertugas (siang · malam)";
+const half = (n: number | null) => (n === null ? "tutup" : String(n));
+function CoverCell({ label, now, before, className, style }: { label: string; now: Cover | null; before: Cover | null; className: string; style: React.CSSProperties }) {
+  const low = now && ([["siang", now.early, before?.early], ["malam", now.late, before?.late]] as const).filter(([, n, b]) => thin(n, b));
+  return (
+    <p data-slot="cover" data-low={low && low.length > 0 ? "" : undefined} className={cn("m-0 grid min-h-9 min-w-0 content-center border-t border-border px-2 py-1.5 text-sm tabular-nums @max-[52rem]:grid-cols-2 @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:text-center", className)} style={style}>
+      <span className="@[52rem]:sr-only">{`${label}: `}</span>
+      <span className={cn("font-medium", low && low.length > 0 && "text-warning")}>{now ? <><span className="sr-only">siang </span>{half(now.early)}<span aria-hidden="true"> · </span><span className="sr-only">, malam </span>{half(now.late)}</> : <span className="text-xs font-normal text-muted-foreground">Tutup</span>}</span>
+      {low && low.map(([w, , b]) => <span key={w} className="text-xs text-warning @max-[52rem]:col-start-2 [overflow-wrap:anywhere]">{`${w} minggu lalu ${b}`}</span>)}
+    </p>
+  );
+}
 // The edited hours live here, so a new answer (the form's key) starts from the posted values after a refusal, else from the database.
-function Week({ week, days, today, staff, shifts, previous, closures, leave, title, print, state, pending, day, setDay }: {
-  week: string; days: string[]; today: string; staff: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; title: React.ReactNode; print: React.ReactNode; state: JadwalState; pending: boolean; day: string; setDay: (d: string) => void;
+function Week({ week, days, today, staff, all, shifts, previous, closures, leave, hours, before, title, print, state, pending, day, setDay, repeat }: Grid & {
+  state: JadwalState; pending: boolean; day: string; setDay: (d: string) => void; repeat?: () => void;
 }) {
   const posted = state.error ? state.values ?? {} : null;
   const [edits, setEdits] = useState<Record<string, CellValues>>(() => {
@@ -160,15 +190,48 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
   useUnsavedWhile("jadwal-staf", dirty > 0, `${dirty} perubahan jadwal belum disimpan dan akan hilang. Tetap pindah?`);
   const editable = days[6] >= today;
   const lines = rosterRows(staff);
+  const held = (id: string, d: string) => edits[`${id}|${d}`] ?? cellFrom(shifts, id, d);
   // Into the form only: the same edits a press on each box would make, saved by Simpan Jadwal.
-  const copy = () => {
-    const r = copyWeek({ staff: staff.map((s) => s.id), until: Object.fromEntries(staff.map((s) => [s.id, s.until ?? null])), days, today, previous, leave, closures, filled: (s, d) => !same(edits[`${s}|${d}`] ?? cellFrom(shifts, s, d), NONE) });
+  const copy = (rows: ShiftRow[], from: string) => {
+    const r = copyWeek({ staff: staff.map((s) => s.id), until: Object.fromEntries(staff.map((s) => [s.id, s.until ?? null])), days, today, previous: rows, back: (Date.parse(week) - Date.parse(from)) / 86_400_000, leave, closures, filled: (s, d) => !same(held(s, d), NONE) });
     setEdits((e) => ({ ...e, ...r.cells }));
-    return copyMessage(r);
+    return copyMessage(r, from === addDays(week, -7) ? undefined : `minggu ${weekLabel(from)}`);
+  };
+  const [brush, setBrush] = useState<CellValues | null>(null);
+  const [said, setSaid] = useState("");
+  const stored = (rows: ShiftRow[]) => rows.filter((r) => r.kind === "work").map((r) => cellFrom(rows, r.staffId, r.date));
+  const [known] = useState(() => [...stored(shifts), ...stored(previous)]);
+  const kinds = shiftChips(known, Object.values(edits));
+  // A name takes the whole week; what Salin leaves alone (a day gone by, leave, a closed day, a day after the last one) is left alone here too.
+  const fillRow = (s: Staff, v: CellValues) => {
+    const ahead = days.filter((d) => d >= today);
+    const open = ahead.filter((d) => !off(s, d) && !closures.some((c) => c.date === d && !c.from));
+    setEdits((e) => ({ ...e, ...Object.fromEntries(open.map((d) => [`${s.id}|${d}`, v])) }));
+    setSaid(`${s.name}: ${open.length} hari ${v.starts ? `diisi ${kindText(v)}` : "dikosongkan"}.${ahead.length > open.length ? ` ${ahead.length - open.length} hari cuti, libur cabang, atau setelah hari kerja terakhir dilewati.` : ""}`);
+  };
+  // The count is of the whole branch: the boxes as they stand now, and the stored hours of the roles that are not shown.
+  const counted = all.length > SMALL && hours.length > 0 ? PERFORM.filter((r) => all.some((s) => firstRole(s.roles) === r)) : [];
+  const count = (r: string, d: string, rows: ShiftRow[], away: (s: Staff) => boolean, shut: Shut[]) => {
+    const who = new Map(all.filter((s) => firstRole(s.roles) === r).map((s) => [s.id, s]));
+    const weekday = new Date(`${d}T12:00:00Z`).getUTCDay();
+    return coverOf({ rows: rows.filter((x) => who.has(x.staffId)), away: (id) => away(who.get(id)!), open: hours.filter((h) => h.weekday === weekday).map((h) => ({ from: h.opens, to: h.closes })), shut: shut.filter((c) => c.date === d) });
+  };
+  const asRows = (d: string): ShiftRow[] => all.flatMap((s): ShiftRow[] => {
+    const v = held(s.id, d);
+    return cellError(v) ? [] : [{ staffId: s.id, date: d, kind: "work", starts: v.starts, ends: v.ends }];
+  });
+  const cover = (r: string, d: string) => count(r, d, asRows(d), (s) => off(s, d), closures);
+  const coverBefore = (r: string, d: string) => { const b = addDays(d, -7); return count(r, b, previous.filter((x) => x.date === b), (s) => before.leave.some((l) => l.staffId === s.id && l.from <= b && b <= l.to), before.closures); };
+  const name = (s: Staff) => {
+    const who = <PersonCell name={s.name} staffId={s.id} role={bracket(s)} detail={roleOf(s)} />;
+    if (!brush || !editable) return who;
+    return <button type="button" aria-label={`Isi seminggu ${s.name}: ${kindText(brush)}`} onClick={() => fillRow(s, brush)} className="-mx-1 min-h-[44px] min-w-0 cursor-pointer rounded-lg px-1 text-left transition-colors hover:bg-accent active:bg-pressed focus-visible:outline-2 focus-visible:outline-ring">{who}</button>;
   };
   return (
     <>
-      <CopyWeek copy={editable ? copy : undefined} title={title} print={print} />
+      <CopyWeek week={week} previous={previous} copy={editable ? copy : undefined} title={title} print={print}
+        repeat={editable && repeat ? () => { if (dirty > 0) return "Simpan Jadwal dulu, lalu ulangi. Yang diulang adalah jadwal yang sudah tersimpan."; repeat(); return null; } : undefined} />
+      {editable && <ShiftChips kinds={kinds} brush={brush} setBrush={(v) => { setSaid(""); setBrush(v); }} said={said} />}
       <div role="group" aria-label="Pilih hari" className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1 @[52rem]:hidden">
         {days.map((d) => (
           <button key={d} type="button" aria-pressed={d === day} aria-label={`${dayLabel(d)}${d === today ? ", hari ini" : ""}`} onClick={() => setDay(d)}
@@ -178,15 +241,15 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
           </button>
         ))}
       </div>
-      <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`}
+      <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} onKeyDown={(e) => { if (e.key === "Escape" && brush) setBrush(null); }}
         className="grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:grid-cols-[minmax(9.5rem,1.9fr)_repeat(7,minmax(5.6rem,1fr))] @[52rem]:p-0">
         {/* Regular widths only: the staff column (text, no inputs). */}
         <span aria-hidden="true" className="hidden px-3 py-2.5 text-sm font-medium @[52rem]:block" style={at(1, 1)}>Staf</span>
         {lines.map((l, j) => "head" in l ? (
           <span key={l.head} aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(j + 2, 1)}>{l.head}</span>
         ) : (
-          <div key={l.staff.id} aria-hidden="true" className={`hidden min-w-0 items-center border-t border-border px-3 py-2 @[52rem]:flex ${place}`} style={at(j + 2, 1)}>
-            <PersonCell name={l.staff.name} staffId={l.staff.id} role={bracket(l.staff)} detail={roleOf(l.staff)} />
+          <div key={l.staff.id} aria-hidden={brush ? undefined : "true"} className={`hidden min-w-0 items-center border-t border-border px-3 py-2 @[52rem]:flex ${place}`} style={at(j + 2, 1)}>
+            {name(l.staff)}
           </div>
         ))}
         {days.map((d, i) => (
@@ -198,17 +261,21 @@ function Week({ week, days, today, staff, shifts, previous, closures, leave, tit
             </h3>
             {lines.map((l, j) => { if ("head" in l) return <h4 key={l.head} className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{l.head}</h4>; const s = l.staff; return (
               <div key={s.id} className={`grid min-w-0 items-center gap-x-3 gap-y-1.5 border-t border-border py-2 @[18rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[52rem]:grid-cols-[minmax(0,1fr)] @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:[&>*]:w-full ${d < today ? "@[52rem]:text-center" : ""} ${place}`} style={at(j + 2, i + 2)}>
-                <span className="min-w-0 @[52rem]:hidden"><PersonCell name={s.name} staffId={s.id} role={bracket(s)} detail={roleOf(s)} /></span>
-                <Cell staff={s} date={d} v={edits[`${s.id}|${d}`] ?? cellFrom(shifts, s.id, d)} was={cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
-                  onChange={(v) => setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v }))} />
+                <div className="min-w-0 @[52rem]:hidden">{name(s)}</div>
+                <Cell staff={s} date={d} v={held(s.id, d)} brush={brush} was={cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
+                  onChange={(v) => { setSaid(brush ? `${s.name}, ${dayLabel(d)}: ${v.starts ? `diisi ${kindText(v)}` : "dikosongkan"}.` : ""); setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v })); }} />
               </div>
             ); })}
+            {counted.length > 0 && <h4 className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{COVER_HEAD}</h4>}
+            {counted.map((r, j) => <CoverCell key={r} label={ROLE_LABEL[r]} now={cover(r, d)} before={coverBefore(r, d)} className={place} style={at(lines.length + 3 + j, i + 2)} />)}
           </section>
         ))}
+        {counted.length > 0 && <span aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(lines.length + 2, 1)}>{COVER_HEAD}</span>}
+        {counted.map((r, j) => <span key={r} aria-hidden="true" className={`hidden items-center border-t border-border px-3 py-2 text-sm @[52rem]:flex ${place}`} style={at(lines.length + 3 + j, 1)}>{ROLE_LABEL[r]}</span>)}
       </div>
       {editable ? (
         <>
-          <p className={`${hintCls} m-0 max-w-[70ch]`}>Tekan satu kotak untuk mengisi jam kerja dan istirahat (angka kecil di bawahnya). Kosongkan untuk hari libur staf; pilih 24.00 untuk sampai tengah malam. Hari yang sudah lewat tidak dapat diubah.</p>
+          <p className={`${hintCls} m-0 max-w-[70ch]`}>Tekan kotak untuk mengisi jam kerja dan istirahat, kosongkan untuk libur. Pilih 24.00 untuk sampai tengah malam.{counted.length > 0 && " Baris bawah: petugas paling sedikit, tanpa yang cuti. Oranye: kurang dari setengah minggu lalu."}</p>
           <SaveBar answer={state} details={<Conflicts s={state} />} note={dirty > 0 ? `${dirty} perubahan belum disimpan` : undefined} pending={pending}>Simpan Jadwal</SaveBar>
         </>
       ) : <p className={`${hintCls} m-0`}>Minggu ini sudah lewat, jadi jadwalnya tidak dapat diubah.</p>}

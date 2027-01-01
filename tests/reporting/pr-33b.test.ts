@@ -487,6 +487,10 @@ describe("states (10 State Copy Patterns)", () => {
     expect(html(empty)).toContain("Belum ada aktivitas di cabang ini.");
     // all zero but one value unavailable: not "empty" (unknown is not nothing)
     expect(ok({ ...zeros, staff: undefined }, manager, idle).kind).toBe("ok");
+    // a roster that ran out empties the whole day: that is when the sentence matters (JDW-15)
+    const out = ok(zeros, manager, { ...idle, rosterEnds: { text: "Jadwal Praktik terisi sampai Min 3 Jan.", href: "/jadwal-staf?minggu=2027-01-04" } });
+    expect(html(out)).toContain("Jadwal Praktik terisi sampai Min 3 Jan.");
+    expect(html(out)).toContain('href="/jadwal-staf?minggu=2027-01-04"');
     // people at work, or a shift that is open, are activity even before the first patient
     expect(ok(zeros, manager, { ...idle, staff: nowOf().staff }).kind).toBe("ok");
     expect(ok(zeros, manager, { ...idle, cash: { ...idle.cash, open: nowOf().cash.open } }).kind).toBe("ok");

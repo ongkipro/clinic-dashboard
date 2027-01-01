@@ -4,6 +4,7 @@
 // data in, markup out; every value leads to the records behind it (PR-33). Layout follows the container in em, never the viewport. Names are React text only. An unavailable value is said,
 // never 0 or Rp0. No patient name, phone or clinical text exists in the model.
 import { BranchTargetCard } from "../../../../components/dashboard/branch-target";
+import { cn } from "cn";
 import { CalendarDays, ChevronRight, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { AttentionStrip } from "../../../../components/dashboard/attention-strip";
@@ -19,6 +20,8 @@ import { PersonName } from "../../../../components/templates/person";
 import { StateView } from "../../../../components/templates/templates";
 import { ROLE_LABEL } from "../../../../components/shell/nav";
 import { BlockedState, PermissionState } from "../../../../components/ui/states";
+import { Notice } from "../../../../components/ui/notice";
+import { buttonVariants } from "../../../../components/ui/button";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { localDate } from "../../../../modules/tax/policy";
 import { day, time, when } from "../../kasir/labels";
@@ -307,6 +310,7 @@ function Summary({ s, now }: { s: BranchSummary; now?: BranchToday }) {
       <AttentionStrip items={visibleChase(s).map((t) => (t.metric.kind === "unavailable"
         ? { key: t.key, label: t.label.charAt(0).toUpperCase() + t.label.slice(1), unavailable: UNAVAILABLE_COPY[t.metric.reason] }
         : { key: t.key, count: show(t.metric), label: t.label, href: t.href }))} />
+      {now?.rosterEnds && <Notice tone="todo" action={<Link href={now.rosterEnds.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline")}>Isi Jadwal</Link>}>{now.rosterEnds.text}</Notice>}
       <KpiGrid label="Hari ini" cols={6}>{s.todayTiles.map((t) => <Kpi key={t.key} t={t} />)}</KpiGrid>
       <BranchTargetCard data={now?.target} one />
       <DashboardGrid>{cells.map(({ key, body, ...cell }) => <DashboardCell key={key} {...cell}>{body}</DashboardCell>)}</DashboardGrid>

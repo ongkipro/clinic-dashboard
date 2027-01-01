@@ -1,5 +1,6 @@
 // Jadwal Saya (Saya › Jadwal Saya, 19:229; HYG-NAV-1): the caller's own shifts and leave for the next 14 days and, for performers, their
-// own appointments at all their branches, each opening the appointment (readable at every own branch, so no change of branch first); schedules are set in Jadwal Praktik (UX-33). Under them Ajukan Cuti atau Izin with the requests that still wait (0384).
+// own appointments at all their branches, each opening the appointment (readable at every own branch, so no change of branch first); schedules are set in Jadwal Praktik (UX-33). On request the days after them, to the end of next month, without appointments (JDW-14). Under them Ajukan Cuti atau Izin with the requests that still wait (0384).
+import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -7,6 +8,7 @@ import { Suspense } from "react";
 import { JadwalKosongScene } from "../../../../components/art/scenes";
 import { ListPage, RowList } from "../../../../components/templates/templates";
 import { LoadingList } from "../../../../components/ui/states";
+import { buttonVariants } from "../../../../components/ui/button";
 import { Announcement, Announcer } from "../../../../components/ui/announcer";
 import { StatusBadge } from "../../../../components/ui/status-badge";
 import { FormSection } from "../../../../components/templates/form-page";
@@ -15,7 +17,7 @@ import { time, ZONE } from "../../jadwal/labels";
 import { aboutOf, titleOf, when } from "../permintaan/labels";
 import { type JadwalSaya, loadJadwalSaya } from "./data";
 import { LeaveRequestForm, WithdrawLeave } from "./forms";
-import { LEAVE } from "./model";
+import { LEAVE, type Shift } from "./model";
 
 export const metadata: Metadata = { title: "Jadwal Saya" };
 const TITLE = "Jadwal Saya";
@@ -25,6 +27,7 @@ const dayLabel = (d: string) => new Intl.DateTimeFormat("id-ID", { weekday: "lon
 // House time format "08.00" for the DB "08:00" shift strings, same as the appointment times. A shift is written in its own branch's time; the zone is
 // named when it is not the one of the page.
 const hm = (t: string) => t.slice(0, 5).replace(":", ".");
+const shiftText = (s: Shift, tz: string) => `${hm(s.starts)}–${hm(s.ends)}${s.timezone === tz ? "" : ` ${ZONE[s.timezone] ?? s.timezone}`} · ${s.branch}`;
 const label = "m-0 text-xs font-medium text-muted-foreground";
 
 function Ajukan({ r }: { r: Extract<JadwalSaya, { kind: "ok" }> }) {
@@ -46,8 +49,33 @@ function Ajukan({ r }: { r: Extract<JadwalSaya, { kind: "ok" }> }) {
   );
 }
 
-async function Body() {
-  const r = await loadJadwalSaya();
+// The days after the 14 (JDW-14): one line a day, until the last day that is filled; a day without hours before it is a day off. Shifts and leave only.
+function Later({ r }: { r: Extract<JadwalSaya, { kind: "ok" }> }) {
+  if (!r.later) return <Link href="/saya/jadwal?sampai=bulan-depan" scroll={false} className={cn(buttonVariants({ variant: "outline" }), "h-auto min-h-[var(--target)] justify-self-start py-2 whitespace-normal no-underline")}>Lihat Sampai Akhir Bulan Depan</Link>;
+  const { days, last } = r.later;
+  const shown = days.filter((d) => d.leave || (last !== null && d.date <= last));
+  return (
+    <FormSection id="bulan-depan" stacked title="Setelah 14 hari ini" description={last ? `Jadwal Anda terisi sampai ${dayLabel(last)}.` : "Belum ada jam kerja yang diisi."}>
+      {shown.length > 0 && (
+        <ol aria-label="Jadwal sampai akhir bulan depan" className="m-0 grid min-w-0 list-none divide-y divide-border p-0">
+          {shown.map((d) => (
+            <li key={d.date} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm">
+              <span className={d.shifts.length > 0 ? "font-medium" : "text-muted-foreground"}>{dayLabel(d.date)}</span>
+              <span className="grid min-w-0 justify-items-end gap-1 tabular-nums">
+                {d.leave && <StatusBadge tone="warning">{`${LEAVE[d.leave.kind] ?? d.leave.kind} · ${d.leave.branch}`}</StatusBadge>}
+                {d.shifts.map((s) => <span key={`${s.branch}${s.starts}`}>{shiftText(s, r.tz)}</span>)}
+                {d.shifts.length === 0 && !d.leave && <span className="text-muted-foreground">Tidak bertugas</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </FormSection>
+  );
+}
+
+async function Body({ searchParams }: { searchParams?: Promise<{ sampai?: string }> } = {}) {
+  const r = await loadJadwalSaya((await searchParams)?.sampai === "bulan-depan");
   if (r.kind === "redirect") redirect(r.to);
   if (r.kind === "forbidden") return <ListPage as="section" title={TITLE} state={{ kind: "permission", object: "jadwal", page: "/saya/jadwal" }} />;
   // The form asks a branch; somebody who works at none (an Owner, Admin Pusat) has no form to jump to.
@@ -56,7 +84,7 @@ async function Body() {
   if (busy.length === 0) {
     return (
       <><ListPage as="section" title={TITLE} subtitle={sub(r.tz)} primaryAction={ask} state={{ kind: "empty", art: <JadwalKosongScene />, ...(!r.plans || ask ? { message: "Belum ada jadwal untuk 14 hari ke depan. Hubungi manajer cabang jika seharusnya ada." }
-        : { message: "Anda tidak bertugas di cabang tertentu, jadi tidak ada jam kerja di sini. Jadwal semua staf ada di Jadwal Praktik.", action: "Buka Jadwal Praktik", actionHref: "/jadwal-staf" }) }} /><Ajukan r={r} /></>
+        : { message: "Anda tidak bertugas di cabang tertentu, jadi tidak ada jam kerja di sini. Jadwal semua staf ada di Jadwal Praktik.", action: "Buka Jadwal Praktik", actionHref: "/jadwal-staf" }) }} />{(!r.plans || ask) && <Later r={r} />}<Ajukan r={r} /></>
     );
   }
   // one branch for everything: its name is said by the hours, not again on every appointment
@@ -74,7 +102,7 @@ async function Body() {
             {d.shifts.length > 0 && (
               <div className="grid gap-1">
                 <p className={label}>Jam praktik</p>
-                {d.shifts.map((s) => <p key={`${s.branch}${s.starts}`} className="m-0 text-sm tabular-nums">{`${hm(s.starts)}–${hm(s.ends)}${s.timezone === r.tz ? "" : ` ${ZONE[s.timezone] ?? s.timezone}`} · ${s.branch}`}</p>)}
+                {d.shifts.map((s) => <p key={`${s.branch}${s.starts}`} className="m-0 text-sm tabular-nums">{shiftText(s, r.tz)}</p>)}
               </div>
             )}
             {r.appointmentsShown && (
@@ -99,14 +127,14 @@ async function Body() {
           </li>
         ))}
       </ol>
-    </ListPage><Ajukan r={r} /></>
+    </ListPage><Later r={r} /><Ajukan r={r} /></>
   );
 }
 
-export default function JadwalSayaPage() {
+export default function JadwalSayaPage({ searchParams }: { searchParams?: Promise<{ sampai?: string }> } = {}) {
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <Suspense fallback={<LoadingList rows={4} label="Memuat jadwal" />}><Body /></Suspense>
+      <Suspense fallback={<LoadingList rows={4} label="Memuat jadwal" />}><Body searchParams={searchParams} /></Suspense>
     </main>
   );
 }

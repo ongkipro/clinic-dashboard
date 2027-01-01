@@ -11,7 +11,7 @@ vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async ()
 
 const { affectedFrom, parseAffectedFrom } = await import("../../src/app/(app)/jadwal/janji-text");
 const { MoveForm } = await import("../../src/app/(app)/jadwal/janji-forms");
-const { ROSTER_ROLES } = await import("../../src/app/(app)/jadwal-staf/data");
+const { ROSTER_ROLES } = await import("../../src/app/(app)/jadwal-staf/roster-staff");
 const { ROLE_LABEL } = await import("../../src/app/(app)/jadwal-staf/labels");
 const { AddLeaveForm } = await import("../../src/app/(app)/jadwal-staf/forms");
 const { targetProgress } = await import("../../src/app/(app)/ringkasan/cabang/model");
