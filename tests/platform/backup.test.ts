@@ -108,14 +108,16 @@ describe("the archive command and a dropped WAL file", () => {
 
 describe.skipIf(process.getuid?.() === 0)("backup.sh archive timeout", () => {
   const script = join(import.meta.dirname, "../../ops/pgbackrest/backup.sh");
-  function runBackup(infoCode: number) {
+  /** `stanza`: the exit codes that stanza-create gives in turn; the last one stays. */
+  function runBackup(infoCode: number, stanza: number[] = [0]) {
     const dir = mkdtempSync(join(tmpdir(), "backup-sh-"));
     writeFileSync(join(dir, "info-code"), String(infoCode));
     writeFileSync(
       join(dir, "pgbackrest"),
-      `#!/bin/sh\necho "$@" >> "${dir}/calls"\nlast=""\nfor a in "$@"; do last="$a"; done\nif [ "$last" = "info" ]; then\n  printf '[{"status":{"code":%s}}]\\n' "$(cat "${dir}/info-code")"\nfi\n`,
+      `#!/bin/sh\necho "$@" >> "${dir}/calls"\nlast=""\nfor a in "$@"; do last="$a"; done\nif [ "$last" = "info" ]; then\n  printf '[{"status":{"code":%s}}]\\n' "$(cat "${dir}/info-code")"\nfi\nif [ "$last" = "stanza-create" ]; then\n  n=$(grep -c " stanza-create$" "${dir}/calls")\n  set -- ${stanza.join(" ")}\n  [ "$n" -gt $# ] && n=$#\n  shift $((n - 1))\n  exit "$1"\nfi\n`,
       { mode: 0o755 },
     );
+    writeFileSync(join(dir, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
     try {
       const r = spawnSync("bash", [script, "full", "1"], {
         encoding: "utf8",
@@ -147,6 +149,27 @@ describe.skipIf(process.getuid?.() === 0)("backup.sh archive timeout", () => {
     expect(r.calls[stanzaIdx]).not.toContain("--archive-timeout");
     expect(r.calls[backupIdx]).toContain("--archive-timeout=300");
     expect(r.calls.filter((c) => c.includes("--archive-timeout"))).toEqual([r.calls[backupIdx]]);
+  });
+
+  const count = (r: { calls: string[] }, command: string) => r.calls.filter((c) => c.endsWith(` ${command}`)).length;
+
+  it("tries stanza-create again while the WAL push holds the lock (exit 50), then takes the backup", () => {
+    const r = runBackup(1, [50, 50, 0]);
+    expect(r.rc, r.stderr).toBe(0);
+    expect([count(r, "stanza-create"), count(r, "backup")]).toEqual([3, 1]);
+  });
+
+  it("gives up after 60 tries with pgBackRest's own exit code and takes no backup", () => {
+    const r = runBackup(3, [50]);
+    expect(r.rc, r.stderr).toBe(50);
+    expect(r.stderr).toContain("stanza-create failed (pgBackRest exit 50)");
+    expect([count(r, "stanza-create"), count(r, "backup")]).toEqual([60, 0]);
+  });
+
+  it("does not repeat another error of stanza-create", () => {
+    const r = runBackup(1, [28, 0]);
+    expect(r.rc, r.stderr).toBe(28);
+    expect([count(r, "stanza-create"), count(r, "backup")]).toEqual([1, 0]);
   });
 });
 

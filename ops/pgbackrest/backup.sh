@@ -32,7 +32,17 @@ fi
 # stanza-create acts on every repository; run it only when this one has no stanza yet (info status 1 = missing stanza path,
 # 3 = missing stanza data), so a local backup does not fail while the bucket is unreachable.
 status="$("${pgbr[@]}" "--repo=$repo" --output=json info | grep -o '"status":{"code":[0-9]*' | head -1 | grep -o '[0-9]*$' || true)"
-if [ "$status" = 1 ] || [ "$status" = 3 ]; then "${pgbr[@]}" stanza-create >/dev/null; fi
+# It needs the archive lock, which PostgreSQL's own WAL push may hold at that moment: pgBackRest then exits 50 at once, so try again
+# for up to a minute. Any other error stops here.
+if [ "$status" = 1 ] || [ "$status" = 3 ]; then
+  for try in {1..60}; do
+    rc=0
+    "${pgbr[@]}" stanza-create >/dev/null || rc=$?
+    if [ "$rc" != 50 ] || [ "$try" = 60 ]; then break; fi
+    sleep 1
+  done
+  if [ "$rc" != 0 ]; then echo "backup.sh: stanza-create failed (pgBackRest exit $rc)" >&2; exit "$rc"; fi
+fi
 
 # Wait up to 5 min for WAL archiving (default 60 s can time out under slow bucket uploads; stanza-create rejects this option).
 "${pgbr[@]}" "--repo=$repo" "--type=$kind" --archive-timeout=300 backup
