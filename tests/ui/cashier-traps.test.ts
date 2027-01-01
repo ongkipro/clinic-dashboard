@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ visitPage: null as unknown, bill: null as unknown, receipt: null as unknown, patient: null as unknown, answer: null as unknown, receivable: {} as Record<string, unknown>, source: { known: false, bills: [] } as { known: boolean; bills: { id: string; number: string; issued_at: string }[] }, queue: { open: [], recent: [] } as Record<string, unknown>, visit: {} as unknown, asked: 0, balance: 0, role: "fo_cashier", zone: "Asia/Jakarta" }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath() {} }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set() {}, delete() {} }) })); // which drawer this browser shows
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), redirect() {}, notFound() {} }));
 vi.mock("@/components/ui/button", () => import("../../src/components/ui/button"));
 vi.mock("react", async (real) => { const r = await real<typeof import("react")>(); return { ...r, useActionState: (_a: unknown, first: unknown) => [io.answer ?? first, () => {}, false] }; });

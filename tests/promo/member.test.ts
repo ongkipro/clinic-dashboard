@@ -62,7 +62,7 @@ describe("Jadi Member", () => {
     const k = key(), t = { method: "transfer" as const, amount: 5_000_000, details: TRF("TRF-MB-SAME") };
     const go = () => w.as(w.FO, (db) => joinMember(db, k, pid, w.A.b1, gold, t));
     const a = await go();
-    expect(await go()).toEqual(a);
+    expect(await go()).toEqual({ ...a, replayed: true });
     expect(a).toMatchObject({ starts_on: dayAt(), ends_on: dayAt(364) });
     expect(await saldo(pid)).toBe(5_000_000);
     expect((await w.h.admin.query(`select body from receipts where id = $1`, [a.receipt_id])).rows[0].body).toContain("Deposit Member Gold  Rp5.000.000");

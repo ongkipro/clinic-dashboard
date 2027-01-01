@@ -24,6 +24,10 @@ export async function chooseMachines(db: pg.ClientBase, receiptId: string, rows:
   const p = rows.filter((r) => r.machine).map((r) => ({ seq: r.seq, machine_id: r.machine }));
   if (p.length) await call(() => db.query(`select payment_machine_choose($1, $2::jsonb)`, [receiptId, JSON.stringify(p)]));
 }
+/** The machines of a payment that was taken just now, in its transaction. A repeat of the command leaves the first answer as it is, also after the shift is closed; changing a machine is chooseMachines. */
+export async function takenOnMachines(db: pg.ClientBase, paid: { receipt_id: string; replayed: boolean }, rows: { seq: number; machine: string }[]) {
+  if (!paid.replayed) await chooseMachines(db, paid.receipt_id, rows);
+}
 export type ShiftMachine = {
   id: string; kind: "edc" | "qris"; name: string; bank: string | null; active: boolean; payments: number; amount: number;
   others: number; // the same machine on the same day in other shifts

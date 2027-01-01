@@ -3,7 +3,7 @@
 // mana?"); an unanswered question books nothing. The receipt names a float that comes into a shift that was open already. A
 // shift that goes on with a drawer that is not divided yet says so on the receipt, on its page and above the count, with the way to divide it. Isi Saldo, DP and a
 // debt of another branch ask the same, and the drawer that was named holds the money. Afterwards every form for cash shows that drawer before the press, and Ganti Laci
-// takes it off. No console error.
+// takes it off. A debt at /piutang/[id] asks the same, also seen at 1180. No console error.
 // Runs on request: RUN_UI=1 BASE_URL=... SEED=seed.json PLAYWRIGHT_CORE=... node tests/ui/laci-kasir.spec.ts out-dir
 // Seed: tests/ui/seeds/laci-kasir.seed.ts — run: pnpm ui:run tests/ui/laci-kasir.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ async function run() {
 const { chromium } = await import(`${process.env.PLAYWRIGHT_CORE}/index.mjs`);
 const BASE = process.env.BASE_URL!;
 const OUT = process.argv[2];
-const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string }>; bills: Record<string, string>; patient: string };
+const seed = JSON.parse(readFileSync(process.env.SEED!, "utf8")) as { password: string; people: Record<string, { email: string }>; bills: Record<string, string>; patient: string; debt: string };
 mkdirSync(OUT, { recursive: true });
 const report: Record<string, unknown> = { layout: {}, flow: [], console: [] };
 const check = (name: string, pass: boolean, seen?: string) => (report.flow as [string, unknown][]).push([name, pass || seen === undefined ? pass : { pass, seen }]);
@@ -52,8 +52,8 @@ async function open(key: string): Promise<Page> {
   return p;
 }
 /** The page as it stands, an answer of the server included, at each width: a reload would lose the question. `part`: what the picture is about. */
-async function at(page: Page, name: string, part: Locator, open?: { field: Locator; shut: () => Promise<void> }) {
-  for (const [w, zoom] of [390, 820, 1440].flatMap((x) => [[x, 100], [x, 200]])) {
+async function at(page: Page, name: string, part: Locator, open?: { field: Locator; shut: () => Promise<void> }, widths = [390, 820, 1440]) {
+  for (const [w, zoom] of widths.flatMap((x) => [[x, 100], [x, 200]])) {
     const big = zoom === 200 ? "-200" : "";
     await page.evaluate((z) => document.documentElement.style.setProperty("font-size", z === 200 ? "200%" : "", "important"), zoom);
     await page.setViewportSize({ width: w, height: 900 });
@@ -279,6 +279,44 @@ try {
   const again = fill.getByRole("group", { name: "Uang tunai ini masuk ke laci mana?" });
   await again.waitFor();
   check("after Ganti Laci the next cash is asked about, nothing chosen", (await again.getByRole("radio", { checked: true }).count()) === 0);
+
+  // a debt of this branch, in a browser that remembers nothing
+  const WIDE = [390, 820, 1180, 1440], took = async () => { await s.goto(helped); await s.getByRole("form", { name: "Tutup kasir" }).waitFor(); await loaded(s); return Number(/Diterima Lia Kasir: (\d+) pembayaran/.exec(await s.locator("main:visible").innerText())?.[1] ?? 0); };
+  const n0 = await took(), d = await open("lia");
+  await d.goto(`${BASE}/piutang/${seed.debt}`);
+  const debt = d.getByRole("form", { name: "Terima pembayaran piutang" });
+  await debt.waitFor(); await loaded(d);
+  check("piutang: nothing is said of a drawer before it is asked", !(await debt.innerText()).includes("laci"), await debt.innerText());
+  await debt.getByLabel(/^Jumlah/).fill("50.000");
+  await debt.getByRole("button", { name: "Terima Rp50.000" }).click();
+  const where = debt.getByRole("group", { name: "Uang tunai ini masuk ke laci mana?" });
+  await where.waitFor();
+  const given = await labels(where);
+  check("piutang: the question appears, nothing chosen, the amount stays", given[0] === "Laci Sari Kasir (saya membantu)" && given.length > 1 && (await where.getByRole("radio", { checked: true }).count()) === 0 && (await debt.getByRole("button", { name: "Terima Rp50.000" }).count()) === 1, given.join(" | "));
+  await at(d, "piutang", where, undefined, WIDE);
+  await d.waitForTimeout(600);
+  await debt.getByRole("button", { name: "Terima Rp50.000" }).click();
+  await debt.getByText("Pilih laci dulu.").first().waitFor();
+  check("piutang: unanswered, nothing is booked", (await took()) === n0);
+  await at(d, "piutang-belum-dipilih", where, undefined, WIDE);
+  await where.getByRole("radio", { name: /^Laci Sari Kasir/ }).check();
+  await d.waitForTimeout(600);
+  await debt.getByRole("button", { name: "Terima Rp50.000" }).click();
+  await debt.getByText(SHOWN).waitFor(); await loaded(d);
+  check("piutang: paid, and the next cash shows that drawer once", (await debt.innerText()).split("laci Sari Kasir").length === 2 && /Pembayaran piutang diterima\. Struk /.test(await debt.innerText()), await debt.innerText());
+  check("piutang: the money stands in the drawer that was named", (await took()) === n0 + 1);
+  await at(d, "piutang-laci-teman", debt.getByText(SHOWN).first(), undefined, WIDE);
+  await debt.getByRole("button", { name: "Ganti Laci" }).click();
+  await debt.getByText(AGAIN).waitFor();
+  check("piutang: Ganti Laci takes it off, the receipt is told as past", !(await debt.innerText()).includes(SHOWN) && (await debt.innerText()).includes(PAST), await debt.innerText());
+  await at(d, "piutang-ganti-laci", debt.getByText(AGAIN).first(), undefined, WIDE);
+  await d.waitForTimeout(600);
+  await debt.getByRole("button", { name: "Terima Rp100.000" }).click();
+  await where.getByRole("radio", { name: /^Laci Sari Kasir/ }).check();
+  await d.waitForTimeout(600);
+  await debt.getByRole("button", { name: "Terima Rp100.000" }).click();
+  await d.waitForURL(/\/kasir\/struk\/[0-9a-f-]{36}\?dari=/);
+  check("piutang: paid in full opens the receipt, the money is in that drawer too", (await took()) === n0 + 2);
 } catch (e) {
   report.error = String((e as Error).stack ?? e).slice(0, 1500);
   await (current as Page | null)?.screenshot({ path: `${OUT}/error.png`, fullPage: true }).catch(() => undefined);
