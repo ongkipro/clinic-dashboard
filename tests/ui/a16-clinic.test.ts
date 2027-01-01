@@ -163,12 +163,20 @@ it("a refund after midnight WIT keeps its own seventh day and does not show as o
 
 describe("Cetak Jadwal Dokter", () => {
   it("never breaks inside a range of hours, and on a narrow screen the table scrolls by keyboard and says so; none of that is printed (DT-04)", async () => {
-    io.week = { kind: "ok", clinic: "PT Uji", printedBy: "Rani", now: new Date("2026-12-28T03:00:00Z"), branch: { id: U(2), name: "Kemang", address: null, timezone: "Asia/Jakarta" }, week: "2026-12-28", all: false, idle: [],
+    io.week = { kind: "ok", paper: "doctor", clinic: "PT Uji", printedBy: "Rani", now: new Date("2026-12-28T03:00:00Z"), branch: { id: U(2), name: "Kemang", address: null, timezone: "Asia/Jakarta" }, week: "2026-12-28", all: false, idle: [],
       days: Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10)), doctors: [{ id: U(8), name: "dr. Ayu", hours: ["08.00–12.00, 13.00–16.00", "Tidak praktik", "", "", "", "", ""] }] };
     const out = await body(PrintWeek({ searchParams: Promise.resolve({}) }));
     expect(out).toContain('<td><span class="whitespace-nowrap">08.00–12.00,</span> <span class="whitespace-nowrap">13.00–16.00</span></td>');
     expect(out).toContain("<td><span>Tidak praktik</span></td>"); // words may break
     expect(out).toMatch(/<div role="region" aria-label="Tabel jadwal praktik dokter" tabindex="0" class="[^"]*overflow-x-auto[^"]*print:overflow-visible[^"]*"><table>/);
     expect(out).toMatch(/<p class="[^"]*print:hidden[^"]*">Geser tabel ke samping untuk melihat hari lain\.<\/p>/);
+  });
+  it("one doctor at work and one without hours: the week is not empty, and the second can be added", async () => {
+    const week = io.week as { doctors: object[] };
+    io.week = { ...week, idle: ["dr. Bima"] };
+    const out = await body(PrintWeek({ searchParams: Promise.resolve({}) }));
+    expect(text(out)).not.toContain("Belum ada jam praktik");
+    expect(text(out)).toContain("Tidak ikut dicetak: dr. Bima.");
+    expect(text(out)).toContain("Tanpa dokter yang tidak praktik minggu ini");
   });
 });

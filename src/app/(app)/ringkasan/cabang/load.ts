@@ -15,7 +15,7 @@ import { resolveView, type ViewState } from "./model";
 import { readBranchSummary } from "./reader";
 import { attendanceAt } from "../../staf/kehadiran/today";
 import { part } from "../part";
-import { leftWorkAt, openRequestsAt, outagesAt, readBranchToday, transferDifferencesAt } from "./today";
+import { leftWorkAt, openRequestsAt, outagesAt, readBranchToday, rosterEndsAt, transferDifferencesAt } from "./today";
 import { logFailure } from "../../../../lib/log";
 
 export const PATH = "/ringkasan/cabang";
@@ -51,12 +51,13 @@ export async function cabangIn(db: pg.ClientBase, role: Role, activeBranchId: st
     const target = await part(db, () => branchTargets(db, { branchId: activeBranchId })); // takes no staff_access lock
     const attendance = await part(db, () => attendanceAt(db, activeBranchId, now.today)); // no staff_access lock either
     const requests = await openRequestsAt(db, activeBranchId); // nor these
+    const rosterEnds = await part(db, () => rosterEndsAt(db, activeBranchId, now.today)); // nor this
     const raw = await readBranchSummary(db, activeBranchId, role, weekCalendar ? { tz: now.tz, today: now.today, win: weekCalendar } : undefined);
     const transferDifferences = await part(db, () => transferDifferencesAt(db, activeBranchId));
     const leftWork = await part(db, () => leftWorkAt(db, activeBranchId));
     const outages = await part(db, () => outagesAt(db, activeBranchId, now.tz));
     await db.query("release savepoint ringkasan_cabang_page");
-    return { kind: "ok", state: resolveView({ viewer, read: { ok: true, raw, now: { ...now, target, attendance, requests, transferDifferences, leftWork, outages } } }) };
+    return { kind: "ok", state: resolveView({ viewer, read: { ok: true, raw, now: { ...now, target, attendance, requests, transferDifferences, leftWork, outages, rosterEnds } } }) };
   } catch (e) {
     await db.query("rollback to savepoint ringkasan_cabang_page");
     if (e instanceof CommandError && e.code === "ERR_NOT_FOUND") return { kind: "not-found" };

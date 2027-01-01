@@ -7,7 +7,7 @@ import { withTenantContext } from "../../../src/db/rls/context";
 import { CommandError } from "../../../src/lib/command";
 import { assignBranch, assignRole, createMembership, resolveContext } from "../../../src/modules/org/identity";
 import { setHours } from "../../../src/modules/org/branches/branches";
-import { addLeave, branchLeave, cancelLeave, decideLeaveRequest, isStaffAvailable, openLeaveRequests, otherBranches, returnFromLeave, rosterWindow, setWeek, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
+import { addLeave, branchLeave, cancelLeave, decideLeaveRequest, isStaffAvailable, openLeaveRequests, otherBranches, returnFromLeave, rosterEnds, rosterWindow, setWeek, shiftsElsewhere, weekShifts } from "../../../src/modules/scheduling/rosters/rosters";
 import { defineCases, type IsolationCase, type IsolationEnv } from "../case";
 
 const owners = new Map<string, string>();
@@ -104,6 +104,8 @@ export default defineCases(
       const body = await as(env, env.actor.tenantId, async (db) => ({
         shifts: await weekShifts(db as never, b, v.week),
         leave: await branchLeave(db as never, b, v.week, v.week),
+        ends: await rosterEnds(db as never, b, v.week),
+        elsewhere: await shiftsElsewhere(db as never, randomUUID(), [{ staffId: v.doctor, date: v.week, starts: "09:00", ends: "17:00", kind: "work" }]),
         all: (await (db as { query: (q: string) => Promise<{ rows: unknown[] }> }).query(`select * from staff_leave`)).rows,
       }));
       return { status: 200, body: JSON.parse(JSON.stringify(body)) };

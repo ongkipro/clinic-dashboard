@@ -275,6 +275,7 @@ const ACTIONS: [string, (f: FormData) => Promise<{ error?: string }>, () => Reco
   ["staf verifyAloneAction", (f) => kredensial.verifyAloneAction({}, f), () => ({ key: U(942), id: U(93), staff_id: U(46), note: "Dicocokkan dengan kartu asli", agree: "ya", file: new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" }) })],
   ["staf endCredentialAction", (f) => kredensial.endCredentialAction({}, f), () => ({ key: U(94), id: U(93), staff_id: U(46), state: "suspended", reason: "Uji konteks" })],
   ["jadwal-staf saveWeekAction", (f) => jadwal.saveWeekAction({}, f), () => ({ branch: BRANCH_1, week: "2030-01-07" })],
+  ["jadwal-staf repeatAction", (f) => jadwal.repeatAction({}, f), () => ({ branch: BRANCH_1, week: "2030-01-07", sampai: "2030-01-20", langkah: "simpan" })],
   ["jadwal-staf addLeaveAction", (f) => jadwal.addLeaveAction({}, f), () => ({ branch: BRANCH_1, staff: U(52), kind: "leave", from: today, to: today, reason: "Uji konteks" })],
   ["jadwal-staf cancelLeaveAction", (f) => jadwal.cancelLeaveAction({}, f), () => ({ id: U(53), reason: "Uji konteks" })],
   ["cabang createBranchAction", (f) => cabang.createBranchAction({}, f), () => ({ code: "NEW-1", name: "Cabang Baru", timezone: "Asia/Jakarta" })],

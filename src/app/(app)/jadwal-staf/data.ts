@@ -2,17 +2,19 @@
 // branch; the manager the branches of their set (07 "Staff schedules"). The roster lists the branch's
 // staff in the performer and front roles; the grid shows the branch's hours and closures for the week.
 import "server-only";
-import { withTenantContext } from "../../../db/rls/context";
+import { type Db, withTenantContext } from "../../../db/rls/context";
 import { type Branch, closures, type Closure, type Interval, listBranches, weeklyHours } from "../../../modules/org/branches/branches";
-import { type RenderedContext, renderedContext } from "../../../modules/org/context/context";
+import { type ActiveContext, type RenderedContext, renderedContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { listStaff } from "../../../modules/org/staff/staff";
 import { isDate } from "../jadwal/janji-text";
-import { branchLeave, type Leave, type LeaveRequest, openLeaveRequests, type ShiftRow, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+import { branchLeave, type Leave, type LeaveRequest, openLeaveRequests, rosterEnds, type ShiftRow, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+
+import { addDays, mondayOf } from "./week-copy";
+import { endsText } from "./ends";
+import { rosterStaff, type RosterStaff } from "./roster-staff";
 
 export const WRITERS = ["owner", "admin_pusat", "manager"];
-export const ROSTER_ROLES = ["doctor", "nurse", "therapist", "pharmacist", "bc", "fo_cashier"] as const;
-export type RosterRole = (typeof ROSTER_ROLES)[number];
 
 export type JadwalData =
   | { kind: "redirect"; to: string }
@@ -21,16 +23,18 @@ export type JadwalData =
   | { kind: "choose"; branches: Branch[] }
   | {
       kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; week: string; today: string; days: string[];
-      staff: { id: string; name: string; roles: RosterRole[]; until: string | null }[]; // until: the announced last working day (0241)
+      staff: RosterStaff[]; ends: { text: string; week: string } | null; // ends: the roster runs out soon (JDW-15)
+      before: { leave: { staffId: string; from: string; to: string }[]; closures: Closure[]; planned: string[] }; // of the week before, for the count under the grid; planned: who had hours in the week before that
       shifts: ShiftRow[]; previous: ShiftRow[]; leave: Leave[]; requests: LeaveRequest[]; names: Record<string, string>; hours: Interval[]; closures: Closure[];
     };
 
-const addDays = (d: string, n: number) => {
-  const x = new Date(`${d}T12:00:00Z`);
-  x.setUTCDate(x.getUTCDate() + n);
-  return x.toISOString().slice(0, 10);
-};
-export const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+const ownBranches = (active: ActiveContext, all: Branch[]) => (active.context.actingRole === "manager" ? all.filter((b) => active.branches.some((x) => x.id === b.id)) : all);
+/** The branch whose roster this person may plan, for an action that reads before it writes; undefined for every other role, branch and clinic, and for a closed branch. */
+export async function plannedBranch(db: Db, active: ActiveContext, id: string): Promise<Branch | undefined> {
+  if (!WRITERS.includes(active.context.actingRole)) return undefined;
+  return ownBranches(active, await listBranches(db)).find((b) => b.id === id && !b.closedAt);
+}
+export const branchToday = async (db: Db, tz: string): Promise<string> => (await db.query(`select to_char(clock_timestamp() at time zone $1, 'YYYY-MM-DD') as d`, [tz])).rows[0].d;
 
 export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promise<JadwalData> {
   const rc = await requestContext();
@@ -38,26 +42,23 @@ export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promi
   if (rc.kind === "blocked") return { kind: "forbidden" };
   if (!WRITERS.includes(rc.active.context.actingRole)) return { kind: "forbidden", role: rc.active.context.actingRole };
   const c = rc.active.context;
-  const full = c.actingRole !== "manager";
-  const allowed = rc.active.branches.map((b) => b.id);
   return withTenantContext(await appPool(), c, async (db) => {
     const all = (await listBranches(db)).filter((b) => !b.closedAt || b.id === q.cabang || b.id === c.activeBranchId); // a closed branch only where it was asked for
-    const branches = full ? all : all.filter((b) => allowed.includes(b.id));
+    const branches = ownBranches(rc.active, all);
     const branch = branches.find((b) => b.id === q.cabang) ?? branches.find((b) => b.id === c.activeBranchId) ?? (branches.length === 1 ? branches[0] : undefined);
     if (!branch && branches.length > 1) return { kind: "choose" as const, branches }; // "Semua Cabang": it asks, and never shows the first branch as if it were all
     if (!branch) return { kind: "no-branch" as const };
-    const today = (await db.query(`select to_char(clock_timestamp() at time zone $1, 'YYYY-MM-DD') as d`, [branch.timezone])).rows[0].d as string;
+    const today = await branchToday(db, branch.timezone);
     const week = mondayOf(isDate(q.minggu) ? q.minggu : today);
     const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
-    const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: branch.timezone });
     const everyone = await listStaff(db);
-    const staff = everyone
-      .filter((s) => s.active)
-      .map((s) => ({ id: s.staffId, name: s.name, until: s.to && dayOf.format(new Date(s.to.getTime() - 1)), roles: s.roles.filter((r) => r.branchIds.includes(branch.id) && (ROSTER_ROLES as readonly string[]).includes(r.role)).map((r) => r.role as RosterRole) }))
-      .filter((s) => s.roles.length > 0);
+    const staff = rosterStaff(everyone, branch);
+    const last = addDays(week, -7);
     return {
       kind: "ok" as const, ctx: renderedContext(c), branches, branch, week, today, days, staff,
-      shifts: await weekShifts(db, branch.id, week), previous: await weekShifts(db, branch.id, addDays(week, -7)), leave: await branchLeave(db, branch.id, week, days[6]),
+      ends: branch.closedAt ? null : endsText(staff, await rosterEnds(db, branch.id, today), today, branch.closesOn),
+      before: { leave: (await branchLeave(db, branch.id, last, addDays(last, 6))).filter((l) => !l.cancelledAt).map(({ staffId, from, to }) => ({ staffId, from, to })), closures: await closures(db, branch.id, last, addDays(last, 6)), planned: [...new Set((await weekShifts(db, branch.id, addDays(last, -7))).map((r) => r.staffId))] },
+      shifts: await weekShifts(db, branch.id, week), previous: await weekShifts(db, branch.id, last), leave: await branchLeave(db, branch.id, week, days[6]),
       requests: await openLeaveRequests(db, branch.id), names: Object.fromEntries(everyone.map((s) => [s.staffId, s.name])), // a leave can be of someone outside the grid
       hours: await weeklyHours(db, branch.id), closures: await closures(db, branch.id, week, days[6]),
     };

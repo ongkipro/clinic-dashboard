@@ -15,6 +15,9 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
   Merged with PR 67; the demo data of PR 68 came after it.
 - **Payment of a debt, 1 January 2027** (branch `wave-42-piutang-laci`, no migration, not deployed). The page of one debt asks for the drawer like Kasir; a repeated payment keeps its first card machine at every place that takes money; a cash deposit of a member names a colleague's drawer. Read from outside in two rounds, the second without a finding.
   Open: the receipt page does not name the drawer after a debt is paid in full.
+- **First backup beside the WAL push, 1 January 2027** (PR 70, `ops/pgbackrest/backup.sh`, not deployed). The first backup of a new server waits up to a minute while the archive push holds the lock; every other error still stops it at once.
+- **A month of roster, 2 January 2027** (branch `wave-44-jadwal-sebulan`, no migration, not deployed). Jadwal Praktik fills boxes from hours in use, copies any earlier week and repeats one or two weeks up to 8 weeks ahead, all or none; it counts the people on duty per half day and says until when the roster is filled. Jadwal Saya reaches the end of next month; Cetak Jadwal also prints nurses, therapists and everyone.
+  Not tried: a real phone, a screen reader.
 - **Wave 40, merged with PR 65 on 31 December (`350779d0`), not deployed.** Migrations up to `0676`, decisions up to `DEC-435`. It is newer than the line about `main` above.
 - **Wave 39, merged with PR 64 on 30 December, not deployed** (a wave is one batch of work). Migrations `0669` to `0672`, decisions `DEC-398` to `DEC-420`.
   Done on the finished branch: production build, types, lint, 15 browser specs on a synthetic clinic, pictures at 390, 820 and 1440 px, and the test files of every changed part. An outside review (an AI model) read the four migrations and most of the changed code; what it found right was repaired, and it did not read the last repairs.

@@ -13,10 +13,12 @@ import { unsure } from "../../../lib/unsure";
 import { STALE_CONTEXT, staleContext } from "../../../modules/org/context/context";
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { type Conflict, conflictsOf, type Scope } from "../../../modules/scheduling/appointments/conflicts";
-import { addLeave, cancelLeave, decideLeaveRequest, type LeaveKind, openLeaveRequests, otherBranches, returnFromLeave, type ShiftRow, setWeek, weekShifts } from "../../../modules/scheduling/rosters/rosters";
-import { affectedHref } from "../jadwal/janji-text";
+import { addLeave, cancelLeave, decideLeaveRequest, type LeaveKind, openLeaveRequests, otherBranches, returnFromLeave, type ShiftRow, setWeek, shiftsElsewhere, weekShifts } from "../../../modules/scheduling/rosters/rosters";
+import { affectedHref, isDate } from "../jadwal/janji-text";
+import { branchToday, plannedBranch } from "./data";
 import { dayLabel, SUDDEN } from "./labels";
-import { boxText, cellError, mergeWeek } from "./week-copy";
+import { MAX_CLASH, planRepeat, RepeatClash, type RepeatPlan, saveRepeat, shownPlan } from "./repeat";
+import { addDays, boxText, cellError, mergeWeek, mondayOf, REPEAT_WEEKS } from "./week-copy";
 
 // `conflicts`: on appointment_conflict, the live appointments of the staff and days in the form (UX-33 "list the affected appointments").
 // `affected`: a leave recorded over them (0472), the address of Janji Terdampak where they are moved one by one.
@@ -77,7 +79,7 @@ async function run<T>(prev: JadwalState, f: FormData, work: (db: Db) => Promise<
       const word = r === "appointment_conflict" && conflict ? (typeof conflict === "function" ? conflict() : conflict) : r;
       return done(prev, { error: COPY[word] ?? COPY[e.code] ?? COPY.ERR_FORBIDDEN, values: keep(f), ...(conflicts ? { conflicts } : {}) });
     }
-    if (e instanceof Clash) throw e;
+    if (e instanceof Clash || e instanceof Shown) throw e;
     return done(prev, { error: unsure("jadwal-staf save", e), values: keep(f) });
   }
   revalidatePath("/jadwal-staf");
@@ -107,12 +109,7 @@ class Clash extends Error {}
 async function elsewhere(branch: string, rows: readonly ShiftRow[]): Promise<string | undefined> {
   const rc = await requestContext();
   if (rc.kind !== "ok") return undefined;
-  const hit = await withTenantContext(await appPool(), rc.active.context, async (db) => (await db.query<{ staff: string; branch: string; date: string; starts: string; ends: string }>(
-    `select st.display_name as staff, b.name as branch, to_char(s.shift_date, 'YYYY-MM-DD') as date, to_char(s.starts, 'HH24.MI') as starts, to_char(s.ends, 'HH24.MI') as ends
-       from jsonb_to_recordset($2::jsonb) x("staffId" uuid, date date, starts time, ends time, kind text)
-       join staff_shifts s on s.staff_id = x."staffId" and s.shift_date = x.date and s.branch_id <> $1 and s.kind = 'work' and s.starts < x.ends and s.ends > x.starts
-       join staff st on st.id = s.staff_id join branches b on b.id = s.branch_id
-      where x.kind = 'work' order by s.shift_date, st.display_name limit 1`, [branch, JSON.stringify(rows)])).rows[0]).catch(() => undefined);
+  const hit = (await withTenantContext(await appPool(), rc.active.context, (db) => shiftsElsewhere(db, branch, rows)).catch(() => []))[0];
   return hit && `${hit.staff}, ${dayLabel(hit.date)}: sudah bertugas di ${hit.branch} ${hit.starts}–${hit.ends}. Ubah dulu jadwalnya di cabang itu. Belum ada yang disimpan.`;
 }
 export async function saveWeekAction(prev: JadwalState, f: FormData): Promise<JadwalState> {
@@ -151,6 +148,65 @@ export async function saveWeekAction(prev: JadwalState, f: FormData): Promise<Ja
     if (!(e instanceof Clash)) throw e;
     revalidatePath("/jadwal-staf"); // the grid shows the colleague's hours under this person's own
     return done(prev, { error: e.message, values: keep(f) });
+  }
+}
+
+/** "Salin dari Minggu": the stored hours of another week of this branch, to fill the form with. Writes nothing. */
+export async function readWeekAction(f: FormData): Promise<{ rows: ShiftRow[] } | { error: string }> {
+  const [branch, week] = [str(f, "branch"), str(f, "dari")];
+  if (!UUID.test(branch) || !isDate(week) || mondayOf(week) !== week) return { error: COPY.week };
+  const rc = await requestContext();
+  if (rc.kind === "redirect") redirect(rc.to);
+  if (rc.kind === "blocked") return { error: COPY.ERR_FORBIDDEN };
+  if (staleContext(f, rc.active.context)) return { error: STALE_CONTEXT };
+  return withTenantContext(await appPool(), rc.active.context, async (db) => ((await plannedBranch(db, rc.active, branch)) ? { rows: await weekShifts(db, branch, week) } : { error: COPY.ERR_NOT_FOUND }))
+    .catch((e) => ({ error: unsure("jadwal-staf read week", e) }));
+}
+
+/** `of`: the inputs this answer is for (week, pattern, last day); the sheet shows it only beside those. */
+export type RepeatState = JadwalState & { plan?: RepeatPlan; of?: string };
+class Shown extends Error { constructor(readonly plan: RepeatPlan | undefined, message = "") { super(message); } }
+/**
+ * "Ulangi Sampai" (JDW-02). langkah=lihat answers what would happen, langkah=simpan does it: every week or none, in one transaction. Both read the roster, leave,
+ * closures and last working days again; the browser sends the source week, the last day and the staff it showed, never hours. `seen` is the outcome the person
+ * looked at: when it is another one by now, nothing is saved and the new one is shown. `lewati` (RepeatPlan.left) leaves the days empty that clash with another
+ * branch, and only the ones that were shown.
+ */
+export async function repeatAction(prev: RepeatState, f: FormData): Promise<RepeatState> {
+  return { ...(await repeated(prev, f)), of: [str(f, "week"), str(f, "pola"), str(f, "sampai")].join("|") };
+}
+const TOO_MANY = `Lebih dari ${MAX_CLASH} hari bentrok dengan cabang lain. Belum ada yang disimpan. Pilih tanggal akhir yang lebih dekat, atau tampilkan satu peran saja.`;
+async function repeated(prev: RepeatState, f: FormData): Promise<RepeatState> {
+  const [branch, week, to] = [str(f, "branch"), str(f, "week"), str(f, "sampai")];
+  if (!UUID.test(branch) || !isDate(week) || mondayOf(week) !== week) return done(prev, { error: COPY.week, values: keep(f) });
+  if (!isDate(to) || to < addDays(week, 7) || to > addDays(week, 7 * REPEAT_WEEKS + 6)) return done(prev, { error: `Pilih tanggal akhir, paling jauh ${REPEAT_WEEKS} minggu setelah minggu yang diulang.`, values: keep(f) });
+  const staff = f.getAll("staff").filter((x): x is string => typeof x === "string" && UUID.test(x));
+  let scope: Scope | undefined;
+  try {
+    const rc = await requestContext();
+    return await run(prev, f, async (db) => {
+      const b = rc.kind === "ok" ? await plannedBranch(db, rc.active, branch) : undefined;
+      if (!b) throw new CommandError("ERR_NOT_FOUND");
+      const save = str(f, "langkah") === "simpan";
+      if (save) await db.query(`select pg_advisory_xact_lock(hashtextextended('jadwal-staf:' || $1, 0))`, [branch]); // as saveWeekAction
+      const p = await planRepeat(db, { branch: b, today: await branchToday(db, b.timezone), week, pair: str(f, "pola") === "2", to, staff });
+      if (p.to < addDays(week, 7)) throw new Shown(undefined, `Hari terakhir buka cabang ini ${dayLabel(p.to)}, jadi tidak ada minggu yang bisa diisi.`);
+      if (p.hits.length > MAX_CLASH) throw new Shown(undefined, TOO_MANY);
+      const plan = shownPlan(p);
+      if (!save) throw new Shown(plan);
+      if (plan.total === 0) return { filled: 0, skipped: 0, to: p.to }; // also the second press of a save that went through
+      if (str(f, "seen") !== plan.seen) throw new Shown(plan, "Jadwal baru saja berubah, jadi hasilnya lain dari yang Anda lihat. Belum ada yang disimpan. Periksa lagi daftar ini.");
+      try {
+        return await saveRepeat(db, branch, p, str(f, "lewati"), (w) => { scope = { branch, staff: w.staff, from: w.week, to: addDays(w.week, 6) }; });
+      } catch (e) {
+        if (!(e instanceof RepeatClash)) throw e;
+        if (e.hits.length > MAX_CLASH) throw new Shown(undefined, TOO_MANY);
+        throw new Shown(shownPlan(p, e.hits), str(f, "lewati") ? "Hari yang bentrok lain dari yang Anda lihat. Belum ada yang disimpan. Periksa lagi daftar ini." : "Ada staf yang sudah bertugas di cabang lain. Belum ada yang disimpan.");
+      }
+    }, (r) => r.filled === 0 ? r.skipped > 0 ? `Tidak ada yang diisi: ${r.skipped} hari bentrok dengan cabang lain dan dibiarkan kosong.` : "Tidak ada hari kosong yang perlu diisi." : `${r.filled} hari kerja diisi sampai ${dayLabel(r.to)}.${r.skipped > 0 ? ` ${r.skipped} hari yang bentrok dibiarkan kosong.` : ""}`, () => scope);
+  } catch (e) {
+    if (!(e instanceof Shown)) throw e;
+    return done(prev, { ...(e.message ? { error: e.message } : {}), plan: e.plan } as RepeatState);
   }
 }
 

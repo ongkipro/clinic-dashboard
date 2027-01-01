@@ -11,11 +11,11 @@ import { myWorkBranches } from "../../../../modules/scheduling/rosters/rosters";
 import { outagesMine } from "../../../../modules/scheduling/outages/outages";
 import { localDate, time } from "../../jadwal/labels";
 import { type MyDay, mySchedule } from "./model";
-import { myAppointments, myLeave, myShifts } from "./queries";
+import { myAppointments, myLastShift, myLeave, myShifts } from "./queries";
 
 const PERFORMERS = ["doctor", "nurse", "therapist"];
 export type JadwalSaya = { kind: "redirect"; to: string } | { kind: "forbidden" } | { kind: "ok"; from: string; to: string; days: MyDay[]; appointmentsShown: boolean; tz: string;
-  ctx: RenderedContext; plans: boolean; activeBranchId: string | null; workAt: { id: string; name: string }[]; asked: OwnRequest[] };
+  ctx: RenderedContext; plans: boolean; activeBranchId: string | null; later: { days: MyDay[]; last: string | null } | null; workAt: { id: string; name: string }[]; asked: OwnRequest[] };
 
 const plus = (day: string, n: number) => {
   const x = new Date(`${day}T12:00:00Z`);
@@ -23,7 +23,11 @@ const plus = (day: string, n: number) => {
   return x.toISOString().slice(0, 10);
 };
 
-export async function loadJadwalSaya(): Promise<JadwalSaya> {
+// The last day of the month after the one of `day`.
+const monthAfter = (day: string) => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) + 1, 0)).toISOString().slice(0, 10);
+
+/** `month`: also the days after the 14, to the end of next month: shifts and leave only, no appointments (JDW-14). */
+export async function loadJadwalSaya(month = false): Promise<JadwalSaya> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   if (rc.kind === "blocked") return { kind: "forbidden" };
@@ -39,6 +43,8 @@ export async function loadJadwalSaya(): Promise<JadwalSaya> {
     const appointments = showAppts ? await myAppointments(db, c.staffId, rc.active.branches, from, to) : [];
     const out = (await outagesMine(db, from, to)).map((o) => ({ date: localDate(o.from, o.timezone), text: `Dicatat tidak bisa bertugas ${time(o.from, o.timezone)} sampai ${localDate(o.until, o.timezone) === localDate(o.from, o.timezone) ? time(o.until, o.timezone) : "akhir hari"}, oleh ${o.by}` }));
     const asked = (await ownRequests(db, { state: "pending" })).rows.filter((r) => r.source === "leave_request");
-    return { kind: "ok" as const, ctx: renderedContext(c), plans: c.actingRole === "owner" || c.actingRole === "admin_pusat", activeBranchId: c.activeBranchId ?? null, workAt: await myWorkBranches(db), asked, from, to, appointmentsShown: showAppts, tz, days: mySchedule({ from, to, shifts, leave, appointments, out }) };
+    const [next, end] = [plus(to, 1), monthAfter(from)];
+    const later = month ? { days: mySchedule({ from: next, to: end, shifts: await myShifts(db, next, end), leave: await myLeave(db, next, end), appointments: [] }), last: await myLastShift(db, from) } : null;
+    return { kind: "ok" as const, later, ctx: renderedContext(c), plans: c.actingRole === "owner" || c.actingRole === "admin_pusat", activeBranchId: c.activeBranchId ?? null, workAt: await myWorkBranches(db), asked, from, to, appointmentsShown: showAppts, tz, days: mySchedule({ from, to, shifts, leave, appointments, out }) };
   });
 }

@@ -15,9 +15,11 @@ import { branchLeftWork } from "../../../../modules/org/staff/leaving";
 import { listStaff } from "../../../../modules/org/staff/staff";
 import { type Calendar, calendar, resourcesDown } from "../../../../modules/scheduling/appointments/appointments";
 import { outagesNow } from "../../../../modules/scheduling/outages/outages";
-import { branchLeave, openLeaveRequests, weekShifts } from "../../../../modules/scheduling/rosters/rosters";
+import { branchLeave, openLeaveRequests, rosterEnds, weekShifts } from "../../../../modules/scheduling/rosters/rosters";
 import { filterReservations } from "../../jadwal/daftar/model";
 import { time } from "../../kasir/labels";
+import { rosterStaff } from "../../jadwal-staf/roster-staff";
+import { endsText } from "../../jadwal-staf/ends";
 import type { AttendanceToday } from "../../staf/kehadiran/today";
 import { lateLeadsHref, type Listed, lowScoresHref, part } from "../part";
 
@@ -59,6 +61,7 @@ export type BranchToday = {
   leftWork?: { name: string; n: number; href: string }[]; // one row per person who left with work still in their name (P28); read by load.ts
   attendance?: AttendanceToday; // Datang and Pulang of today (0480), where the branch has a code screen; read by load.ts
   outages?: { affected: Listed; since: Record<string, string> }; // appointments on somebody or something that is out, and who is out now (staff id, "sejak 11.35"); FF-2, read by load.ts
+  rosterEnds?: { text: string; href: string }; // the roster runs out within 14 days (JDW-15); read by load.ts
   target?: BranchTargets | null; // the branch's sales against the owner's amount this month (q-market-6); read by load.ts
   transferDifferences?: Listed; // transfers this branch sent that came short or damaged and wait for its manager (0247); read by load.ts, after the summary
 };
@@ -95,6 +98,13 @@ export async function transferDifferencesAt(db: pg.ClientBase, branchId: string)
 // What someone who left still has in their name here: one row per person, because each has a page of their own (Pekerjaan yang Ditinggalkan).
 export async function leftWorkAt(db: pg.ClientBase, branchId: string) {
   return (await branchLeftWork(db, branchId)).map((x) => ({ name: x.name, n: x.n, href: `/staf/${x.staff_id}/pekerjaan` }));
+}
+
+// The sentence of Jadwal Praktik (JDW-15), with the first empty week; undefined while the roster is filled far enough or the branch is closed or closes within those days.
+export async function rosterEndsAt(db: pg.ClientBase, branchId: string, today: string): Promise<BranchToday["rosterEnds"]> {
+  const b = (await db.query<{ id: string; timezone: string; closes: string | null }>(`select id, timezone, closes_on::text as closes from branches where id = $1 and closed_at is null`, [branchId])).rows[0];
+  const r = b && endsText(rosterStaff(await listStaff(db), b), await rosterEnds(db, branchId, today), today, b.closes);
+  return r ? { text: r.text, href: `/jadwal-staf?${new URLSearchParams({ cabang: branchId, minggu: r.week })}` } : undefined;
 }
 
 // Janji Terdampak as the front office sees it: what still has to be moved, and who cannot go on today although the roster says so.

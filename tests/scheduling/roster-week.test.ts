@@ -128,7 +128,7 @@ describe("copyWeek and practiceHours", () => {
     const gone = copyWeek(input({ until: { s: DAYS[0] } })); // the last working day is Monday
     expect(gone).toMatchObject({ copied: 1, gone: 1 });
     expect(copyMessage(gone)).toContain("1 hari setelah hari kerja terakhir dibiarkan kosong.");
-    expect(copyMessage(copyWeek(input()))).toBe("2 jam kerja disalin dari minggu sebelumnya. Periksa dulu, lalu tekan Simpan Jadwal.");
+    expect(copyMessage(copyWeek(input()))).toBe("2 hari kerja disalin dari minggu sebelumnya. Periksa dulu, lalu tekan Simpan Jadwal.");
     expect(copyMessage(copyWeek(input({ previous: [] })))).toBe("Tidak ada jam kerja yang bisa disalin dari minggu sebelumnya.");
   });
   it("hours on paper: without the break and a partial closure; a day off and a day of leave read the same", () => {

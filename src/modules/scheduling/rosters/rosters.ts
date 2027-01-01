@@ -82,16 +82,42 @@ export async function otherBranches(db: pg.ClientBase, staffId: string, branchId
   return r.rows.map((x) => x.name);
 }
 
-// The week as stored (RLS: booking roles at the branch, or the staff themselves).
-export async function weekShifts(db: pg.ClientBase, branchId: string, weekStart: string): Promise<ShiftRow[]> {
+// The roster as stored between two days, both included (RLS: booking roles at the branch, or the staff themselves).
+export async function branchShifts(db: pg.ClientBase, branchId: string, from: string, to: string): Promise<ShiftRow[]> {
   const r = await db.query(
     `select staff_id, to_char(shift_date, 'YYYY-MM-DD') as date, to_char(starts, 'HH24:MI') as starts,
             case when ends = time '23:59:59.999999' then '24:00' else to_char(ends, 'HH24:MI') end as ends, kind
-       from staff_shifts where branch_id = $1 and shift_date between $2::date and $2::date + 6
+       from staff_shifts where branch_id = $1 and shift_date between $2::date and $3::date
       order by shift_date, staff_id, starts`,
-    [branchId, weekStart],
+    [branchId, from, to],
   );
   return r.rows.map((x) => ({ staffId: x.staff_id, date: x.date, starts: x.starts, ends: x.ends, kind: x.kind }));
+}
+export const weekShifts = (db: pg.ClientBase, branchId: string, weekStart: string): Promise<ShiftRow[]> =>
+  branchShifts(db, branchId, weekStart, new Date(Date.parse(`${weekStart}T12:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10));
+
+export type Elsewhere = { staffId: string; staff: string; branch: string; date: string; on: string; starts: string; ends: string };
+/** Which of these work hours meet a shift of the same person at another branch, as instants, so branches in two time zones compare right. Only branches the
+ *  signed-in person may read: the database (staff_shifts_check) still refuses the others. `date`: the day of the row given, `on`: the day at the other branch. */
+export async function shiftsElsewhere(db: pg.ClientBase, branchId: string, rows: readonly ShiftRow[]): Promise<Elsewhere[]> {
+  return (await db.query<Elsewhere>(
+    `select distinct on (x.date, st.display_name, x."staffId") x."staffId" as "staffId", st.display_name as staff, b.name as branch, to_char(x.date, 'YYYY-MM-DD') as date,
+            to_char(s.shift_date, 'YYYY-MM-DD') as "on", to_char(s.starts, 'HH24.MI') as starts, case when s.ends = time '23:59:59.999999' then '24.00' else to_char(s.ends, 'HH24.MI') end as ends
+       from jsonb_to_recordset($2::jsonb) x("staffId" uuid, date date, starts time, ends time, kind text)
+       join branches here on here.id = $1
+       join staff_shifts s on s.staff_id = x."staffId" and s.branch_id <> $1 and s.kind = 'work' and s.shift_date between x.date - 1 and x.date + 1
+       join branches b on b.id = s.branch_id join staff st on st.id = s.staff_id
+      where x.kind = 'work' and (s.shift_date + s.starts) at time zone b.timezone < (x.date + x.ends) at time zone here.timezone
+        and (x.date + x.starts) at time zone here.timezone < (s.shift_date + s.ends) at time zone b.timezone
+      order by x.date, st.display_name, x."staffId", s.shift_date, s.starts`, [branchId, JSON.stringify(rows)])).rows;
+}
+
+export type RosterEnd = { staffId: string; last: string; recent: boolean };
+/** Per person the last day with work hours at a branch, for everybody who worked there in the 14 days before `today` or is planned after it. `recent`: had hours in those days or has them today. */
+export async function rosterEnds(db: pg.ClientBase, branchId: string, today: string): Promise<RosterEnd[]> {
+  return (await db.query<RosterEnd>(
+    `select staff_id as "staffId", to_char(max(shift_date), 'YYYY-MM-DD') as last, bool_or(shift_date <= $2::date) as recent
+       from staff_shifts where branch_id = $1 and kind = 'work' and shift_date >= $2::date - 14 group by staff_id`, [branchId, today])).rows;
 }
 
 // Leave at a branch overlapping a date window (RLS: Owner, Admin Pusat, Manager at the branch, or self).
