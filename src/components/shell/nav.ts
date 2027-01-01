@@ -568,6 +568,7 @@ export const BELOW: readonly NavPage[] = (
     ["/audit/kebijakan-akses", "Kebijakan Akses Rekam Medis", "pemeriksaan-akses"],
     ["/saya", "Saya", "saya"],
     ["/saya/mulai", "Mulai di Sini", "keamanan"], // the first minute after an invitation; for every role
+    ["/saya/uji-kamera", "Uji Kamera", "keamanan"], // the camera test: "not found" outside staging and local runs (lib/camera-test.ts)
   ] as const
 ).map(([href, label, ...parent]) => ({ id: href, label, href, roles: [], parent }));
 
