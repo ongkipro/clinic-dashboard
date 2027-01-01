@@ -552,7 +552,7 @@ describe("HYG-DEMO-1 staging demo seed & reset", () => {
 
     expect(firstSummary.branches).toHaveLength(2);
     expect(firstSummary.counts.staff).toBe(21); // one account per role in the credentials file, and five colleagues
-    expect(firstSummary.counts.services).toBe(12);
+    expect(firstSummary.counts.services).toBe(13);
     expect(firstSummary.counts.products).toBe(12);
     expect(firstSummary.counts.packages).toBe(3);
     expect(firstSummary.counts.patients).toBeGreaterThanOrEqual(75);

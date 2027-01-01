@@ -12,6 +12,8 @@ vi.mock("../../src/modules/org/context/store", () => ({ CONTEXT_COOKIE: "clinic_
 vi.mock("../../src/modules/org/context/context", async (orig) => ({ ...(await orig<object>()), staleContext: () => false }));
 vi.mock("../../src/db/rls/context", async (orig) => ({ ...(await orig<object>()), withTenantContext: async (_p: unknown, _c: unknown, fn: (db: unknown) => unknown) => fn({ query: async (q: string) => {
   if (/from ledger_accounts where class = 'asset'/.test(q)) return { rows: [{ key: "bank" }] };
+  if (/cash_drawer_options/.test(q)) return { rows: [{ r: { ask: false, takes: false, undecided: true, own_shift: null, helpers: [], floats: [] } }] }; // 0677: a payment without cash looks whether its shift would pass over a drawer
+  if (/pg_advisory_xact_lock|from idempotency_records/.test(q)) return { rows: [] };
   throw new Error(`unexpected query ${q}`);
 } }) }));
 const sent = (name: string, answer: () => unknown = () => ({})) => async (...a: unknown[]) => { io.sent.push([name, ...a.slice(1)]); if (io.refuse) throw io.refuse; return answer(); };
@@ -142,8 +144,8 @@ describe("a refusal names what is wrong", () => {
 });
 
 describe("whose drawer a payment took over", () => {
-  const left = (branch_id: string, from_cashier: string, own = false) => ({ branch_id, left: 500_000, added: 0, from_cashier, own });
-  const db = (s: { floats: unknown[]; shift: unknown }) => ({ query: async (q: string) => ({ rows: [{ r: /cash_shift_float/.test(q) ? s.floats : /cash_shift_mine/.test(q) ? s.shift : null }] }) });
+  const left = (branch_id: string, from_cashier: string, own = false) => ({ branch_id, handover_id: `${branch_id}-${from_cashier}`, left: 500_000, handed_at: "2026-12-29T14:15:00Z", from_cashier, own });
+  const db = (s: { floats: unknown[]; shift: unknown }) => ({ query: async (q: string) => ({ rows: [{ r: /cash_floats/.test(q) ? s.floats : /cash_shift_mine/.test(q) ? s.shift : /cash_shift_cash/.test(q) ? { undivided: null } : null }] }) });
   it("the owner's own money at one branch is not the money of a colleague at another", async () => {
     const s = { floats: [left("A", "Siti"), left("B", "Saya", true)], shift: null as unknown };
     const { taken } = await withTakenFloat(db(s) as never, async () => { s.floats = [left("A", "Siti")]; s.shift = { id: "s1", opening_float: 300_000, auto_opened: true }; });
@@ -153,5 +155,14 @@ describe("whose drawer a payment took over", () => {
     const s = { floats: [left("A", "Siti"), left("B", "Budi")], shift: null as unknown };
     const { taken } = await withTakenFloat(db(s) as never, async () => { s.floats = [left("B", "Budi")]; s.shift = { id: "s1", opening_float: 500_000, auto_opened: true }; });
     expect(taken).toEqual({ shift: "s1", amount: 500_000, from: "Siti" });
+  });
+  it("two drawers wait at one branch: the one that was taken is named (0677)", async () => {
+    const s = { floats: [left("A", "Siti"), left("A", "Budi")], shift: null as unknown };
+    const { taken } = await withTakenFloat(db(s) as never, async () => { s.floats = [left("A", "Siti")]; s.shift = { id: "s1", opening_float: 500_000, auto_opened: true }; });
+    expect(taken).toEqual({ shift: "s1", amount: 500_000, from: "Budi" });
+  });
+  it("money into the drawer of a colleague opens nothing and takes nothing over", async () => {
+    const s = { floats: [left("A", "Siti")], shift: null as unknown };
+    expect(await withTakenFloat(db(s) as never, async () => "r")).toEqual({ r: "r", taken: null, opened: null });
   });
 });

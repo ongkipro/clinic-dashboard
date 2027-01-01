@@ -111,7 +111,7 @@ async function Body({ params, searchParams }: Props) {
             <span className="text-sm font-medium tabular-nums">{`Sisa ${rp(x.owed)}`}</span>
           </div>
           <p className={muted}>{`${x.kind === "package" ? `Dijual di ${x.branch}. ` : ""}Uangnya masuk laci cabang ini, sisa di ${x.branch} langsung berkurang. Struknya dari cabang ini.`}</p>
-          <TopUpForm ctx={d.ctx} patient={owner} branch={d.ctx.b} prominent={false} due={{ ...x, next: nextDue(x) }} />
+          <TopUpForm ctx={d.ctx} patient={owner} branch={d.ctx.b} prominent={false} due={{ ...x, next: nextDue(x) }} helping={d.helping} />
         </section>
       ))}
     </div>
@@ -322,7 +322,7 @@ async function Body({ params, searchParams }: Props) {
                   <span className="text-sm font-medium [overflow-wrap:anywhere]">{a.name}</span>
                   <span className={`${muted} tabular-nums`}>{`Jadwal ${when(a.starts_at, tz)} · DP ${rp(a.amount)}`}</span>
                 </span>
-                <DepositReceiveForm ctx={d.ctx} appointment={a.id} amount={a.amount} balance={b.balance} />
+                <DepositReceiveForm ctx={d.ctx} appointment={a.id} amount={a.amount} balance={b.balance} helping={d.helping} />
               </li>
             ))}
           </ul>
@@ -376,7 +376,7 @@ async function Body({ params, searchParams }: Props) {
         ...(sell ? [{ id: "jual", label: "Jual Paket", content: sale }] : []),
         { id: "saldo", label: "Saldo", side: true, content: balance },
         ...(d.member && (d.member.periods.length > 0 || p.can_top_up && d.member.levels.length > 0) ? [{ id: "member", label: "Member", side: true, content: <MemberLine d={d.member} patient={patientId} join={p.can_top_up} /> }] : []),
-        ...(p.can_top_up ? [{ id: "isi-saldo", label: "Isi Saldo", side: true, content: !d.ctx.b ? <p className={muted}>Pilih cabang dulu: uangnya masuk laci cabang itu. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p> : <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} prominent={primary === "topup"} paylater={d.takesPaylater} /> }] : []),
+        ...(p.can_top_up ? [{ id: "isi-saldo", label: "Isi Saldo", side: true, content: !d.ctx.b ? <p className={muted}>Pilih cabang dulu: uangnya masuk laci cabang itu. <Link href="/saya/cabang" className={link}>Ganti Cabang</Link></p> : <TopUpForm ctx={d.ctx} patient={patientId} branch={d.ctx.b} prominent={primary === "topup"} paylater={d.takesPaylater} helping={d.helping} /> }] : []),
         // without a package the main column would end long before the side
         { id: "dp", label: "DP Booking", side: p.packages.length + p.shared_packages.length > 0, content: deposits },
       ]} />

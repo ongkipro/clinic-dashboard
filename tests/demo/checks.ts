@@ -59,7 +59,7 @@ export async function checkLife({ admin, summary, started, now }: Seeded): Promi
   // Today: patients at different steps in both branches; the next two weeks have appointments.
   expect(await n(`visits where tenant_id = $1 and closed_at is null`)).toBeGreaterThanOrEqual(15);
   expect(await n(`examinations where tenant_id = $1 and state = 'draft'`)).toBeGreaterThanOrEqual(2);
-  expect(await n(`treatment_executions where tenant_id = $1 and state = 'started'`)).toBe(2);
+  expect(await n(`treatment_executions where tenant_id = $1 and state = 'started'`)).toBe(3); // two of today.ts, the running drip of every-state.ts
   expect(await n(`appointments where tenant_id = $1 and ${local("starts_at")} > ${today}`)).toBeGreaterThanOrEqual(30);
   expect(await states("appointments")).toEqual(expect.arrayContaining(["arrived", "booked", "cancelled", "confirmed", "no_show", "rescheduled"]));
   expect(await n(`appointments where tenant_id = $1 and channel = 'online'`)).toBeGreaterThanOrEqual(1);
@@ -107,7 +107,9 @@ export async function checkLife({ admin, summary, started, now }: Seeded): Promi
   expect(new Set(await states("payout_batches"))).toEqual(new Set(["draft", "pending_approval", ...(monthEnds > 1 ? ["paid"] : [])]));
   expect((await admin.query(`select distinct type from public.approvals where tenant_id = $1 and state = 'pending'`, [t])).rowCount).toBeGreaterThanOrEqual(6);
   expect(await states("leads", "stage")).toEqual(["arrived", "booked", "contacted", "converted", "lost", "new"]);
-  expect(await n(`conversations where tenant_id = $1`)).toBe(23); // five of desk.ts, eight of fill.ts, ten of more-front.ts
+  expect(await n(`conversations where tenant_id = $1 and last_inbound_at is not null`)).toBe(23); // five of desk.ts, eight of fill.ts, ten of more-front.ts
+  // Every other one was opened by an automatic message that waits (every-office.ts): nothing leaves a demo.
+  expect(await n(`conversations c where tenant_id = $1 and last_inbound_at is null and not exists (select 1 from outbound_messages o where o.tenant_id = c.tenant_id and o.conversation_id = c.id and o.state = 'queued')`)).toBe(0);
 
   // The owner signed the platform's own text for the public page (fill.ts), so it is open; campaign sending (its own switch, 0333) was never turned on.
   expect(await n(`evidence_items where tenant_id = $1 and obligation_key = 'campaign_rules' and state = 'approved'`)).toBe(0);

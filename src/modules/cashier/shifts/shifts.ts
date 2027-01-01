@@ -15,10 +15,13 @@ export { call };
 export const SHIFT_STATES = ["open", "pending_approval", "recount", "closed"] as const;
 export type ShiftState = (typeof SHIFT_STATES)[number];
 
-// Buka Kasir: a branch role at its active branch; owner/finance name one. takeOver: the opener goes on with the drawer a colleague left a float in (0282).
-export async function openShift(db: pg.ClientBase, key: string, o: { branchId?: string | null; openingFloat: number; takeOver?: boolean }) {
+// Buka Kasir: a branch role at its active branch; owner/finance name one. from: the float the opener goes on with (its hand-over), "last:<shift>" for the own drawer
+// of that shift, not divided yet, null for another drawer (0677);
+// takeOver: the one drawer a colleague left a float in (0282), from a page rendered before `from`. Neither: the own drawer.
+export async function openShift(db: pg.ClientBase, key: string, o: { branchId?: string | null; openingFloat: number; takeOver?: boolean; from?: string | null }) {
   if (!Number.isSafeInteger(o.openingFloat) || o.openingFloat < 0) throw new ShiftError("ERR_INVALID_INPUT", "opening_float");
-  const p: Record<string, Json> = { opening_float: o.openingFloat, ...(o.takeOver ? { take_over: true } : {}) };
+  if (o.from !== undefined && o.takeOver) throw new ShiftError("ERR_INVALID_INPUT", "drawer"); // two answers to one question
+  const p: Record<string, Json> = { opening_float: o.openingFloat, ...(o.from !== undefined ? { from: o.from } : o.takeOver ? { take_over: true } : {}) };
   const out = await command<string>(db, "cash_shift_open", key, { branch_id: o.branchId ?? null, shift: p }, `select cash_shift_open($1, $2, $3::jsonb) as r`,
     [key, o.branchId ?? null, JSON.stringify(p)]);
   return { shiftId: out.result, replayed: out.replayed };
@@ -59,7 +62,7 @@ export type ShiftDetail = {
   undecided: number | null; // the first count's difference while no reviewer has decided on this shift
   shift: Omit<ShiftRow, "escalated" | "difference">; expected: TenderLine[]; counts: ShiftCount[];
   correction_pending?: number; // 0356: method corrections of this shift nobody has decided on; the count waits for them
-  payments: { id: string; cancelled?: boolean; method: string; first_method?: string | null; amount: number | null; received_at: string; receipt_id: string; invoice_id: string | null; reference: string | null;
+  payments: { id: string; cancelled?: boolean; method: string; first_method?: string | null; amount: number | null; received_at: string; receipt_id: string; invoice_id: string | null; reference: string | null; received_by?: string | null; // 0677: who took it, when that is not the cashier of the shift
     patient: { id: string; name: string | null; mrn: string } | null }[];
   k23: { received: number | null; sales: number | null }; open_tagihan: { count: number; total: number };
 };

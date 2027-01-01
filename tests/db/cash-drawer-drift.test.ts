@@ -1,4 +1,4 @@
-// 0273 and 0282 drift check (c-led-2, P13 and its repairs): the functions it replaces are the claimed ones and keep their owner, grants, volatility, security and search_path; the
+// 0273, 0282 and 0677 drift check (c-led-2, P13, its repairs and the choice of a drawer): the functions it replaces are the claimed ones and keep their owner, grants, volatility, security and search_path; the
 // added functions are closed to everyone; no policy of an earlier table changed; the Drizzle mirror names every column, unique, check, foreign key and
 // index of the new tables.
 import { rmSync } from "node:fs";
@@ -25,7 +25,7 @@ async function capture(db: pg.ClientBase) {
   return { fns: new Map(f.rows.map((x) => [x.k, x])), pol: new Map(p.rows.map((x) => [x.k, x.v])) };
 }
 beforeAll(async () => {
-  dirs = ["0272_deposit_outcomes_repairs", "0273_cash_drawer_petty_bank", "0281_control_record_repairs", "0282_cash_drawer_repairs"].map(migrationsUpTo);
+  dirs = ["0272_deposit_outcomes_repairs", "0273_cash_drawer_petty_bank", "0281_control_record_repairs", "0282_cash_drawer_repairs", "0676_doctor_in_the_room", "0677_drawer_choice"].map(migrationsUpTo);
   let url = "";
   h = await createHarness({ migrate: async (u) => { url = u; await runMigrations(u, { folder: dirs[0] }); } });
   step = [await capture(h.admin)];
@@ -42,7 +42,8 @@ const P273 = ["approval_subject", "cash_shift_expected", "cash_shift_for", "cash
   "ledger_rule_expense", "ledger_rule_since", "ledger_rule_supplier_payment", "ledger_seed_accounts", "subledger_movements"];
 const P282 = ["cash_float_waiting", "cash_move_add", "cash_move_record", "cash_move_reverse", "cash_shift_cash", "cash_shift_expected", "cash_shift_explain_only", "cash_shift_float", "cash_shift_for",
   "cash_shift_hand_over", "cash_shift_open", "petty_cash_get", "stock_journal_export"];
-describe.each([["0273", 0, P273], ["0282", 2, P282]] as [string, number, string[]][])("%s", (_m, at, replaced) => {
+const P677 = ["branch_left", "cash_float_waiting", "cash_shift_base", "cash_shift_cash", "cash_shift_explain_only", "cash_shift_get", "cash_shift_hand_over", "cash_shift_open", "cash_shift_undivided", "payment_machine_choose", "payments_shift"];
+describe.each([["0273", 0, P273], ["0282", 2, P282], ["0677", 4, P677]] as [string, number, string[]][])("%s", (_m, at, replaced) => {
   it("replaces only the claimed functions, each with its attributes and grants, and changes no policy", () => {
     const [before, after] = [step[at], step[at + 1]];
     expect([...before.fns.keys()].filter((k) => !after.fns.has(k))).toEqual([]);

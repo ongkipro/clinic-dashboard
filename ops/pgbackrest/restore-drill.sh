@@ -214,7 +214,13 @@ for _ in $(seq 1 120); do
   if docker logs "$src-drop" 2>&1 | grep "was dropped, not archived: failing once" >/dev/null; then break; fi
   sleep 0.5
 done
-docker exec -u postgres "$src-drop" pgbackrest --stanza=clinic stanza-create
+for try in {1..60}; do # exit 50: the WAL push holds the lock at this moment (backup.sh does the same)
+  rc=0
+  docker exec -u postgres "$src-drop" pgbackrest --stanza=clinic stanza-create || rc=$?
+  if [ "$rc" != 50 ] || [ "$try" = 60 ]; then break; fi
+  sleep 1
+done
+[ "$rc" = 0 ] || exit "$rc"
 seen=""
 for _ in $(seq 1 120); do
   seen="$(psql_in "$src-drop" -c "select last_failed_time is not null and last_archived_time > last_failed_time from pg_stat_archiver")"

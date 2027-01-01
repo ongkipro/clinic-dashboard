@@ -107,7 +107,7 @@ describe("route handlers of the clinic app", () => {
   };
   it("are all found", () => expect(routes.length).toBeGreaterThan(38));
   it.each(routes.map((r) => [r.id, r.file]))("%s answers no session, a locked one and one without a clinic with a refusal, before the database", async (id, file) => {
-    if (id.startsWith("/saya/uji-kamera/")) vi.stubEnv("DEPLOY_ENV", "local"); // the camera test (DEC-436) is closed for everybody elsewhere: a 404 that asks for no session
+    if (id.startsWith("/saya/uji-kamera/")) vi.stubEnv("DEPLOY_ENV", "local"); // the camera test (DEC-438) is closed for everybody elsewhere: a 404 that asks for no session
     for (const c of CLOSED) for (const status of await ask(file, c)) expect(status).toBeGreaterThanOrEqual(400);
     expect(seen.touched).toEqual([]);
     expect(seen.asked).toBeGreaterThan(0);

@@ -1,4 +1,4 @@
-// The camera test (/saya/uji-kamera, DEC-436): open on staging and in local runs alone, and only there may a page of ours ask for the camera. A photo sent
+// The camera test (/saya/uji-kamera, DEC-438): open on staging and in local runs alone, and only there may a page of ours ask for the camera. A photo sent
 // again is kept once, only its sender reads it, and what is no whole, clean picture is refused. No database: only the session is stubbed. Made-up pictures.
 // In a browser, with a camera that is played: tests/ui/uji-kamera.spec.ts.
 import { NextRequest } from "next/server";

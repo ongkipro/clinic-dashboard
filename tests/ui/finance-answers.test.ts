@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ role: "finance", answer: (q: string): unknown => (q ? null : null), asked: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set() {}, delete() {} }) })); // which drawer this browser shows
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect ${to}`); }, notFound: () => { throw new Error("not-found"); }, usePathname: () => "/", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
 vi.mock("../../src/modules/org/context/store", () => ({ requestContext: async () => ({ kind: "ok", active: { context: { actingRole: io.role } } }), appPool: async () => ({}) }));
 vi.mock("../../src/modules/org/context/context", async (orig) => ({ ...(await orig<object>()), staleContext: () => false }));
@@ -27,7 +28,7 @@ beforeEach(() => { io.role = "finance"; io.answer = () => null; io.asked = []; }
 
 describe("a payment on a receivable", () => {
   const pay = async (open: number) => {
-    io.answer = (q) => (q === "collect" ? { number: "KW-1", change: 5_000, open, receipt_id: U(9) } : null);
+    io.answer = (q) => (q === "collect" ? { number: "KW-1", change: 5_000, open, receipt_id: U(9) } : /cash_drawer_options/.test(q) ? { rows: [{ r: { ask: false, takes: false, floats: [], helpers: [] } }] } : null); // one drawer: nothing to ask
     const { collectAction } = await import("../../src/app/(app)/piutang/actions");
     return said(collectAction({}, form({ receivable: U(2), method: "cash", amount: "95000", tendered: "100000" })));
   };

@@ -52,7 +52,7 @@ async function Body({ params, searchParams }: Props) {
               {next ? <p className={muted}>{`Masa member berikutnya sudah dibayar, mulai ${day(next.starts_on)}. Perpanjang lagi setelah masa itu berjalan.`} <Link className={link} href={`/kasir/struk/${next.receipt_id}`}>Lihat Struk</Link></p> : (
                 <>
                   {now && <p className={muted}>{now.level_id === pick.id ? `Masa baru mulai ${day(new Date(new Date(`${now.ends_on}T00:00:00Z`).getTime() + 86_400_000).toISOString())}, sesudah masa yang berjalan.` : `Level ${now.name} berhenti hari ini dan ${pick.name} mulai hari ini. Saldo yang ada tidak berubah.`}</p>}
-                  <TopUpForm key={pick.id} ctx={d.ctx} patient={patientId} branch={d.ctx.b!} prominent paylater={d.takesPaylater} level={{ id: pick.id, name: pick.name, deposit: pick.deposit }} />
+                  <TopUpForm key={pick.id} ctx={d.ctx} patient={patientId} branch={d.ctx.b!} prominent paylater={d.takesPaylater} level={{ id: pick.id, name: pick.name, deposit: pick.deposit }} helping={d.helping} />
                 </>
               )}
             </FormSection>

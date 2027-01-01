@@ -1,4 +1,4 @@
-// The camera test in a browser with a played camera (/saya/uji-kamera, DEC-436): a photo goes out as soon as it is taken and the page lets go of it only
+// The camera test in a browser with a played camera (/saya/uji-kamera, DEC-438): a photo goes out as soon as it is taken and the page lets go of it only
 // after the answer; without a connection, or with a lost answer, it stays and goes again without a second copy; a refused permission and an arrival from
 // inside the app say what to do; nothing is written to the storage of the browser. What a phone itself keeps (gallery, backup) only a phone can show.
 // Seed: tests/ui/seeds/nav-sweep.seed.ts — run: pnpm ui:run tests/ui/uji-kamera.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).

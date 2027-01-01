@@ -14,7 +14,7 @@ import { unsure } from "../../../lib/unsure";
 import { whatsappSending } from "../../../lib/sending";
 import { releaseAddition } from "../../../modules/cashier/additions/additions";
 import { chargeConsultationFee, exemptConsultationFee, type Exemption } from "../../../modules/cashier/consultation/consultation";
-import { type TakenFloat, withTakenFloat } from "../../../modules/accounting/cash/cash";
+import { type ColleagueDrawer, type OpenedShift, type TakenFloat, withTakenFloat } from "../../../modules/accounting/cash/cash";
 import { receiveDeposit, refundDepositForClinic } from "../../../modules/cashier/deposits/deposits";
 import {
   cancelChargeOnce, issueKasirInvoice, openKasirInvoice, pollChargeOnce, receivePayment, requestVoid, TENDER_METHODS, type KasirLine, type Tender, type TenderMethod,
@@ -30,16 +30,17 @@ import { appPool, requestContext } from "../../../modules/org/context/store";
 import { searchPatients, type PatientHit } from "../../../modules/packages/packages";
 import { createCharge } from "../../../modules/payments/payments";
 import { cardDetails, instalmentOf, PAYLATER_PROVIDERS, PAYLATER_REF, QRIS_REF, VOUCHER_CODE } from "../../../modules/cashier/kasir/tender";
-import { chooseMachines } from "../../../modules/cashier/machines/machines";
+import { takenOnMachines } from "../../../modules/cashier/machines/machines";
 import { machineOf, seqOf } from "../../../modules/cashier/machines/model";
 import { takeOffPromo } from "../../../modules/promo/offers";
 import { GoLiveBlockedError } from "../../../modules/vendor/profile/profile";
 import { type DiscountWhy, isReason } from "../../../modules/cashier/discounts/reasons";
 import { DP_DRAWER_SHORT, rp, TENDER_REASON } from "./labels";
+import { askDrawer, type Door, DRAWER_REASON, drawerAnswer, type DrawerState, forgetDrawer, paidInto, rememberDrawer } from "./drawer";
 import { known } from "./retry";
 
 // fields: the refused input's name -> its message (FormNotice and Field; the same refusal, located)
-export type KasirFormState = { error?: string; /** a refusal about the balance: the bill as the page showed it at the press, so the refusal can leave with it */ at?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; /** a shift this payment opened in the person's name */ opened?: { shift: string; amount: number } | null; fields?: Record<string, string>; bill?: string; /** what is not there (GF-1): asked once before the bill */ short?: ShortLine[];
+export type KasirFormState = DrawerState & { error?: string; /** a refusal about the balance: the bill as the page showed it at the press, so the refusal can leave with it */ at?: string; ok?: string; n?: number; id?: string; receipt?: string; change?: number; taken?: TakenFloat | null; /** a shift this payment opened in the person's name */ opened?: OpenedShift | null; fields?: Record<string, string>; bill?: string; /** what is not there (GF-1): asked once before the bill */ short?: ShortLine[];
   /** the request of the Halaman Pasien has a bill in force (0656): asked before a second one. `later`: the answer already given about goods that are not there */ billed?: { bill: RequestBill; later: string } };
 export type FindState = { error?: string; n?: number; q?: string; hits?: PatientHit[]; more?: boolean };
 
@@ -101,6 +102,7 @@ const REASON: Record<string, string> = {
   not_paid_in_cash: "DP ini tidak dibayar tunai. Kembalikan lewat transfer.",
   drawer_short: DP_DRAWER_SHORT,
   not_paid_by_card: "DP ini tidak dibayar dengan EDC. Pilih Tunai atau Transfer.",
+  ...DRAWER_REASON,
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   ...TENDER_REASON,
   // q-market-3, 4 (tender_details)
@@ -236,7 +238,7 @@ const message = (e: unknown) => {
   }
   return unsure("kasir", e);
 };
-async function run<R>(p: KasirFormState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => KasirFormState): Promise<KasirFormState> {
+async function run<R>(p: KasirFormState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => KasirFormState, door?: Door): Promise<KasirFormState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
@@ -244,16 +246,24 @@ async function run<R>(p: KasirFormState, f: FormData, fn: (db: Db, key: string) 
   if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
+  let into: ColleagueDrawer | null = null;
   try {
-    r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
+    r = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (door) await askDrawer(db, f, door);
+      const x = await fn(db, key);
+      into = door ? await paidInto(db, key, door) : null;
+      return x;
+    });
   } catch (e) {
+    const asked = door && await drawerAnswer(e, rc.active.context, door);
+    if (asked) return asked.answered ? next(p, asked.state) : stay(p, asked.state); // a question uses no key up
     // An unknown outcome (not a domain refusal) may have committed: keep n so the form keeps its key and a retry replays
     // instead of posting twice (HYG-AUDIT-2 review MINOR-4). Known answers rotate the key as before.
     if (!known(e)) return { ...p, error: message(e), ok: undefined, at: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/kasir", "layout");
-  return next(p, done(r));
+  return next(p, { ...done(r), ...(await rememberDrawer(rc.active.context, into, door)) });
 }
 const branchOf = (f: FormData) => (UUID.test(str(f, "branch")) ? str(f, "branch") : null);
 
@@ -440,12 +450,19 @@ export async function receiveAction(p: KasirFormState, f: FormData): Promise<Kas
   const seen = str(f, "left");
   const s = await run(p, f, (db, key) => withTakenFloat(db, async () => {
     const r = await receivePayment(db, key, invoice, tenders, MONEY.test(seen) ? Number(seen) : undefined);
-    await chooseMachines(db, r.receipt_id, seqOf(tenders).map((n, i) => ({ seq: n, machine: machines[i] }))); // MF-7: in the same transaction
+    await takenOnMachines(db, r, seqOf(tenders).map((n, i) => ({ seq: n, machine: machines[i] }))); // MF-7: in the same transaction
     return r;
-  }), ({ r, taken, opened }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken, opened }));
+  }, { kind: "invoice", id: invoice }), ({ r, taken, opened }) => ({ ok: `Pembayaran diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change, taken, opened }),
+  { command: "payment_receive", cash: tenders.some((t) => t.method === "cash"), kind: "invoice", id: invoice });
   if (s.error === REASON.overpayment || s.error === REASON.discount_pending) return { ...s, at: str(f, "at") };
   if (s.error === REASON.bill_moved) revalidatePath(`/kasir/${invoice}`); // the page shows what the other payment left
   return s;
+}
+
+// "Ganti Laci": this browser forgets the colleague's drawer, so the next cash is asked about again. It moves no money and is no write of the clinic.
+export async function changeDrawerAction(): Promise<void> {
+  await forgetDrawer();
+  revalidatePath("/kasir/tutup");
 }
 
 // ── Lepas Kode (q-market-2) ──
@@ -566,10 +583,11 @@ export async function receiveDepositAction(p: KasirFormState, f: FormData): Prom
   }
   return run(p, f, async (db, key) => {
     const r = await receiveDeposit(db, key, appt, { method, ...(cashTendered !== undefined ? { cashTendered } : {}), ...(Object.keys(details).length ? { details } : {}) });
-    await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, method) }]);
+    await takenOnMachines(db, r, [{ seq: 1, machine: machineOf(f, method) }]);
     return r;
   },
-    (r) => ({ ok: r.change > 0 ? `DP diterima. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `DP diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change }));
+    (r) => ({ ok: r.change > 0 ? `DP diterima. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `DP diterima. Struk ${r.number}.`, receipt: r.receipt_id, change: r.change }),
+    { command: "deposit_receive", cash: method === "cash", kind: "appointment", id: appt });
 }
 export async function refundDepositAction(p: KasirFormState, f: FormData): Promise<KasirFormState> {
   const deposit = str(f, "deposit");

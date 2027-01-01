@@ -19,6 +19,7 @@ import { type RenderedContext, renderedContext } from "../../../modules/org/cont
 import { appPool, requestContext } from "../../../modules/org/context/store";
 import { branchZones } from "../active-zone";
 import { contacts } from "../jadwal/janji";
+import { helpingAt } from "../kasir/drawer";
 import { day } from "../kasir/labels";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,14 +30,14 @@ export const ASKERS: Role[] = ["owner", "manager", "fo_cashier", "finance"];
 export type NotOk = { kind: "redirect"; to: string } | { kind: "forbidden"; role?: string } | { kind: "no-branch" } | { kind: "not-found" };
 const missing = (e: unknown) => e instanceof CommandError && (e.code === "ERR_NOT_FOUND" || e.code === "ERR_FORBIDDEN");
 
-async function frame<T>(fn: (db: Db, role: string) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
+async function frame<T>(fn: (db: Db, role: string, staffId: string) => Promise<T>): Promise<NotOk | ({ kind: "ok"; ctx: RenderedContext; role: string } & T)> {
   const rc = await requestContext();
   if (rc.kind === "redirect") return { kind: "redirect", to: rc.to };
   const c = rc.kind === "ok" ? rc.active.context : null;
   if (!c || !READERS.has(c.actingRole)) return { kind: "forbidden", role: c?.actingRole };
   if ((c.actingRole === "manager" || c.actingRole === "fo_cashier") && !c.activeBranchId) return { kind: "no-branch" };
   try {
-    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole)) }));
+    return await withTenantContext(await appPool(), c, async (db) => ({ kind: "ok" as const, ctx: renderedContext(c), role: c.actingRole, ...(await fn(db, c.actingRole, c.staffId)) }));
   } catch (e) {
     if (missing(e)) return { kind: "not-found" };
     throw e;
@@ -58,7 +59,7 @@ export const loadRefunds = (o: { state: RefundListState | null; page: number; ca
 const visitBills = async (db: Db, visit: string) => { const v = await kasirVisitLines(db, visit); return [...(v.issued ? [v.issued] : []), ...v.later]; };
 export async function loadReceivable(id: string) {
   if (!UUID.test(id)) return { kind: "not-found" as const };
-  return frame(async (db, role) => {
+  return frame(async (db, role, staffId) => {
     const d = (await piutang(db, null)) as Piutang;
     const r = d.receivables.find((x) => x.id === id);
     if (!r) throw new CommandError("ERR_NOT_FOUND");
@@ -97,7 +98,8 @@ export async function loadReceivable(id: string) {
         phone,
       };
     }
-    return { r, tz, lines: r.lines, collections, source, invoices, schedule, balance, paylater: await takesPaylater(db), reminder };
+    const helping = r.state === "open" ? await helpingAt(db, { staffId, actingRole: role }, r.branch_id) : null;
+    return { helping, r, tz, lines: r.lines, collections, source, invoices, schedule, balance, paylater: await takesPaylater(db), reminder };
   });
 }
 export async function loadRefund(id: string) {

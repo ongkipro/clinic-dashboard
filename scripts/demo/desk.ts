@@ -154,7 +154,7 @@ export function desk(w: World, t: ReturnType<typeof timeline>, steps: ReturnType
       w.stock.set(m.code, item);
       w.costs.set(m.code, m.cost);
       for (const branch of [w.b1, w.b2]) {
-        const { batchId } = await as(PH, (db) => receiveCosted(db, key(), branch, { itemId: item, batchNo: `${m.code.slice(4, 7)}-${branch === w.b1 ? "KMG" : "MNT"}-01`, expiry: w.day(m.expiry), quantity: m.qty, reason: "stok_awal", unitCost: m.cost }), { branchId: branch });
+        const { batchId } = await as(PH, (db) => receiveCosted(db, key(), branch, { itemId: item, batchNo: `${m.code.slice(4, 7)}-${branch === w.b1 ? "KMG" : "MNT"}-01`, expiry: w.day(m.expiry), quantity: String(Number(m.qty) * Math.ceil(w.days / 56)), reason: "stok_awal", unitCost: m.cost }), { branchId: branch });
         if (m.code === "MAT-TOXIN" && branch === w.b1) toxin = batchId;
       }
     }
@@ -167,7 +167,7 @@ export function desk(w: World, t: ReturnType<typeof timeline>, steps: ReturnType
       w.stock.set(m.code, item);
       w.costs.set(m.code, m.cost);
       for (const branch of [w.b1, w.b2])
-        await as(PH, (db) => receiveCosted(db, key(), branch, { itemId: item, batchNo: `${m.code.slice(4)}-01`, expiry: w.day(330), quantity: "30", reason: "stok_awal", unitCost: m.cost }), { branchId: branch });
+        await as(PH, (db) => receiveCosted(db, key(), branch, { itemId: item, batchNo: `${m.code.slice(4)}-01`, expiry: w.day(330), quantity: String(30 * Math.ceil(w.days / 56)), reason: "stok_awal", unitCost: m.cost }), { branchId: branch });
     }
     // The days between two laser treatments and the call afterwards, confirmed by the responsible doctor.
     for (const code of ["SVC-LASER-PICO", "SVC-INJ-TOXIN"])
@@ -570,7 +570,7 @@ export function desk(w: World, t: ReturnType<typeof timeline>, steps: ReturnType
     for (const [k, branch] of [w.b1, w.b2].entries()) {
       const { doc, nurse, therapist } = w.teams[k];
       for (const [n, [staff, category]] of ([[nurse, "peeling_chemical"], [nurse, "facial"], [therapist, "facial"]] as const).entries())
-        await as(FH, (db) => recordDelegation(db, key(), branch, { staffId: staff.staffId, category, doctorId: doc.staffId, validFrom: w.day(first), validUntil: w.day(k ? 300 : 24), paperRef: `SP-${k ? "MNT" : "KMG"}-0${n + 1}` }), { branchId: branch });
+        await as(FH, (db) => recordDelegation(db, key(), branch, { staffId: staff.staffId, category, doctorId: doc.staffId, validFrom: w.day(first), validUntil: w.day(k ? Math.min(300, first + 360) : 24), paperRef: `SP-${k ? "MNT" : "KMG"}-0${n + 1}` }), { branchId: branch });
       await as(OWN, (db) => recordCompetence(db, key(), doc.staffId, { number: `KOMP-DEMO-0${k + 1}`, issuer: "Kolegium Sintetis", expiresOn: w.day(k ? 45 : 620) }));
     }
     await as(OWN, (db) => saveProcessor(db, key(), null, { name: "PT Awan Sintetis", service: "Penyimpanan data aplikasi", data_categories: "Data pasien dan rekam medis", location: "Jakarta, Indonesia", role: "processor", cross_border: false, agreement_ref: "PKS-DEMO-01" }));

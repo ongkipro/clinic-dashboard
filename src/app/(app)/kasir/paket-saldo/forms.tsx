@@ -24,6 +24,8 @@ import { PersonCell } from "../../../../components/templates/person";
 import { CardFields, ReferenceFields } from "../card-fields";
 import { ConfirmSubmit } from "../confirm";
 import { enterMoves } from "../enter";
+import type { Helping } from "../drawer";
+import { DrawerQuestion, PaidInto, useDrawer } from "../drawer-question";
 import { useKept, useKeptCard, useOpener } from "../kept";
 import { PrintSlip } from "../print-slip";
 import { FormCombobox } from "../../../../components/ui/form-select";
@@ -130,11 +132,12 @@ export function CancelForm({ ctx, pkg, vatDrops = false }: { ctx: RenderedContex
 
 // Isi Saldo: tunai (with change), EDC, transfer, QRIS, or paylater where the clinic uses it (SET-14); a KW receipt.
 // With `due` (MW-11) the money pays a package or a debt of another branch instead.
-export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, due, level }: { /** MF-5: the deposit of a member level */ level?: { id: string; name: string; deposit: number }; ctx: RenderedContext; patient: string; branch: string | null; prominent: boolean; paylater?: boolean; due?: OwedElsewhere & { next: number } }) {
+export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, due, level, helping = null }: { helping?: Helping | null; /** MF-5: the deposit of a member level */ level?: { id: string; name: string; deposit: number }; ctx: RenderedContext; patient: string; branch: string | null; prominent: boolean; paylater?: boolean; due?: OwedElsewhere & { next: number } }) {
   const [s, act] = useActionState<PaketState, FormData>(level ? memberAction : due ? elsewhereAction : topUpAction, {});
   const kept = useKept(s);
   const [method, setMethod] = useState<TopUp["method"]>("cash");
   const [card, setCard] = useKeptCard(s);
+  const drawer = useDrawer(s, helping);
   const id = useId();
   const amount = kept("amount", level ? thousands(level.deposit) : due ? thousands(due.next) : undefined);
   const sum = typedAmount(amount.value);
@@ -158,7 +161,9 @@ export function TopUpForm({ ctx, patient, branch, prominent, paylater = false, d
         <ReferenceFields method={method} kept={kept} errors={s.fields} />
       </div>
       {method === "paylater" && <p className={hint}>Bila dicairkan lagi, saldo dari paylater kembali lewat penyedianya, bukan tunai atau transfer.</p>}
+      <DrawerQuestion d={drawer} cash={method === "cash"} />
       <FormNotice answer={s} />
+      {s.drawer && !(method === "cash" && drawer.helping?.name === s.drawer) && <PaidInto name={s.drawer} />}
       {s.receipt && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <PrintSlip receipt={s.receipt} main />

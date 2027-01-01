@@ -1,7 +1,7 @@
 // Tutup Kasir (UX-15, PR-19, T-085): the list, one shift and the actions. Each run seeds in B a shift of B's FO (opened with a float, one
 // cash sale, a short count waiting for approval); then runs as the caller's own FO/cashier, manager and owner: B's shift is absent from
 // the lists and not found, every write on it is refused. As B's staff (positive control) everything succeeds. Synthetic data (MIG-2).
-import { handOver, shiftCash, undivided } from "../../../src/modules/accounting/cash/cash";
+import { drawerOptions, floats, handOver, shiftCash, undivided } from "../../../src/modules/accounting/cash/cash";
 import { CommandError } from "../../../src/lib/command";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
@@ -95,7 +95,8 @@ export default defineCases(
     const manager = await asMine(env, "manager", (db) => listShifts(db as never));
     const fo = await asMine(env, "fo_cashier", (db) => listShifts(db as never));
     const undividedCash = await asMine(env, "owner", (db) => undivided(db as never, null)); // 0282: the reminder names only the own clinic's shifts
-    return ok({ owner, manager, fo, undividedCash });
+    const left = await asMine(env, "owner", (db) => floats(db as never, null)); // 0677: the floats of Buka Kasir
+    return ok({ owner, manager, fo, undividedCash, left });
   }),
   // MF-3: naming B's branch gives nothing; as B's owner its shift stands in the recap
   route("/kasir/rekap", "not-found", marker, (env) => asMine(env, "owner", (db) => dayRecap(db as never, env.victim.branchId).then(ok, notFound))),
@@ -123,6 +124,8 @@ export default defineCases(
         // the finished visits without a tagihan shown at the close (0197): B's shift is not found for the caller
         unbilled: await outcome(asMine(env, "fo_cashier", (db) => unbilledVisits(db as never, v.shift))),
         // Buka Kasir naming B's branch: refused as not found for the caller; as B's owner it opens one at that branch.
+        // 0677: which drawers stand open at B's branch
+        drawers: await outcome(asMine(env, "owner", (db) => drawerOptions(db as never, { kind: "branch", id: env.victim.branchId }))),
         openOtherBranch: await outcome(asMine(env, "owner", (db) => openShift(db as never, k(), { branchId: env.victim.branchId, openingFloat: 0 }))),
       };
       const read = await asMine(env, "owner", (db) => getShift(db as never, v.shift).then((d) => d.shift.id, () => null));

@@ -11,6 +11,11 @@ Paths such as `docs/spec/`, `docs/tasks/`, `docs/evidence/` and `docs/research/`
 
 - **`main`** = `351c6f64` (PR 64), 671 migrations, the last one `0672_report_speed.sql`; CI green on the merged head `117d7a10` (run `52747928172`). `clinic-dashboard-docs` `main` = `c700d25` (its PR 4).
   Production is not deployed and `RELEASE.md` is `DRAFT`.
+- **The cash drawer, 1 January 2027** (branch `wave-41-laci-kasir`, migration `0677`, decisions `DEC-436` and `DEC-437`, not deployed). A float left in a drawer goes on in exactly one shift, and cash goes into the drawer that the person named.
+  Merged with PR 67; the demo data of PR 68 came after it.
+- **Payment of a debt, 1 January 2027** (branch `wave-42-piutang-laci`, no migration, not deployed). The page of one debt asks for the drawer like Kasir; a repeated payment keeps its first card machine at every place that takes money; a cash deposit of a member names a colleague's drawer. Read from outside in two rounds, the second without a finding.
+  Open: the receipt page does not name the drawer after a debt is paid in full.
+- **Wave 40, merged with PR 65 on 31 December (`350779d0`), not deployed.** Migrations up to `0676`, decisions up to `DEC-435`. It is newer than the line about `main` above.
 - **Wave 39, merged with PR 64 on 30 December, not deployed** (a wave is one batch of work). Migrations `0669` to `0672`, decisions `DEC-398` to `DEC-420`.
   Done on the finished branch: production build, types, lint, 15 browser specs on a synthetic clinic, pictures at 390, 820 and 1440 px, and the test files of every changed part. An outside review (an AI model) read the four migrations and most of the changed code; what it found right was repaired, and it did not read the last repairs.
   On GitHub, on the merged head: the whole test suite (run `52747928172`) and the browser specs (run `52747933266`), both green. Open: the previous application on rows written by the new one is still not tried (see `RELEASE.md`).

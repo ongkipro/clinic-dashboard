@@ -21,15 +21,17 @@ import { addBeneficiary, removeBeneficiary } from "../../../../modules/packages/
 import { GoLiveBlockedError } from "../../../../modules/vendor/profile/profile";
 // The kasir rule (HYG-AUDIT-89, BTN-02): an idempotency conflict is not a known answer, so the key is kept and a second post cannot
 // go out under a fresh one after an unknown outcome and an edit.
+import type { ColleagueDrawer } from "../../../../modules/accounting/cash/cash";
+import { askDrawer, type Door, DRAWER_REASON, drawerAnswer, type DrawerState, paidInto, rememberDrawer } from "../drawer";
 import { known } from "../retry";
 import { day, rp, TENDER_REASON } from "../labels";
 import { joinMember } from "../../../../modules/promo/members";
 import { cardDetails, referenceDetails } from "../../../../modules/cashier/kasir/tender";
-import { chooseMachines } from "../../../../modules/cashier/machines/machines";
+import { takenOnMachines } from "../../../../modules/cashier/machines/machines";
 import { machineOf } from "../../../../modules/cashier/machines/model";
 import type { TopUp } from "../../../../modules/packages/packages";
 
-export type PaketState = { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string; seen?: string; fields?: Record<string, string> };
+export type PaketState = DrawerState & { error?: string; ok?: string; n?: number; receipt?: string; invoice?: string; seen?: string; fields?: Record<string, string> };
 const MONEY = /^\d{1,13}$/;
 const COPY: Record<string, string> = {
   ERR_FORBIDDEN: "Anda tidak memiliki akses untuk ini. Minta kasir atau manajer cabang.",
@@ -73,6 +75,7 @@ const REASON: Record<string, string> = {
   service_billed: "Layanan ini sudah ada di tagihan kunjungan. Batalkan atau kembalikan dulu tagihannya bila pasien ingin memakai sesi paket.",
   reason: "Tulis alasan (3 sampai 500 huruf).",
   contents: "Pilih layanan yang berbeda di tiap baris dan isi jumlah sesi 1 sampai 50.",
+  ...DRAWER_REASON,
   method_disabled: "Metode ini dimatikan di Pengaturan › Uang & Kasir.",
   ...TENDER_REASON,
   card_instalment: "Cicilan kartu hanya untuk kartu kredit di mesin EDC: 3, 6 atau 12 bulan.",
@@ -134,7 +137,7 @@ const message = (e: unknown) => {
   }
   return unsure("paket-saldo", e);
 };
-async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => PaketState): Promise<PaketState> {
+async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => Promise<R>, done: (r: R) => PaketState, door?: Door): Promise<PaketState> {
   const key = str(f, "key");
   if (!UUID.test(key)) return next(p, { error: COPY.ERR_INVALID_INPUT });
   const rc = await requestContext();
@@ -142,15 +145,23 @@ async function run<R>(p: PaketState, f: FormData, fn: (db: Db, key: string) => P
   if (rc.kind === "blocked") return stay(p, { error: COPY.ERR_FORBIDDEN });
   if (staleContext(f, rc.active.context)) return stay(p, { error: STALE_CONTEXT });
   let r: R;
+  let into: ColleagueDrawer | null = null;
   try {
-    r = await withTenantContext(await appPool(), rc.active.context, (db) => fn(db, key));
+    r = await withTenantContext(await appPool(), rc.active.context, async (db) => {
+      if (door) await askDrawer(db, f, door);
+      const x = await fn(db, key);
+      into = door ? await paidInto(db, key, door) : null;
+      return x;
+    });
   } catch (e) {
+    const asked = door && await drawerAnswer(e, rc.active.context, door);
+    if (asked) return asked.answered ? next(p, asked.state) : stay(p, asked.state); // a question uses no key up
     // Unknown outcome: keep n (and so the form's key) so a retry replays (HYG-AUDIT-2 review MINOR-4).
     if (!known(e)) return { ...p, error: message(e), ok: undefined, n: p.n ?? 0 };
     return next(p, { error: message(e) });
   }
   revalidatePath("/kasir", "layout");
-  return next(p, done(r));
+  return next(p, { ...done(r), ...(await rememberDrawer(rc.active.context, into, door)) });
 }
 
 export async function reserveAction(p: PaketState, f: FormData): Promise<PaketState> {
@@ -204,9 +215,9 @@ function tender(f: FormData, methods: string[]): { t: TopUp } | { error: string;
   return { t: { method: method as TopUp["method"], amount: Number(amount), ...(tendered !== null ? { cashTendered: Number(tendered) } : {}), ...(Object.keys(details).length ? { details } : {}) } };
 }
 /** MF-7: the machine of this payment, in the same transaction. */
-async function named<T extends { receipt_id: string }>(db: Db, f: FormData, paid: Promise<T>): Promise<T> {
+async function named<T extends { receipt_id: string; replayed: boolean }>(db: Db, f: FormData, paid: Promise<T>): Promise<T> {
   const r = await paid;
-  await chooseMachines(db, r.receipt_id, [{ seq: 1, machine: machineOf(f, str(f, "method")) }]);
+  await takenOnMachines(db, r, [{ seq: 1, machine: machineOf(f, str(f, "method")) }]);
   return r;
 }
 export async function topUpAction(p: PaketState, f: FormData): Promise<PaketState> {
@@ -216,8 +227,9 @@ export async function topUpAction(p: PaketState, f: FormData): Promise<PaketStat
   if ("error" in x) return stay(p, x);
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
   return run(p, f, (db, key) => named(db, f, topUpBalance(db, key, patient, branch, x.t)),
-    (r) => ({ ok: r.change > 0 ? `Saldo diisi. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `Saldo diisi. Struk ${r.number}.`, receipt: r.receipt_id }));
+    (r) => ({ ok: r.change > 0 ? `Saldo diisi. Struk ${r.number}. Kembalian ${rp(r.change)}.` : `Saldo diisi. Struk ${r.number}.`, receipt: r.receipt_id }), drawerAt("balance_top_up", x.t, branch));
 }
+const drawerAt = (command: string, t: TopUp, branch: string | null): Door => ({ command, cash: t.method === "cash", kind: "branch", id: branch });
 // MF-5: the deposit of a member level: Isi Saldo that opens a period. The page then shows the membership, so the receipt opens from there.
 export async function memberAction(p: PaketState, f: FormData): Promise<PaketState> {
   const [patient, level] = [str(f, "patient"), str(f, "level")];
@@ -226,7 +238,7 @@ export async function memberAction(p: PaketState, f: FormData): Promise<PaketSta
   if ("error" in x) return stay(p, x);
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
   return run(p, f, (db, key) => named(db, f, joinMember(db, key, patient, branch, level, x.t)),
-    (r) => ({ ok: `Pasien menjadi member ${day(r.starts_on)} sampai ${day(r.ends_on)}. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, receipt: r.receipt_id }));
+    (r) => ({ ok: `Pasien menjadi member ${day(r.starts_on)} sampai ${day(r.ends_on)}. Struk ${r.number}.${r.change > 0 ? ` Kembalian ${rp(r.change)}.` : ""}`, receipt: r.receipt_id }), drawerAt("member_join", x.t, branch));
 }
 // MW-11: Bayar Cicilan or a debt of another branch, taken here. The row leaves the page once it is paid, so the receipt opens.
 export async function elsewhereAction(p: PaketState, f: FormData): Promise<PaketState> {
@@ -235,7 +247,7 @@ export async function elsewhereAction(p: PaketState, f: FormData): Promise<Paket
   const x = tender(f, ["cash", "edc", "transfer", "qris_manual"]);
   if ("error" in x) return stay(p, x);
   const branch = UUID.test(str(f, "branch")) ? str(f, "branch") : null;
-  const s = await run(p, f, (db, key) => named(db, f, payElsewhere(db, key, { kind, id, owed: Number(owed) }, branch, x.t)), (r) => ({ receipt: r.receipt_id }));
+  const s = await run(p, f, (db, key) => named(db, f, payElsewhere(db, key, { kind, id, owed: Number(owed) }, branch, x.t)), (r) => ({ receipt: r.receipt_id }), drawerAt("pay_elsewhere", x.t, branch));
   if (s.receipt) redirect(`/kasir/struk/${s.receipt}?pasien=${patient}`);
   if (s.error === REASON.owed_changed) revalidatePath("/kasir", "layout"); // the page shows what is owed now
   return s;

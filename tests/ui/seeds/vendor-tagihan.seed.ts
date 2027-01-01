@@ -56,7 +56,8 @@ it("seeds the T-103 browser check", { timeout: 300_000 }, async () => {
   await h.admin.query(`update auth_user set two_factor_enabled = false where id = $1`, [po]);
   // clinics
   const now = new Date();
-  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 21, 2));
+  const wib = new Date(now.getTime() + 7 * 3_600_000); // the bills follow the month in Jakarta: on the 1st before 07.00 UTC still has the month before
+  const prev = new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth() - 3, 21, 2));
   const clinic = async (name: string, live: boolean) => {
     const t = (await h.admin.query(`insert into tenants_registry (lifecycle_state) values ($1) returning id`, [live ? "live" : "onboarding"])).rows[0].id as string;
     await h.admin.query(`insert into tenants (id, legal_name, sak_framework) values ($1, $2, 'emkm')`, [t, name]);

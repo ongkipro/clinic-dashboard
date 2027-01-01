@@ -87,12 +87,20 @@ import {
 import { installDemoClock, type DemoClock } from "./clock.ts";
 import { fillDemo, PHOTO_PATIENTS } from "./fill.ts";
 import { pastWeeks, type World } from "./life.ts";
-import { planMoreConsole } from "./more-console.ts";
+import { planEveryConsole } from "./every-office.ts";
+import { type ConsoleSide, planMoreConsole } from "./more-console.ts";
 import { SITE } from "./today.ts";
 import { approvePublicWebReview, getPublicWebReviewSource, publishPublicSite, savePublicWebField, saveSiteSettings } from "../../src/modules/public-site/db.ts";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-export const LIFE_DAYS = 56; // the weeks behind the clinic on the day of seeding
+export const LIFE_DAYS = 56; // the weeks behind the clinic on the day of seeding, when nothing else is asked for (days)
+/** DEMO_DAYS: a longer past for the reports by month. Below eight weeks the scenes that lie weeks back have no room; above half a year papers and prices of the setup run out. */
+export function lifeDays(raw: string | undefined): number {
+  if (!raw?.trim()) return LIFE_DAYS;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < LIFE_DAYS || n > 182) throw new DemoGuardError("INVALID_AUTH_CONFIG", `REFUSED: DEMO_DAYS must be a whole number from ${LIFE_DAYS} to 182`);
+  return n;
+}
 
 const LEVEL2_ROLES = new Set<Role>([
   "owner",
@@ -509,6 +517,8 @@ export type SeedStagingOptions = {
   repoRoot?: string;
   env?: DemoEnv;
   hooks?: SeedStagingHooks;
+  /** The days of clinic life behind today; LIFE_DAYS when left out. */
+  days?: number;
   /** Tests only: the moment of seeding, in the past (tests/demo/round.test.ts). Refused in every database that is not a throwaway one of tests/rls/harness.ts. */
   testNow?: Date;
 };
@@ -516,6 +526,7 @@ export type SeedStagingOptions = {
 export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSummary> {
   const env = opts.env ?? process.env;
   const repoRoot = opts.repoRoot ?? REPO_ROOT;
+  const lived = opts.days ?? LIFE_DAYS;
 
   // Fail fast on missing/weak explicit deployed auth configuration or in-repo credentials path.
   if (!opts.authSecret || opts.authSecret.length < 32) {
@@ -748,8 +759,8 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       )
     ).rows[0].d;
 
-    // The clinic starts eight weeks and two days before today (clock.ts: the real commands run on an earlier clock).
-    const setupDay = addDays(dbToday, -LIFE_DAYS - 2);
+    // The clinic starts `lived` and two days before today (clock.ts: the real commands run on an earlier clock).
+    const setupDay = addDays(dbToday, -lived - 2);
     const outside = Date.now; // before the clock of the seed takes its place
     clock = await installDemoClock(ownerPool, setupDay, behind);
     const atTime = (day: string, hhmm: string) => clock!.to(Date.parse(`${day}T${hhmm}:00+07:00`));
@@ -947,6 +958,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       branches: [],
       totpEnrolled: true,
       sessionClient: ownerTotp.client,
+      password: ownerPassword,
       totpSecret: ownerTotp.totpSecret,
     };
     actors.owner = OWN;
@@ -1277,6 +1289,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       { code: "SVC-INJ-FILLER", name: "Dermal Filler 1ml", price: 3_500_000, cat: "filler", prep: 15, tx: 35, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
       { code: "SVC-INJ-TOXIN", name: "Anti-Wrinkle Injection", price: 2_200_000, cat: "toxin", prep: 15, tx: 25, buf: 15, elig: [{ role: "doctor", mode: "performs" }] },
       { code: "SVC-RF-LIFT", name: "Radiofrequency Face Lift", price: 1_200_000, cat: "facial", prep: 10, tx: 40, buf: 10, elig: [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "performs" }, { role: "therapist", mode: "performs" }] },
+      { code: "SVC-INF-VIT", name: "Infus Vitamin C", price: 850_000, cat: "infusion", prep: 10, tx: 45, buf: 10, elig: [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "supervised" }] },
       { code: "SVC-KONSUL", name: "Konsultasi Dokter Estetika", price: 250_000, cat: "consultation", prep: 5, tx: 20, buf: 5, elig: [{ role: "doctor", mode: "performs" }] },
     ];
 
@@ -1419,12 +1432,13 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
 
     const expFuture = addDays(dbToday, 365);
     const expNear = addDays(dbToday, 20);
+    const shelf = (n: number) => String(n * Math.ceil(lived / 56)); // a longer life sells more before the first orders come
     const sunBatch = await as(PH, (db) =>
       receiveCosted(db, key(), b1, {
         itemId: stSun,
         batchNo: "SUN-2026-01",
         expiry: expFuture,
-        quantity: "30",
+        quantity: shelf(30),
         reason: "stok_awal",
         unitCost: prdSun.cost,
       }),
@@ -1434,7 +1448,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         itemId: stSerum,
         batchNo: "SRM-2026-01",
         expiry: expFuture,
-        quantity: "24",
+        quantity: shelf(24),
         reason: "stok_awal",
         unitCost: prdSerum.cost,
       }),
@@ -1444,7 +1458,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         itemId: stWash,
         batchNo: "WSH-2026-01",
         expiry: expNear,
-        quantity: "20",
+        quantity: shelf(20),
         reason: "stok_awal",
         unitCost: prdWash.cost,
       }),
@@ -1454,7 +1468,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
         itemId: stMask,
         batchNo: "MSK-2026-01",
         expiry: expFuture,
-        quantity: "16",
+        quantity: shelf(16),
         reason: "stok_awal",
         unitCost: 40_000,
       }),
@@ -1466,7 +1480,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
           itemId: stSun,
           batchNo: "SUN-MNT-01",
           expiry: expFuture,
-          quantity: "8",
+          quantity: shelf(8),
           reason: "stok_awal",
           unitCost: prdSun.cost,
         }),
@@ -1485,7 +1499,7 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
               itemId: stockItemIds.get(code)!,
               batchNo: `${code.slice(4, 7)}-${branchId === b1 ? "KMG" : "MNT"}-01`,
               expiry: expFuture,
-              quantity: branchId === b1 ? "22" : "16",
+              quantity: shelf(branchId === b1 ? 22 : 16),
               reason: "stok_awal",
               unitCost: prd.cost,
             }),
@@ -1667,32 +1681,36 @@ export async function seedStagingDemo(opts: SeedStagingOptions): Promise<SeedSum
       patient,
       pool: appPool,
       owner: ownerPool,
-      days: LIFE_DAYS,
+      days: lived,
     };
-    const life = await pastWeeks(world, (t) => planMoreConsole({
+    const life = await pastWeeks(world, (t) => {
+      const side = {
       pool: vendorPool!,
       owner: ownerPool,
       team: { owner: consoleCaller(vendorEmail, vendorPassword, vendorTotp), onboarding: consoleCaller(onbEmail, onbPassword, onbTotp), support: supportCaller },
       // Like the extra accounts of the clinic: nobody signs in with them, their passwords are written nowhere.
-      join: async (token, email) => {
+      join: async (token: string, email: string) => {
         const password = generateDemoPassword(email);
         const joined = await acceptMemberWithNewAccount(vendorPool!, vendorAuth, token, password);
         if (!joined.ok) throw new Error(`demo console: the new member was refused (${joined.code})`);
         return consoleCaller(email, password, await enrollTotp(vendorAuth, opts.vendorUrl, VENDOR_AUTH_BASE_PATH, email, password, vendorIp));
       },
-      accept: async (token, kind) => {
+      accept: async (token: string, kind: "owner" | "staff") => {
         const person = await (kind === "owner" ? acceptOwnerWithNewAccount : acceptWithNewAccount)(appPool!, appAuth, token, generateDemoPassword(kind));
         if (!person) throw new Error("demo console: the invitation of a clinic was not open");
         return person;
       },
-      inClinic: async (p, role, branchId, fn) => withTenantContext(appPool!, await resolveContext(appPool!, p.accountId, { tenantId: p.tenantId, actingRole: role, activeBranchId: branchId }), fn),
+      inClinic: async <R>(p: { tenantId: string; accountId: string }, role: Role, branchId: string | undefined, fn: (db: pg.PoolClient) => Promise<R>) => withTenantContext(appPool!, await resolveContext(appPool!, p.accountId, { tenantId: p.tenantId, actingRole: role, activeBranchId: branchId }), fn),
       own: { tenantId, accountId: OWN.accountId, staffId: OWN.staffId },
       day: world.day,
-      days: LIFE_DAYS,
+      days: lived,
       realNow: world.realNow,
       pdf: demoPdf,
-      sha256: (b) => createHash("sha256").update(b).digest("hex"),
-    }, t));
+      sha256: (b: Buffer | string) => createHash("sha256").update(b).digest("hex"),
+      } satisfies ConsoleSide;
+      planMoreConsole(side, t);
+      planEveryConsole(side, t);
+    });
     await as(OWN, async (db) => {
       const f = (await db.query<{ id: string; item_id: string }>(`select f.id, f.item_id from evidence_files f join evidence_items i on i.id = f.item_id where i.obligation_key = 'public_site_counsel'`)).rows[0];
       await decideEvidence(db, f.item_id, f.id, "revoked", "Dokumen sintetis untuk demo; pendapat hukum yang asli belum ada");
@@ -1915,6 +1933,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     vendorUrl,
     authSecret,
     vendorAllowlistCidr,
+    days: lifeDays(process.env.DEMO_DAYS),
   });
   // Never print passwords or TOTP secrets — only non-secret counts and output path.
   console.log(JSON.stringify({ event: "staging_demo_seeded", ...summary }));
