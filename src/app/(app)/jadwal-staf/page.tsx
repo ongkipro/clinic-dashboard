@@ -25,11 +25,12 @@ import { mondayOf } from "./week-copy";
 import { affectedHref, isDate } from "../jadwal/janji-text";
 import { roleName } from "../saya/permintaan/labels";
 import { AddLeaveForm, AnswerLeaveRequest, CancelLeave, ReturnFromLeave, WeekForm } from "./forms";
+import { ForgetDay, GoToDay } from "./picked-day";
 import { DAY_SHORT, dayLabel, LEAVE_LABEL, ROLE_LABEL } from "./labels";
 import { AskBranch } from "../pembelian/frame";
 
 export const metadata: Metadata = { title: "Jadwal Praktik" };
-type Q = { cabang?: string; minggu?: string; peran?: string; staf?: string; dari?: string; sampai?: string }; // staf, dari, sampai: from Janji Terdampak, to fill Catat cuti
+type Q = { cabang?: string; minggu?: string; hari?: string; peran?: string; staf?: string; dari?: string; sampai?: string }; // hari: the day a phone opens; staf, dari, sampai: from Janji Terdampak, to fill Catat cuti
 const muted = "m-0 text-xs text-muted-foreground";
 const HEAD = { title: "Jadwal Praktik", subtitle: "Jam kerja, cuti, dan izin staf cabang per minggu." };
 const small = cn(buttonVariants({ variant: "outline", size: "sm" }), "no-underline");
@@ -54,6 +55,10 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
     for (const [k, v] of [...u.entries()]) if (!v) u.delete(k);
     return `/jadwal-staf?${u}`;
   };
+  // the day a link asks for (the first empty one); a phone shows one day at a time
+  const start = p.days.includes(q.hari ?? "") ? q.hari! : "";
+  const scope = `${p.branch.id}|${p.week}|${start}`;
+  const opens = start || (p.days.find((d) => d >= p.today) ?? p.days[0]);
   // Monday first, as the grid below; times in the house format "08.00–21.00"; one line when every day is the same.
   const dot = (t: string) => t.replace(":", ".");
   const hours = [1, 2, 3, 4, 5, 6, 0].map((i) => [DAY_SHORT[i], p.hours.filter((h) => h.weekday === i).map((h) => `${dot(h.opens)}–${dot(h.closes)}`).join(", ") || "Tutup"]);
@@ -65,6 +70,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
   const print = <Link className={small} href={`/jadwal-staf/cetak?${new URLSearchParams({ cabang: p.branch.id, minggu: p.week })}`}><Printer aria-hidden="true" />Cetak Jadwal</Link>;
   return (
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+      <ForgetDay scope={scope} />
       <Announcer>
       <PageTitle {...HEAD} />
       <Announcement />
@@ -74,12 +80,12 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
         </DateSteps>
         <BranchSelect ctx={p.ctx} branches={p.branches} active={p.branch.id} path="/jadwal-staf" keep={{ minggu: p.week, peran: role }} />
         <FilterSelect label="Peran" items={[
-          { label: "Semua", href: href({ peran: "" }), active: !role },
-          ...ROSTER_ROLES.map((r) => ({ label: ROLE_LABEL[r], href: href({ peran: r }), active: role === r })),
+          { label: "Semua", href: href({ peran: "", hari: start }), active: !role },
+          ...ROSTER_ROLES.map((r) => ({ label: ROLE_LABEL[r], href: href({ peran: r, hari: start }), active: role === r })),
         ]} />
       </nav>
 
-      {p.ends && <Notice tone="todo" action={p.ends.week !== p.week && <Link className={small} href={href({ minggu: p.ends.week })}>Buka minggu kosong pertama</Link>}>{p.ends.text}</Notice>}
+      {p.ends && <Notice tone="todo" action={p.ends.week !== p.week ? <Link className={small} href={href({ minggu: p.ends.week, hari: p.ends.day })}>Buka hari kosong pertama</Link> : staff.length > 0 && <GoToDay scope={scope} start={opens} day={p.ends.day} />}>{p.ends.text}</Notice>}
 
       {/* ADAPTIVE.md 4.10: the week first; the branch's hours and who is away beside each other under it, on a wide screen beside it. */}
       <DashboardGrid>
@@ -90,7 +96,7 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
               ? <EmptyState message="Belum ada staf yang ditugaskan di cabang ini." />
               : staff.length === 0
                 ? <EmptyState message={`Tidak ada staf dengan peran ${ROLE_LABEL[role]} di cabang ini.`} />
-                : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} all={p.staff} hours={p.hours} before={p.before} shifts={p.shifts} previous={p.previous} closures={p.closures} leave={p.leave} title={gridTitle} print={print} />}
+                : <WeekForm key={`${p.branch.id}-${p.week}-${role}`} scope={scope} start={opens} ctx={p.ctx} branch={p.branch.id} week={p.week} days={p.days} today={p.today} staff={staff} all={p.staff} hours={p.hours} before={p.before} shifts={p.shifts} previous={p.previous} closures={p.closures} leave={p.leave} title={gridTitle} print={print} />}
           </section>
         </DashboardCell>
         <DashboardCell span={{ t3: 12, t5: 4 }}>
@@ -168,8 +174,11 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
 
 export default function Page({ searchParams }: { searchParams: Promise<Q> }) {
   return (
-    <Suspense fallback={<ListPage {...HEAD} state={{ kind: "loading" }} />}>
-      <Body searchParams={searchParams} />
-    </Suspense>
+    <>
+      <ForgetDay />
+      <Suspense fallback={<ListPage {...HEAD} state={{ kind: "loading" }} />}>
+        <Body searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }

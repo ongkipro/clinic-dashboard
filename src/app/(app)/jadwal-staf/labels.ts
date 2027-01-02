@@ -13,6 +13,8 @@ export const LEAVE_LABEL: Record<string, string> = { leave: "Cuti", sick: "Sakit
 /** The kinds that can be recorded over booked appointments (0472): nobody can move them before falling ill. Cuti is planned, so its appointments go first. */
 export const SUDDEN: readonly string[] = ["sick", "absent"];
 export const dayLabel = (d: string) => new Intl.DateTimeFormat("id-ID", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+/** "1.041": a count as it is written here. */
+export const nf = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** "4 Jan – 10 Jan": a week by its Monday. */
 export const weekLabel = (monday: string) => {
   const at = (n: number) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(Date.parse(`${monday}T00:00:00Z`) + n * 86_400_000));

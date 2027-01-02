@@ -44,7 +44,7 @@ type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator;
   waitFor(o?: object): Promise<void>; click(): Promise<void>; press(k: string): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; getAttribute(n: string): Promise<string | null>; selectOption(v: string | object): Promise<unknown>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
-  isChecked(): Promise<boolean>; isVisible(): Promise<boolean>; focus(): Promise<void>; evaluate<T>(f: (e: Element) => T): Promise<T>;
+  all(): Promise<Locator[]>; isChecked(): Promise<boolean>; isVisible(): Promise<boolean>; boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>; focus(): Promise<void>; evaluate<T>(f: (e: Element) => T): Promise<T>;
 };
 type Page = {
   goto(u: string): Promise<unknown>; waitForURL(u: string | RegExp): Promise<void>; waitForTimeout(ms: number): Promise<void>; setViewportSize(s: { width: number; height: number }): Promise<void>;
@@ -52,7 +52,7 @@ type Page = {
   evaluate<T>(f: () => T): Promise<T>; screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown>; addStyleTag(o: { content: string }): Promise<unknown>; reload(): Promise<unknown>;
   on(e: "console", f: (m: { type(): string; text(): string }) => void): void;
   on(e: "request", f: (r: { method(): string; url(): string }) => void): void; off(e: "request", f: (r: { method(): string; url(): string }) => void): void;
-  keyboard: { press(k: string): Promise<void> };
+  keyboard: { press(k: string): Promise<void> }; mouse: { move(x: number, y: number): Promise<void>; down(o?: object): Promise<void>; up(o?: object): Promise<void> }; touchscreen: { tap(x: number, y: number): Promise<void> };
 };
 async function signIn(page: Page, email: string, totpRole: boolean) {
   await page.goto(`${BASE}/masuk`);
@@ -118,10 +118,10 @@ const onConsole = (m: { type(): string; text(): string }) =>
 const browser = await chromium.launch();
 let current: Page | null = null;
 try {
-  const ctxOf = (ip: string) => browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
+  const ctxOf = (ip: string, hasTouch = false) => browser.newContext({ hasTouch, viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { "x-real-ip": ip } });
   const main = (p: Page) => p.locator("main:visible").innerText();
-  const open = async (who: string, totpRole: boolean, ip: string) => {
-    const c = await ctxOf(ip);
+  const open = async (who: string, totpRole: boolean, ip: string, touch = false) => {
+    const c = await ctxOf(ip, touch);
     const p = await c.newPage();
     current = p;
     p.on("console", onConsole);
@@ -279,6 +279,181 @@ try {
   flow.push(["clinic stop: the outcome and the front-office blocker show on the VisitTrack", /Dihentikan karena kendala klinik/.test(done) && /Dihentikan klinik — jadwalkan ulang atau saldo/.test(done)]);
   await layouts(nur2.p, `/ruang/${seed.visits.b}`, "hasil");
   await nur2.c.close();
+
+  // ENG-05, ENG-03: what the patient told the doctor stands first; a strength far from the last session asks for one tick, the counts come later with one button.
+  const las = await open("nur", false, "203.0.113.169", true);
+  const lp = las.p;
+  const diode = `/ruang/${seed.visits.e}`;
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  await lp.goto(`${BASE}${diode}`);
+  await lp.getByRole("heading", { name: "Dina Permata", level: 1 }).waitFor(); await loaded(lp);
+  const told = lp.getByRole("region", { name: "Kata pasien ke dokter hari ini" }).first();
+  const toldText = await told.innerText();
+  const top = await told.evaluate((x: Element) => x.getBoundingClientRect().bottom);
+  flow.push(["ENG-05: the sun stands on the first screen at 820 px, without the no, the unknown and what is not for the machine", { sun: /baru berjemur \(Kamis, di pantai\)/.test(toldText), ask: /Pastikan dengan dokter sebelum mulai/.test(toldText), only: !/Herpes|Bekas luka|aspirin/.test(toldText), onScreen: top < 1180 }]);
+  flow.push(["ENG-05: the test spot names machine and area", /Tes spot .*aman, Diode 1, Lengan/.test(await main(lp))]);
+  await lp.screenshot({ path: `${OUT}/alat-sebelum-820.png` });
+  await layouts(lp, diode, "alat-sebelum");
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  const begin = lp.getByRole("form", { name: "Mulai Laser Rambut" });
+  await lp.getByLabel(/Identitas pasien sudah dicocokkan/).check();
+  await pickOption(begin.getByLabel("Pelaksana"), { label: "Ners Dita (perlu supervisi dokter)" });
+  await pickOption(begin.getByLabel("Dokter supervisi"), { label: "dr. Maya" });
+  await begin.getByRole("button", { name: /^Mulai/ }).click();
+  await lp.getByRole("timer").waitFor();
+  await lp.locator("[data-rest]").waitFor({ state: "detached" });
+  await lp.getByRole("button", { name: /^Catat Setelan Dulu/ }).click();
+  const sheet = lp.getByRole("form", { name: /^Catat Setelan Dulu/ });
+  const energy = sheet.getByLabel(/^Energi/).first();
+  // Straight from the number to saving: by Enter, mouse and finger the question stands there with the focus on its tick, and nothing was sent past it.
+  const tickNow = () => lp.evaluate(() => {
+    const on = document.activeElement as HTMLInputElement | null;
+    const said = (on?.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    const r = on?.getBoundingClientRect();
+    return { tick: on?.type === "checkbox" && /Angka ini benar/.test(on.closest("label")?.textContent ?? ""), said: /sesi lalu 14 .*Cek lagi layar alat/.test(said), alone: !on?.closest("[role=alert]"), area: on?.closest("fieldset")?.querySelector("legend")?.textContent,
+      seen: !!r && r.height > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === on };
+  });
+  const middle = async () => { const b = (await sheet.getByRole("button", { name: "Simpan" }).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  const right = { tick: true, said: true, alone: true, area: "Area 1", seen: true };
+  await sheet.getByLabel("Area", { exact: true }).fill("Ketiak kanan");
+  const ways: [string, () => Promise<void>][] = [
+    ["Enter", () => energy.press("Enter")],
+    ["mouse", async () => { const [x, y] = await middle(); await lp.mouse.move(x, y); await lp.mouse.down(); await lp.waitForTimeout(150); await lp.mouse.up(); }],
+    ["finger", async () => { const [x, y] = await middle(); await lp.touchscreen.tap(x, y); }],
+  ];
+  // on a screen taller than the form Simpan stands right under it, so a box that grows above it would push it away from the press
+  for (const [i, [way, go, height]] of ways.flatMap(([way, go]) => [[way, go, 1180], [way, go, 1700]] as const).entries()) {
+    await lp.setViewportSize({ width: 820, height }); await lp.waitForTimeout(200);
+    await energy.fill("14"); await energy.press("Tab"); await lp.waitForTimeout(100);
+    let sent = 0;
+    const count = (r: { method(): string }) => { if (r.method() === "POST") sent++; };
+    await energy.focus(); await energy.fill(String(41 + i)); await lp.waitForTimeout(100);
+    const loose = height === 1180 || height - (await middle())[1] > 250;
+    lp.on("request", count);
+    await go(); await lp.waitForTimeout(500);
+    lp.off("request", count);
+    const now = await tickNow();
+    flow.push([`ENG-03: ${way} at ${height} px from the strength field leads to the question, unsent`, JSON.stringify(now) === JSON.stringify(right) && sent === 0 && loose ? true : { ok: false, sent, loose, ...now }]);
+    if (way === "finger" && height === 1180) await lp.screenshot({ path: `${OUT}/alat-simpan-sentuh-820.png` });
+  }
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  // The question follows the typed number after a short rest, whatever the hand does in between. `seen`: every question that stood there, also for a moment.
+  const note = sheet.getByRole("alert").filter({ hasText: "Cek lagi layar alat" });
+  await lp.evaluate(() => {
+    const seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen;
+    new MutationObserver(() => { for (const x of document.querySelectorAll("form [role=alert]")) { const t = /sekarang ([\d,]+)/.exec(x.textContent ?? "")?.[1]; if (t && seen.at(-1) !== t) seen.push(t); } }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  const seen = () => lp.evaluate(() => (window as unknown as { seen: string[] }).seen.splice(0).join(" "));
+  const fresh = async () => { await energy.fill("14"); await lp.waitForTimeout(800); await seen(); await energy.focus(); };
+  const comes = async (name: string) => { await lp.waitForTimeout(1_300); const n = await note.count(); flow.push([`ENG-03: the question comes after ${name}`, n === 1 ? true : { ok: false, n }]); };
+  await fresh(); await energy.fill("51"); await comes("a rest, with the focus still in the number");
+  await fresh(); await energy.fill("52"); await energy.press("Tab"); await comes("Tab");
+  await lp.setViewportSize({ width: 820, height: 700 }); await fresh(); await energy.fill("53");
+  const touch = await las.c.newCDPSession(lp);
+  const at = (await sheet.getByText("Ukuran spot (mm)").boundingBox())!;
+  const finger = (type: string, dy = 0) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at.x + 20, y: at.y - dy }] });
+  await finger("touchStart"); for (const dy of [15, 40, 80, 120]) { await finger("touchMove", dy); await lp.waitForTimeout(30); } await finger("touchEnd");
+  await comes("a scroll by finger"); await lp.setViewportSize({ width: 820, height: 1180 });
+  await fresh(); const title = (await lp.getByText("Isi sebelum alat dipakai, satu bagian per area.").first().boundingBox())!;
+  await lp.mouse.move(title.x + 30, title.y + 5); await lp.mouse.down({ button: "right" }); // the menu of the system takes the release
+  await energy.fill("54"); await energy.press("Tab"); await comes("a right click"); await lp.mouse.up({ button: "right" });
+  await fresh(); await energy.fill("4"); await sheet.getByText("Energi (J/cm²)").first().click(); await lp.waitForTimeout(150);
+  const early = await seen(); await energy.fill("41"); await comes("a press on the label while typing");
+  const all = await seen();
+  flow.push(["ENG-03: half a number is never asked", early === "" && all === "41" ? true : { ok: false, early, all }]);
+  // a number that stood there before is a new one when it comes back: 4, rested and asked, then 41 and back to 4 on the way to 42
+  await fresh(); await energy.fill("4"); await lp.waitForTimeout(800); await seen();
+  await energy.fill("41"); await lp.waitForTimeout(100); await energy.fill("4"); await lp.waitForTimeout(250);
+  const returned = await seen(); await energy.fill("42"); await comes("a number that came back while typing");
+  flow.push(["ENG-03: a number that comes back while typing rests again", returned === "" ? true : { ok: false, returned }]);
+  // a press that begins just before the rest is over and ends after it still saves, or rather asks
+  await lp.setViewportSize({ width: 820, height: 1700 }); await fresh(); await energy.fill("55"); await lp.waitForTimeout(350);
+  { const [x, y] = await middle(); await lp.mouse.move(x, y); await lp.mouse.down(); await lp.waitForTimeout(700); await lp.mouse.up(); await lp.waitForTimeout(500); }
+  const slow = await tickNow(); flow.push(["ENG-03: a slow press on Simpan does not lose its button", JSON.stringify(slow) === JSON.stringify(right) ? true : { ok: false, ...slow }]);
+  // two rows: the field pressed next stays where it is
+  await fresh(); await sheet.getByRole("button", { name: "Tambah Area" }).click();
+  await sheet.getByLabel("Area 2", { exact: true }).fill("Dagu"); await energy.fill("56");
+  const second = (await sheet.getByLabel(/^Energi/).all())[1];
+  await second.evaluate((x: Element) => x.scrollIntoView({ block: "center" })); await lp.waitForTimeout(50);
+  const was = (await second.boundingBox())!; await lp.mouse.move(was.x + 20, was.y + 20); await lp.mouse.down(); await lp.waitForTimeout(150);
+  const moved = (await second.boundingBox())!.y - was.y; await lp.mouse.up();
+  const hit = await second.evaluate((x: Element) => x === document.activeElement);
+  flow.push(["ENG-03: the next row does not move under the press", moved === 0 && hit ? true : { ok: false, moved, hit }]);
+  await comes("going to the next row");
+  await sheet.getByRole("button", { name: "Hapus area Dagu" }).click();
+  // another number takes the tick along: back to the first one it is asked again
+  const box = sheet.getByLabel("Angka ini benar");
+  await box.check(); await energy.fill("15"); await lp.waitForTimeout(800); await energy.fill("56"); await energy.press("Enter"); await lp.waitForTimeout(700);
+  const back = await box.count() === 1 ? { ...(await tickNow()), on: await box.isChecked() } : { gone: true };
+  flow.push(["ENG-03: a tick does not come back with its number", JSON.stringify(back) === JSON.stringify({ ...right, on: false }) ? true : { ok: false, ...back }]);
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  await sheet.getByRole("button", { name: "Tutup" }).click(); await sheet.waitFor({ state: "detached" });
+  await lp.getByRole("button", { name: /^Catat Setelan Dulu/ }).click();
+  await sheet.getByRole("button", { name: "Isi dari Sesi Lalu" }).click();
+  const warned = sheet.getByRole("alert").filter({ hasText: "Cek lagi layar alat" });
+  const quiet = await warned.count();
+  await energy.fill("4");
+  const typing = await warned.count();
+  await energy.fill("41");
+  await energy.press("Tab");
+  await warned.waitFor();
+  const words = await warned.innerText();
+  for (const t of await sheet.getByLabel(/Ini yang dipakai hari ini/).all()) await t.check();
+  await sheet.getByRole("button", { name: "Simpan" }).click();
+  await lp.waitForTimeout(600);
+  const stays = await sheet.isVisible();
+  await warned.evaluate((x: Element) => x.scrollIntoView({ block: "center" })); await lp.waitForTimeout(300);
+  await lp.screenshot({ path: `${OUT}/alat-angka-820.png` });
+  for (const [w, zoom] of [[390, 1], [820, 2], [1440, 1]] as const) {
+    await lp.setViewportSize({ width: w, height: 1180 });
+    await lp.evaluate(zoom === 2 ? () => { document.documentElement.style.fontSize = "200%"; } : () => { document.documentElement.style.fontSize = ""; });
+    await warned.evaluate((x: Element) => x.scrollIntoView({ block: "center" }));
+    await lp.waitForTimeout(200);
+    await measure(lp, `alat-angka-${w}${zoom === 2 ? "@200%" : ""}`);
+    await lp.screenshot({ path: `${OUT}/alat-angka-${w}${zoom === 2 ? "-200" : ""}.png` });
+  }
+  await lp.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  // by keyboard: the tick is next after the numbers; another number takes it away
+  const confirm = sheet.getByLabel("Angka ini benar");
+  await confirm.focus(); await lp.keyboard.press("Space");
+  const ticked = await confirm.isChecked();
+  await energy.fill("42"); await energy.press("Tab");
+  const again = !(await confirm.isChecked());
+  await energy.fill("41"); await energy.press("Tab");
+  if (!(await confirm.isChecked())) await confirm.check();
+  flow.push(["ENG-03: quiet on a copy and while typing; 14 to 41 is asked, holds the save until ticked, and another number asks anew",
+    { quiet: quiet === 0, typing: typing === 0, words: /Energi sesi lalu 14 J\/cm² \(.+\), sekarang 41 J\/cm²\. Cek lagi layar alat\./.test(words), stays, ticked, again }]);
+  // a colleague corrects the earlier session meanwhile: the tick of the old number does not pass, the new question comes with the focus
+  const mate = await open("nur", false, "203.0.113.170");
+  await mate.p.goto(`${BASE}/ruang/${seed.visits.before}`);
+  await mate.p.getByRole("button", { name: /^Koreksi setelan .*Ketiak kanan/ }).click();
+  const fix = mate.p.getByRole("form", { name: /^Koreksi setelan/ });
+  await fix.getByLabel(/^Energi/).fill("13"); await fix.getByRole("button", { name: "Simpan" }).click();
+  await mate.p.getByText(/Ketiak kanan: 810 nm, 13 J\/cm2/).first().waitFor();
+  await mate.c.close(); current = lp;
+  await sheet.getByRole("button", { name: "Simpan" }).click();
+  await sheet.getByText(/Energi sesi lalu 13 J\/cm²/).waitFor(); await lp.waitForTimeout(500);
+  const stale = await lp.evaluate(() => { const on = document.activeElement as HTMLInputElement | null; return { tick: on?.type === "checkbox" && !on.checked && /Angka ini benar/.test(on.closest("label")?.textContent ?? "") }; });
+  flow.push(["ENG-03: an old tab is asked anew with the corrected number, the focus on the tick", stale]);
+  await confirm.check();
+  await sheet.getByRole("button", { name: "Simpan" }).click();
+  await ok(lp, "Alat dan setelan 2 area dicatat.");
+  await lp.getByRole("button", { name: /^Isi Tembakan/ }).click();
+  const counts = lp.getByRole("form", { name: /^Isi Tembakan/ });
+  await counts.getByLabel("Tembakan, Ketiak kanan").fill("185");
+  await measure(lp, "alat-tembakan-820");
+  await lp.waitForTimeout(600);
+  await lp.screenshot({ path: `${OUT}/alat-tembakan-820.png` });
+  await counts.getByRole("button", { name: "Simpan" }).click();
+  await counts.waitFor({ state: "detached" });
+  await lp.getByText(/185 tembakan/).first().waitFor();
+  const after = await main(lp);
+  flow.push(["ENG-03: the counts come later, one area at a time; the confirmed number is kept with the line", { line: /Ketiak kanan: 810 nm, 41 J\/cm2, spot 12 mm, 185 tembakan/.test(after), kept: /energi 41 J\/cm² sudah dicek, sesi lalu 13 J\/cm²/.test(after), rest: await lp.getByRole("button", { name: /^Isi Tembakan/ }).count() === 1 }]);
+  await layouts(lp, diode, "alat-berjalan");
+  await lp.setViewportSize({ width: 820, height: 1180 });
+  await lp.screenshot({ path: `${OUT}/alat-berjalan-820.png`, fullPage: true });
+  await las.c.close();
 
   // A doctor (TOTP) reads the room; the front office does not.
   const doc = await open("doc2", true, "203.0.113.166");

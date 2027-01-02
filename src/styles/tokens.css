@@ -83,6 +83,8 @@
   --t-arrive: 0.2s; /* a page or a changed part fades in */
   --t-wash: 1.4s; /* the green receipt behind a row */
   --t-hold: 1600ms; /* a result cannot be pressed for this long: time, not motion */
+  --t-pose: 0.32s; /* sign-in reception arms, head and eyes; never blocks form work */
+  --t-door: 0.45s; /* sign-in reception entrance doors and gentle head shake */
   /* Names from before the layer. */
   --ease-sheet: var(--spring);
   --dur-sheet: var(--t-sheet);

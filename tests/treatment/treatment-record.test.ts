@@ -282,7 +282,7 @@ describe("the record of a treatment", () => {
     const { requestId } = await as(NUR, (db) => requestMaterials(db, key(), { visitId: s.v, roomDepotId: ROOMDEP, planItemId: s.items[0], lines: [{ itemId: gel, quantity: "10" }] }));
     await as(PH, (db) => issueMaterials(db, key(), requestId, { fromDepotId: G1 }));
     const { executionId: e } = await start(NUR, s.v, { planItemId: s.items[0], materialRequestId: requestId, assistantId: TH.staffId });
-    const dev = (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'laser', 'Laser Catatan') returning id`, [A.tenantId, A.b1])).rows[0].id as string;
+    const dev = (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'facial_machine', 'Laser Catatan') returning id`, [A.tenantId, A.b1])).rows[0].id as string;
     await as(NUR, (db) => recordDeviceLine(db, key(), e, { deviceId: dev, area: "Pipi", settings: "10 J" }));
     await as(NUR, (db) => finishTreatment(db, key(), e, { outcome: "completed", materials: { [requestId]: [{ itemId: gel, quantity: "7" }] } }));
     await as(NUR, (db) => signNote(db, key(), e, NOTE, STEP));

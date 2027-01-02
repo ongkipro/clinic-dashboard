@@ -4733,6 +4733,13 @@
       "when": 1798100677000,
       "tag": "0677_drawer_choice",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1798100678000,
+      "tag": "0678_device_strength",
+      "breakpoints": true
     }
   ]
 }

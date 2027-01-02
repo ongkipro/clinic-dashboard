@@ -64,7 +64,8 @@ async function Body({ searchParams }: { searchParams: Promise<Q> }) {
       <PrintPreview title="Sebelum dipasang" items={[`Hanya nama ${who} dan jam ${patients ? "praktiknya" : "kerjanya"} yang tercetak. Cuti dan alasannya tidak ikut.`, `${patients ? "Dokter" : "Staf"} yang cuti tertulis ${off} pada hari itu.`, !patients && "Untuk ruang staf, bukan untuk pasien.", "Cetak lagi bila jadwal minggu ini berubah.", SAVE_PDF]}>
       <PrintDocument clinic={p.clinic} branch={p.branch.name} address={p.branch.address} title={`${title}, ${range}`} printedBy={p.printedBy} printedAt={now}>
         <p className="text-xs text-muted-foreground @t3/page:hidden print:hidden">Geser tabel ke samping untuk melihat hari lain.</p>
-        <div role="region" aria-label={`Tabel ${patients ? "jadwal praktik dokter" : `jadwal kerja ${who}`}`} tabIndex={0} className="min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring print:overflow-visible">
+        {/* seven days with a break in each fit beside the names on the screen; paper keeps its own 10 pt, in lower rows, so eighteen nurses stay on one sheet; "!": print.css stands outside the layers */}
+        <div role="region" aria-label={`Tabel ${patients ? "jadwal praktik dokter" : `jadwal kerja ${who}`}`} tabIndex={0} className="min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring print:overflow-visible not-print:[&_table]:text-[0.75rem]! [&_:is(th,td)]:px-[4px]! print:[&_:is(th,td)]:py-[3px]!">
         <table>
           <thead>
             <tr><th scope="col">{patients ? "Dokter" : "Nama"}</th>{p.days.map((d) => <th key={d} scope="col">{day(d, { weekday: "long" })}<br />{day(d, { day: "numeric", month: "short" })}</th>)}</tr>

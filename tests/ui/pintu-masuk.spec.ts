@@ -169,6 +169,8 @@ async function run() {
       await p.goto(`${BASE}/masuk`);
       await signIn(p, "fin");
       await p.waitForURL(`${BASE}/verifikasi`);
+      await p.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "email");
+      await p.screenshot({ path: `${OUT}/verifikasi-390.png` });
       await p.getByRole("button", { name: "Pakai kode cadangan" }).click();
       await p.getByLabel("Kode cadangan").fill("aaaaa-aaaaa");
       await p.keyboard.press("Enter");
@@ -225,6 +227,8 @@ async function run() {
       await q.getByLabel("Kode 6 digit").fill(totp(secret));
       await q.keyboard.press("Enter");
       await alert(q, "Kode tidak cocok.");
+      flow.push(["the reception answers the code page too", (await q.locator("[data-pose]").getAttribute("data-pose")) === "refused"]);
+      await q.screenshot({ path: `${OUT}/verifikasi-salah-1440.png` });
       flow.push(["the old authenticator is dead", true]);
       await q.context().clearCookies();
       await q.getByLabel("Kode 6 digit").fill(totp(fresh));
@@ -326,7 +330,270 @@ async function run() {
       await p.context().close();
     }
 
-    // 8. Layout: five widths, 200 % text, and a phone with little height.
+    // 8. The reception answers: states, covering hands, reduced motion, folded 390x480, touch label gaps, keyboard skip.
+    {
+      const moodOf = (page: P) => page.locator("[data-pose]").getAttribute("data-pose");
+      const armOverlap = (page: P) =>
+        page.evaluate(() => {
+          const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          const eyes = document.querySelector("[data-part='eyes']")!.getBoundingClientRect();
+          const armL = document.querySelector("[data-part='armL']")!.getBoundingClientRect();
+          const armR = document.querySelector("[data-part='armR']")!.getBoundingClientRect();
+          return { left: hit(armL, eyes), right: hit(armR, eyes) };
+        });
+
+      const p = await open();
+      await p.goto(`${BASE}/masuk`);
+      await p.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "email");
+      const inEmail = await armOverlap(p);
+      flow.push(["the reception answers: autofocus opens in email with hands down", !inEmail.left && !inEmail.right]);
+
+      // Clicking outside the form returns to idle.
+      await p.getByRole("heading", { name: "Masuk", exact: true }).click();
+      flow.push(["the reception answers: leaving the form sets idle", (await moodOf(p)) === "idle"]);
+
+      // Idle: the eyes follow the pointer. A press on the lamp is play: it lights and takes no focus.
+      const gaze = () => p.locator("[data-pose]").evaluate((el: HTMLElement) => Number(el.style.getPropertyValue("--gx")));
+      await p.mouse.move(5, 500);
+      await p.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-pose]")!.style.getPropertyValue("--gx")) < 0);
+      const left = await gaze();
+      await p.mouse.move(1400, 500);
+      await p.waitForFunction(() => Number(document.querySelector<HTMLElement>("[data-pose]")!.style.getPropertyValue("--gx")) > 0);
+      flow.push(["the reception answers: the gaze follows the pointer", left < 0 && (await gaze()) > 0]);
+      const lamp = p.locator("[data-play=lamp] path").first();
+      await lamp.click();
+      flow.push(["the reception answers: a press lights the lamp and takes no focus", (await p.locator("[data-play=lamp]").getAttribute("data-on")) !== null && (await active(p)) === null]);
+
+      // Password focus brings both hands over the eyes; eye toggle switches shown and password both ways.
+      await p.getByLabel("Kata sandi", { exact: true }).focus();
+      await p.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "password");
+      await p.waitForFunction(() => {
+        const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const eyes = document.querySelector("[data-part='eyes']")!.getBoundingClientRect();
+        const armL = document.querySelector("[data-part='armL']")!.getBoundingClientRect();
+        const armR = document.querySelector("[data-part='armR']")!.getBoundingClientRect();
+        return hit(armL, eyes) && hit(armR, eyes);
+      });
+      flow.push(["the reception answers: password covers the eyes", true]);
+
+      await p.getByRole("button", { name: "Tampilkan karakter" }).click();
+      flow.push(["the reception answers: showing password sets shown", (await moodOf(p)) === "shown"]);
+      await p.getByRole("button", { name: "Sembunyikan karakter" }).click();
+      flow.push(["the reception answers: hiding password returns to password", (await moodOf(p)) === "password"]);
+
+      // Back to email drops the hands clear of the eyes.
+      await p.getByLabel("Email").focus();
+      await p.waitForFunction(() => {
+        const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const eyes = document.querySelector("[data-part='eyes']")!.getBoundingClientRect();
+        const armL = document.querySelector("[data-part='armL']")!.getBoundingClientRect();
+        const armR = document.querySelector("[data-part='armR']")!.getBoundingClientRect();
+        return !hit(armL, eyes) && !hit(armR, eyes);
+      });
+      flow.push(["the reception answers: email keeps hands off the eyes", (await moodOf(p)) === "email"]);
+
+      // Tab never enters the decorative drawing.
+      let enteredArt = false;
+      for (let i = 0; i < 20; i++) {
+        await p.keyboard.press("Tab");
+        if (await p.evaluate(() => Boolean(document.activeElement?.closest("[data-pose]")))) enteredArt = true;
+      }
+      flow.push(["the reception answers: Tab never enters the drawing", !enteredArt]);
+
+      // Sending while request is delayed, then refused twice on wrong password.
+      let releaseSend: (() => void) | undefined;
+      const sendGate = new Promise<void>((resolve) => { releaseSend = resolve; });
+      await p.route("**/api/auth/sign-in/email", async (route: P) => {
+        await sendGate;
+        await route.continue();
+      });
+      await p.getByLabel("Email").fill(seed.people.fo2.email);
+      await p.getByLabel("Kata sandi", { exact: true }).fill("salah pertama kata sandi");
+      await p.getByRole("button", { name: "Masuk", exact: true }).click();
+      await p.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "sending");
+      flow.push(["the reception answers: sending while sign-in waits", true]);
+      releaseSend?.();
+      await alert(p, "Email atau kata sandi salah.");
+      await p.unroute("**/api/auth/sign-in/email");
+      await p.waitForFunction(() => (document.querySelector("[name=password]") as HTMLInputElement).value === "");
+      flow.push(["the reception answers: first refusal holds refused with focus on password", (await moodOf(p)) === "refused" && (await active(p)) === "password"]);
+
+      await p.getByLabel("Kata sandi", { exact: true }).fill("salah kedua kata sandi");
+      flow.push(["the reception answers: next input clears refused to password", (await moodOf(p)) === "password"]);
+      await p.keyboard.press("Enter");
+      await alert(p, "Email atau kata sandi salah.");
+      await p.waitForFunction(() => (document.querySelector("[name=password]") as HTMLInputElement).value === "");
+      flow.push(["the reception answers: second refusal holds refused again", (await moodOf(p)) === "refused" && (await active(p)) === "password"]);
+      await p.context().close();
+
+      // Accepted state with navigation held by a route.
+      const acc = await open();
+      const heldNav: Array<() => void> = [];
+      await acc.route("**/*", async (route: P) => {
+        const req = route.request();
+        const path = new URL(req.url()).pathname;
+        if (req.resourceType() === "document" && path !== "/masuk") {
+          await new Promise<void>((resolve) => { heldNav.push(resolve); });
+          return route.abort().catch(() => {});
+        }
+        return route.continue();
+      });
+      await acc.goto(`${BASE}/masuk`);
+      await signIn(acc, "fo2");
+      await acc.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "accepted");
+      flow.push(["the reception answers: accepted set before navigation", true]);
+      for (const release of heldNav) release();
+      await acc.unroute("**/*");
+      await acc.context().close();
+
+      // Reduced motion: poses stand in place immediately with zero running animations.
+      const red = await open({ reducedMotion: "reduce" });
+      const runningAnimations = () =>
+        red.evaluate(() => document.querySelector("[data-pose]")!.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length);
+      await red.goto(`${BASE}/masuk`);
+      await red.waitForFunction(() => document.querySelector("[data-pose]")?.getAttribute("data-pose") === "email");
+      const redEmail = await armOverlap(red);
+      const redEmailAnim = await runningAnimations();
+      await red.getByLabel("Kata sandi", { exact: true }).focus();
+      const redPass = await armOverlap(red);
+      const redPassAnim = await runningAnimations();
+      await red.getByRole("button", { name: "Tampilkan karakter" }).click();
+      const redShownAnim = await runningAnimations();
+      flow.push([
+        "the reception answers: reduced motion keeps poses with no running animation",
+        !redEmail.left && !redEmail.right && redPass.left && redPass.right && (await moodOf(red)) === "shown" && redEmailAnim === 0 && redPassAnim === 0 && redShownAnim === 0,
+      ]);
+      await red.context().close();
+
+      // 390x480 touch context: folded band shows the head, fields and button fit in view, and label gaps are equal.
+      const low = await open({ viewport: { width: 390, height: 480 }, hasTouch: true, isMobile: true });
+      await low.goto(`${BASE}/masuk`);
+      const fit = await low.evaluate(() => {
+        const email = document.querySelector<HTMLInputElement>("[name=email]")!;
+        const pass = document.querySelector<HTMLInputElement>("[name=password]")!;
+        const btn = document.querySelector<HTMLButtonElement>("button[type=submit]")!;
+        const head = document.querySelector("[data-part='head']")!.getBoundingClientRect();
+        const side = document.querySelector("main")!.firstElementChild!.getBoundingClientRect();
+        const eR = email.getBoundingClientRect();
+        const pR = pass.getBoundingClientRect();
+        const bR = btn.getBoundingClientRect();
+        const eGap = eR.top - email.labels![0]!.getBoundingClientRect().bottom;
+        const pGap = pR.top - pass.labels![0]!.getBoundingClientRect().bottom;
+        const link = document.querySelector<HTMLElement>("a[href*='bantuan']")!;
+        const lR = link.getBoundingClientRect();
+        const after = getComputedStyle(link, "::after");
+        const px = (v: string) => (v.endsWith("px") ? parseFloat(v) : 0);
+        const hitTop = lR.top + px(after.top);
+        const hitBottom = lR.bottom - px(after.bottom);
+        return {
+          inView: eR.top >= 0 && eR.bottom <= innerHeight && pR.top >= 0 && pR.bottom <= innerHeight && bR.top >= 0 && bR.bottom <= innerHeight,
+          headVisible: head.width > 0 && head.height > 0 && head.top >= 0 && head.bottom <= side.bottom + 2 && head.left >= 0 && head.right <= innerWidth,
+          coarse: matchMedia("(pointer: coarse)").matches,
+          equalGaps: Math.abs(eGap - pGap) <= 1,
+          linkTargetOk: Math.round(hitBottom - hitTop) >= 44 && hitTop >= eR.bottom - 0.5 && hitBottom <= pR.top + 0.5,
+        };
+      });
+      flow.push(["the reception answers: 390x480 shows fields, button and head in the folded band", fit.inView && fit.headVisible]);
+      flow.push(["the reception answers: touch context keeps equal label gaps and 44 px help target without covering fields", fit.coarse && fit.equalGaps && fit.linkTargetOk]);
+      await low.context().close();
+
+      const pose = (page: P, word: string) => page.waitForFunction((w: string) => document.querySelector("[data-pose]")?.getAttribute("data-pose") === w, word, { timeout: 3_000 }).then(() => true, () => false);
+
+      // Safari gives a pressed button no focus and takes it from the field. Played here after the page's own handlers have run.
+      const saf = await open();
+      await saf.goto(`${BASE}/masuk`);
+      await pose(saf, "email");
+      await saf.evaluate(() => window.addEventListener("mousedown", (e) => {
+        if (e.defaultPrevented || !(e.target as Element).closest("button")) return;
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur();
+      }));
+      const eye = saf.locator("[aria-pressed]");
+      await saf.getByLabel("Kata sandi", { exact: true }).focus();
+      await eye.click();
+      flow.push(["the reception answers in Safari: the eye button peeks and the field keeps the focus", (await pose(saf, "shown")) && (await active(saf)) === "password"]);
+      await saf.getByRole("heading", { name: "Masuk", exact: true }).click();
+      flow.push(["the reception answers in Safari: leaving the form ends the peek", await pose(saf, "idle")]);
+      await eye.click();
+      await saf.waitForTimeout(300);
+      flow.push(["the reception answers in Safari: the eye button without a field in focus opens no keyboard and holds no pose", (await pose(saf, "idle")) && (await active(saf)) === null]);
+
+      // A press on the bell or the plant takes the focus from the field; the movement still plays to its end.
+      for (const [part, name] of [["bell", "bell-play"], ["plant", "plant-sway"]]) {
+        await saf.getByLabel("Email").focus();
+        await pose(saf, "email");
+        await saf.evaluate(() => {
+          const w = window as unknown as { ended: string[] };
+          w.ended = [];
+          document.addEventListener("animationend", (e) => w.ended.push(e.animationName));
+        });
+        await saf.locator(`[data-play=${part}] rect`).first().click(); // the foot of the bell, the rim of the pot: nothing lies over them
+        flow.push([`the reception answers: the ${part} plays to its end when the press leaves a field`, (await pose(saf, "idle")) && (await saf.waitForFunction((n: string) => (window as unknown as { ended: string[] }).ended.some((x) => x.includes(n)), name, { timeout: 2_000 }).then(() => true, () => false))]);
+      }
+      await saf.context().close();
+
+      // A right password that still owes the code: nobody is in yet, so the doors stay closed.
+      const owes = await open();
+      await owes.route("**/api/auth/sign-in/email", (route: P) => route.fulfill({ status: 200, contentType: "application/json", body: '{"twoFactorRedirect":true}' }));
+      const poses: string[] = []; // told by the page itself: a page that is leaving answers no questions
+      await owes.exposeFunction("sayPose", (word: string) => void poses.push(word));
+      await owes.addInitScript(() => new MutationObserver((all) => {
+        for (const m of all) (window as unknown as { sayPose: (w: string) => void }).sayPose((m.target as Element).getAttribute("data-pose") ?? "");
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-pose"] }));
+      let onTheWay: () => void = () => undefined;
+      const leaving = new Promise<void>((resolve) => { onTheWay = resolve; });
+      await owes.route("**/verifikasi", () => onTheWay()); // never answered: the page stays while it waits
+      await owes.goto(`${BASE}/masuk`);
+      await signIn(owes, "fo2");
+      await leaving;
+      await owes.waitForTimeout(300);
+      flow.push(["the reception answers: the doors stay closed while the code is owed", poses.at(-1) === "sending" && !poses.includes("accepted")]);
+      await owes.context().close();
+
+      // iOS lays the keyboard over the page: only the visual viewport gets lower.
+      const keyboard = (page: P, height: number) => page.evaluate((h: number) => {
+        Object.defineProperty(window.visualViewport, "height", { configurable: true, get: () => h });
+        window.visualViewport!.dispatchEvent(new Event("resize"));
+      }, height);
+      for (const [width, height, free] of [[768, 1024, 640], [820, 1180, 690], [390, 844, 480]]) {
+        const ios = await open({ viewport: { width, height }, hasTouch: true, isMobile: true });
+        await ios.goto(`${BASE}/masuk`);
+        await pose(ios, "email");
+        await keyboard(ios, free);
+        flow.push([`a keyboard over ${width}x${height} leaves the button in view`, await ios.getByRole("button", { name: "Masuk", exact: true }).evaluate((b: HTMLElement, h: number) => b.getBoundingClientRect().bottom <= h, free)]);
+        if (width === 390) {
+          // Forced colours and print have no drawing: a long clinic name gets the height it needs, also over a keyboard.
+          await ios.evaluate(() => { document.querySelector("main p span:last-child")!.innerHTML = "Klinik Kecantikan Anggrek Nusantara Estetika Cabang Utama<small>memakai KlinikMu</small>"; });
+          const whole = () => ios.evaluate(() => {
+            const side = document.querySelector("main")!.firstElementChild!.getBoundingClientRect();
+            const mark = document.querySelector("main p")!.getBoundingClientRect();
+            return document.querySelector("[data-low]") !== null && mark.top >= side.top && mark.bottom <= side.bottom;
+          });
+          await ios.emulateMedia({ forcedColors: "active" });
+          const forced = await whole();
+          await ios.emulateMedia({ forcedColors: "none", media: "print" });
+          flow.push(["forced colours and print show a long clinic name whole over a keyboard", forced && (await whole())]);
+        } else await ios.screenshot({ path: `${OUT}/masuk-papan-ketik-${width}.png` });
+        await ios.context().close();
+      }
+
+      // 200 % text on a phone: the hint in the password field is not cut.
+      for (const width of [320, 360, 390]) {
+        const big = await open({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+        await big.goto(`${BASE}/masuk`);
+        flow.push([`200 % text at ${width}: the hint of the password fits its field`, await big.evaluate(() => {
+          document.documentElement.style.fontSize = "200%";
+          const input = document.querySelector<HTMLInputElement>("[name=password]")!;
+          const box = getComputedStyle(input);
+          const pen = document.createElement("canvas").getContext("2d")!;
+          pen.font = `${getComputedStyle(input, "::placeholder").fontSize} ${box.fontFamily}`;
+          return pen.measureText(input.placeholder).width <= input.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+        })]);
+        await big.context().close();
+      }
+    }
+
+    // 9. Layout: five widths, 200 % text, and a phone with little height.
     const p = await open();
     const screens = { masuk: `${BASE}/masuk`, bantuan: `${BASE}/masuk/bantuan`, "konsol-masuk": `${VENDOR}/vendor/masuk`, "konsol-bantuan": `${VENDOR}/vendor/masuk/bantuan` };
     for (const [name, url] of Object.entries(screens)) {
@@ -349,6 +616,10 @@ async function run() {
     flow.push(["a low phone shows the button without scrolling", await p.getByRole("button", { name: "Masuk", exact: true }).evaluate((b: HTMLElement) => b.getBoundingClientRect().bottom <= innerHeight)]);
     await p.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await p.screenshot({ path: `${OUT}/masuk-forced-390.png` });
+    const art = () => p.locator("[data-pose] svg").evaluate((el: Element) => getComputedStyle(el).display);
+    const forced = await art();
+    await p.emulateMedia({ forcedColors: "none", media: "print" });
+    flow.push(["art leaves in forced colours and in print", forced === "none" && (await art()) === "none"]);
   } catch (e) {
     flow.push([`stopped: ${String(e).split("\n")[0].slice(0, 300)}`, false]);
     process.exitCode = 1;

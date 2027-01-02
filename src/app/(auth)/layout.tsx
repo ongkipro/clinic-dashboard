@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // The entry pages stand on the tinted frame; the browser bar continues it, and stays white beside the colour of a clinic.
 export async function generateViewport(): Promise<Viewport> {
-  return { themeColor: (await deviceLook()) ? "#FFFFFF" : "#F0FAFE" };
+  return { themeColor: (await deviceLook()) ? "#FFFFFF" : "#F0FAFE", interactiveWidget: "resizes-content" };
 }
 
 export default async function AuthLayout({ children }: { children: React.ReactNode }) {

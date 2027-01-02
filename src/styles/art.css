@@ -11,6 +11,7 @@
   --art-skin-1: #EDBE98;
   --art-skin-2: #CB9067;
   --art-skin-3: #A56C4B;
+  --art-glow: #FFE2A8; /* warm light only: sun, pendant lamp cone and lit night windows */
 }
 
 [data-art] {

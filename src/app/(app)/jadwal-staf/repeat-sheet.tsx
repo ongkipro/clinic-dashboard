@@ -13,40 +13,43 @@ import { SubmitButton } from "../../../components/ui/submit-button";
 import type { RenderedContext } from "../../../modules/org/context/context";
 import { repeatAction, type RepeatState } from "./actions";
 import { Conflicts } from "./conflicts";
-import { weekLabel } from "./labels";
+import { nf, weekLabel } from "./labels";
 import type { RepeatPlan } from "./repeat";
-import { addDays, REPEAT_WEEKS } from "./week-copy";
+import { addDays, REPEAT_WEEKS, willFill } from "./week-copy";
 
 const left = (w: RepeatPlan["weeks"][number]) => [
-  w.kept > 0 && `${w.kept} sudah terisi`, w.leave > 0 && `${w.leave} cuti atau izin`, w.closed > 0 && `${w.closed} libur cabang`, w.gone > 0 && `${w.gone} setelah hari kerja terakhir`,
+  w.clash > 0 && `${w.clash} bentrok`, w.kept > 0 && `${w.kept} sudah terisi`, w.leave > 0 && `${w.leave} cuti atau izin`, w.closed > 0 && `${w.closed} libur cabang`, w.gone > 0 && `${w.gone} setelah hari kerja terakhir`,
 ].filter(Boolean).join(" · ");
 
 function Outcome({ plan, ref }: { plan: RepeatPlan; ref: React.Ref<HTMLDivElement> }) {
+  // a clashing day is never filled, so it is not promised either
+  const clash = plan.weeks.reduce((n, w) => n + w.clash, 0);
+  const fills = willFill(plan);
   return (
     <div ref={ref} tabIndex={-1} role="group" aria-labelledby="repeat-total" aria-describedby={plan.clash.length > 0 ? "repeat-clash" : undefined} className="grid min-w-0 gap-3 outline-none" data-slot="repeat-plan">
       <div className="grid gap-1">
-        <h3 id="repeat-total" className="m-0 text-sm font-semibold">{plan.total > 0 ? `${plan.total} hari kerja akan diisi` : "Tidak ada hari kosong yang perlu diisi"}</h3>
+        <h3 id="repeat-total" className="m-0 text-sm font-semibold">{fills > 0 ? `${nf(fills)} hari kerja akan diisi` : clash > 0 ? "Semua hari kosong bentrok, jadi tidak ada yang bisa diisi" : "Tidak ada hari kosong yang perlu diisi"}</h3>
         {plan.weeks.some(left) && <p className="m-0 text-xs text-muted-foreground">Angka kecil: hari yang dibiarkan seperti sekarang.</p>}
       </div>
       <ul aria-label="Hasil per minggu" className="m-0 grid min-w-0 list-none divide-y divide-border rounded-lg border border-border p-0">
         {plan.weeks.map((w) => (
           <li key={w.week} className="grid min-w-0 gap-0.5 px-3 py-2 text-sm">
-            <span className="flex min-w-0 flex-wrap justify-between gap-x-3"><span className="tabular-nums">{weekLabel(w.week)}</span><span className="font-semibold tabular-nums">{`${w.copied} diisi`}</span></span>
+            <span className="flex min-w-0 flex-wrap justify-between gap-x-3"><span className="tabular-nums">{weekLabel(w.week)}</span><span className="font-semibold tabular-nums">{w.copied > w.clash ? `${nf(w.copied - w.clash)} akan diisi` : "Tidak ada yang diisi"}</span></span>
             {left(w) && <span className="text-xs text-muted-foreground tabular-nums">{left(w)}</span>}
           </li>
         ))}
       </ul>
       {plan.clash.length > 0 && (
         <div className="grid min-w-0 gap-2 text-sm">
-          <p id="repeat-clash" className="m-0 font-semibold text-warning">{`${plan.clash.length} hari bentrok dengan cabang lain`}</p>
-          {/* every one of them: the tick below agrees to these days */}
+          <p id="repeat-clash" className="m-0 font-semibold text-warning">{`${clash} hari bentrok dengan cabang lain`}</p>
+          {/* every one of them: the tick below agrees to these days; no tick when nothing else is left to fill */}
           <ul aria-label="Hari yang bentrok" tabIndex={0} className="m-0 grid max-h-56 min-w-0 gap-1 overflow-y-auto pl-5 focus-visible:outline-2 focus-visible:outline-ring">
             {plan.clash.map((t) => <li key={t} className="[overflow-wrap:anywhere]">{t}</li>)}
           </ul>
-          <label className="flex min-h-[var(--target)] min-w-0 cursor-pointer items-center gap-2">
+          {fills > 0 && <label className="flex min-h-[var(--target)] min-w-0 cursor-pointer items-center gap-2">
             <input type="checkbox" name="lewati" value={plan.left} className="size-4 shrink-0 accent-primary" />
             <span className="min-w-0 [overflow-wrap:anywhere]">Biarkan hari yang bentrok kosong, isi yang lain</span>
-          </label>
+          </label>}
         </div>
       )}
     </div>
@@ -81,10 +84,11 @@ function RepeatForm({ ctx, branch, staff, ...p }: Props) {
   const fresh = state.of === `${week}|${pair}|${to}`; // an answer belongs to the inputs it was made for
   const plan = fresh ? state.plan : undefined;
   const outcome = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null);
-  // The pressed button makes way for another one, so the focus goes to what it brought. A refusal beside a plan keeps its button and is an alert.
-  useEffect(() => { if (state.n && !(state.error && state.plan)) (outcome.current ?? answer.current)?.focus(); }, [state]);
+  const fills = plan ? willFill(plan) : 0;
+  // The pressed button makes way for another one, so the focus goes to what it brought. A refusal beside a plan that can be saved keeps its button and is an alert.
+  useEffect(() => { if (state.n && !(state.error && state.plan && willFill(state.plan) > 0)) (outcome.current ?? answer.current)?.focus(); }, [state]);
   return (
-    <form action={act} aria-label="Ulangi jadwal" className="grid min-w-0 content-start gap-4">
+    <form action={act} aria-label="Ulangi jadwal" className="group/repeat grid min-w-0 content-start gap-4">
       <ContextFields ctx={ctx} />
       <input type="hidden" name="branch" value={branch} />
       <input type="hidden" name="week" value={week} />
@@ -102,7 +106,9 @@ function RepeatForm({ ctx, branch, staff, ...p }: Props) {
       </div>
       {plan && <Outcome key={plan.seen + plan.left} plan={plan} ref={outcome} />}
       <SheetButtons>
-        {plan && plan.total > 0
+        {/* the box itself can be out of sight above; the form reads it, so a list that is drawn again asks again */}
+        {plan && fills > 0 && plan.clash.length > 0 && <p data-slot="clash-first" className="m-0 hidden text-sm text-warning group-has-[[name=lewati]:not(:checked)]/repeat:block">Centang dulu kotak bentrok di atas.</p>}
+        {fills > 0
           ? <SubmitButton key="simpan" size="lg" name="langkah" value="simpan" aria-disabled={pending}>Simpan Semua Minggu</SubmitButton>
           : <SubmitButton key="lihat" size="lg" name="langkah" value="lihat" pendingLabel="Menghitung…" aria-disabled={pending}>Lihat Hasilnya</SubmitButton>}
       </SheetButtons>

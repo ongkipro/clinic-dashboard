@@ -16,13 +16,16 @@ import { openAppPool } from "../../../src/db/rls/pool";
 import { issueKasirInvoice, openKasirInvoice, receivePayment } from "../../../src/modules/cashier/kasir/kasir";
 import { publish } from "../../../src/modules/catalog/catalog";
 import { captureConsent, consentText } from "../../../src/modules/clinical/consent/consent";
-import { addPlanItem, createPlan, openExam } from "../../../src/modules/clinical/exam/exam";
+import { addPlanItem, createPlan, openExam, type SafetyAnswers, saveAnswers } from "../../../src/modules/clinical/exam/exam";
 import { signRecord } from "../../../src/modules/clinical/records/records";
 import { createDepot } from "../../../src/modules/inventory/depots/depots";
 import { issueMaterials, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
 import { confirmSelection } from "../../../src/modules/pharmacy/pharmacy";
 import { assignBranch, assignRole, createMembership, resolveContext, roleSource } from "../../../src/modules/org/identity";
+import { recordDeviceLines } from "../../../src/modules/safety/delegation";
+import { finishTreatment, startTreatment } from "../../../src/modules/treatment/treatment";
+import { addSpot, recordSpot } from "../../../src/modules/treatment/test-spots";
 import { createHarness, testPool } from "../../rls/harness";
 import { png } from "../../support/png";
 
@@ -75,20 +78,24 @@ it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
   };
   const facial = await svc("UI-FAC", "Facial Hidrasi", "facial", [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "performs" }]);
   const filler = await svc("UI-FIL", "Filler Bibir", "filler", [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "assists" }]);
+  // ENG-03, ENG-05: a laser the nurse may do, with last month's session on the same machine.
+  const laser = await svc("UI-LAS", "Laser Rambut", "laser_non_ablative", [{ role: "doctor", mode: "performs" }, { role: "nurse", mode: "supervised" }]);
+  const diode = (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'laser', 'Diode 1') returning id`, [t, b1])).rows[0].id as string;
   const gelCat = (await as("own", (db) => publish(db, { kind: "material", code: "UI-GEL" }, { name: "Gel Pendingin", tax_category: "taxable_goods", tax_basis: "Barang", normal_price: 1_000 } as never, "Bahan"))).itemId;
   const gel = (await as("ph", (db) => saveItem(db, k(), null, { catalogItemId: gelCat, unit: "ml", storage: "ruang", highValue: false, active: true }))).itemId;
   const room = (await h.admin.query(`insert into rooms (tenant_id, branch_id, name, kind) values ($1, $2, 'Ruang Tindakan 1', 'treatment') returning id`, [t, b1])).rows[0].id as string;
   const depot = (await as("ph", (db) => createDepot(db, k(), { branchId: null, name: "Depot Ruang 1", kind: "ruang", roomId: room }))).depotId;
   const gudang = (await h.admin.query(`select id from depots where branch_id = $1 and is_default`, [b1])).rows[0].id as string;
   await as("ph", (db) => receiveStock(db, k(), null, { itemId: gel, batchNo: "GEL-1", expiry: day(200), quantity: "500", reason: "stok_awal" }));
-  const visit = async (name: string, items: string[], sign: boolean) => {
+  const visit = async (name: string, items: string[], sign: boolean, o: { pid?: string; told?: SafetyAnswers } = {}) => {
     const id = crypto.randomUUID().replace(/-/g, "");
-    const pid = (await h.admin.query(
+    const pid = o.pid ?? (await h.admin.query(
       `insert into patients (tenant_id, mrn, full_name, birth_date, sex, identity_type, identity_enc, identity_bidx, religion, occupation, education, marital_status, registered_branch_id, created_by, created_as)
        values ($1, 'RM-' || (1000000000000 + floor(random() * 8999999999999))::bigint::text, $2, '1992-03-14', 'female', 'nik', $4, $5, 'islam', 'Karyawan', 's1', 'kawin', $3, $6, 'fo_cashier') returning id`,
       [t, name, b1, `v1.1.${id}.${id}.${id}`, (id + id).slice(0, 43), people.fo.staffId])).rows[0].id as string;
     const v = (await h.admin.query(`insert into visits (tenant_id, branch_id, patient_id, kind, checked_in_by) values ($1, $2, $3, 'walk_in', $4) returning id`, [t, b1, pid, people.fo.staffId])).rows[0].id as string;
     const { examId } = await as("doc", (db) => openExam(db, k(), v));
+    if (o.told) await as("doc", (db) => saveAnswers(db, k(), examId, o.told!));
     const { planId } = await as("doc", (db) => createPlan(db, k(), examId, "Program Kulit", "Kondisi uji"));
     const ids: string[] = [];
     for (const ver of items) ids.push((await as("doc", (db) => addPlanItem(db, k(), examId, planId, { stage: 1, catalog_version_id: ver, qty: 1 }))).itemId);
@@ -104,7 +111,7 @@ it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
       const amount = 500_000 * items.length;
       await as("fo", (db) => receivePayment(db, k(), invoiceId, [{ method: "cash", amount, cashTendered: amount }]));
     }
-    return { v, items: ids };
+    return { v, items: ids, pid };
   };
   const a = await visit("Ayu Lestari", [facial], true);
   const req = (await as("nur", (db) => requestMaterials(db, k(), { visitId: a.v, roomDepotId: depot, planItemId: a.items[0], lines: [{ itemId: gel, quantity: "10" }] }))).requestId;
@@ -114,8 +121,16 @@ it("seeds the T-064 browser check", { timeout: 300_000 }, async () => {
   const reqB = (await as("nur", (db) => requestMaterials(db, k(), { visitId: b.v, roomDepotId: depot, planItemId: b.items[0], lines: [{ itemId: gel, quantity: "5" }] }))).requestId;
   await as("ph", (db) => issueMaterials(db, k(), reqB, { fromDepotId: gudang }));
   const c = await visit("Citra Dewi", [facial], false);
+  const before = await visit("Dina Permata", [laser], true);
+  const { executionId } = await as("nur", (db) => startTreatment(db, k(), before.v, { planItemId: before.items[0], performerId: people.nur.staffId, supervisorId: people.doc.staffId, identityConfirmed: true }));
+  await as("nur", (db) => recordDeviceLines(db, k(), executionId, diode, [{ area: "Ketiak kanan", fields: { panjang_gelombang: "810", energi: "14", spot: "12", tembakan: "180" } }, { area: "Ketiak kiri", fields: { panjang_gelombang: "810", energi: "14", spot: "12", tembakan: "175" } }]));
+  await as("nur", (db) => finishTreatment(db, k(), executionId, { outcome: "completed" } as never));
+  await h.admin.query(`update visits set closed_at = clock_timestamp(), closed_by = $2 where id = $1`, [before.v, people.fo.staffId]);
+  const e = await visit("Dina Permata", [laser], true, { pid: before.pid, told: { sunburn: { a: "yes", note: "Kamis, di pantai" }, thick_scar: { a: "no" }, cold_sore: { a: "unknown" }, blood_thinner: { a: "yes", note: "aspirin" } } });
+  const { spotId } = await as("nur", (db) => addSpot(db, k(), e.v, { versionId: laser, deviceId: diode, area: "Lengan", fields: { panjang_gelombang: "810", energi: "12" }, lookOn: day(3) }));
+  await as("nur", (db) => recordSpot(db, k(), spotId, { result: "safe" }));
   await ownerPool.end();
-  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, visits: { a: a.v, b: b.v, c: c.v }, request: req, authUrl, appUrl, db: h.dbName }));
+  writeFileSync(`${out}/seed.json`, JSON.stringify({ password, people, tenantId: t, branches: { b1 }, visits: { a: a.v, b: b.v, c: c.v, e: e.v, before: before.v }, request: req, authUrl, appUrl, db: h.dbName }));
   await pool.end();
   await appPool.end();
 });

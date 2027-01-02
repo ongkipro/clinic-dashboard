@@ -1,0 +1,444 @@
+/* Interactive clinic reception drawing: colour mixes, time-of-day skies, mood poses and motion.
+   Uses only --art-* tokens, --surface, --t-pose, --t-door and --spring/--spring-snap.
+   All transitions and animations live under (prefers-reduced-motion: no-preference); nothing loops except global .work. */
+
+.svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.svg [data-play] {
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .svg [data-play] {
+    cursor: pointer;
+  }
+}
+
+.tall {
+  transform: translateY(-40px);
+}
+/* Hide upper wall decorations whenever the scene is cropped or on short windows. */
+@media (max-width: 1023px), (max-height: 759px) {
+  .tall {
+    display: none;
+  }
+}
+[data-low] .tall {
+  display: none;
+}
+/* The folded band of entry.module.css has room for the desk and the door only. */
+@media (max-width: 1023px) and (max-height: 559px), (min-width: 700px) and (max-width: 1023px) and (max-height: 699px) {
+  .waiting {
+    display: none;
+  }
+}
+[data-low] .waiting {
+  display: none;
+}
+
+/* Surface mixes derived solely from --art-* and --surface tokens. */
+.floor {
+  fill: color-mix(in srgb, var(--art-soft) 52%, var(--surface));
+}
+.skirting {
+  fill: color-mix(in srgb, var(--art-soft) 35%, var(--surface));
+}
+.shadow {
+  fill: var(--art-main);
+  opacity: 0.14;
+}
+.softShadow {
+  fill: var(--art-main);
+  opacity: 0.1;
+}
+.niche {
+  fill: color-mix(in srgb, var(--art-soft) 68%, var(--surface));
+}
+.mirrorTint {
+  fill: color-mix(in srgb, var(--art-soft) 34%, var(--surface));
+}
+.chairInner {
+  fill: color-mix(in srgb, var(--art-mid) 36%, var(--art-soft));
+}
+.hijabFold {
+  fill: color-mix(in srgb, var(--art-mid) 74%, var(--art-main));
+}
+/* A tone lighter than the face, with the darker skin as its line, so that the hands stand out from it. */
+.hand,
+.finger {
+  fill: color-mix(in srgb, var(--art-skin-2) 62%, var(--art-skin-1));
+}
+.finger {
+  stroke: var(--art-skin-3);
+  stroke-width: 1;
+}
+.sleeve {
+  stroke: color-mix(in srgb, var(--art-main) 68%, var(--art-ink));
+  stroke-width: 1.5;
+}
+.deskUnder {
+  fill: var(--art-main);
+  opacity: 0.16;
+}
+.flute {
+  stroke: color-mix(in srgb, var(--art-mid) 55%, var(--art-soft));
+  stroke-linecap: butt;
+  stroke-width: 2;
+}
+.screenDim {
+  fill: color-mix(in srgb, var(--art-main) 22%, var(--art-ink));
+}
+.glass {
+  fill: color-mix(in srgb, var(--surface) 16%, transparent);
+}
+.roofs {
+  fill: color-mix(in srgb, var(--art-main) 34%, var(--art-mid));
+}
+.walkway {
+  fill: color-mix(in srgb, var(--art-soft) 72%, var(--surface));
+}
+.tree {
+  fill: color-mix(in srgb, var(--art-main) 78%, var(--art-mid));
+}
+.treeLight {
+  fill: var(--art-mid);
+}
+
+/* Skies: exactly one is shown by Stage's data-hour. */
+.skyPagi,
+.skySiang,
+.skySore,
+.skyMalam {
+  display: none;
+}
+[data-hour="pagi"] .skyPagi {
+  display: block;
+}
+[data-hour="siang"] .skySiang {
+  display: block;
+}
+[data-hour="sore"] .skySore {
+  display: block;
+}
+[data-hour="malam"] .skyMalam {
+  display: block;
+}
+
+[data-hour="pagi"] .sky {
+  fill: color-mix(in srgb, var(--art-soft) 46%, var(--surface));
+}
+.skyPagiBand {
+  fill: color-mix(in srgb, var(--art-glow) 46%, var(--surface));
+}
+[data-hour="siang"] .sky {
+  fill: color-mix(in srgb, var(--art-soft) 74%, var(--surface));
+}
+[data-hour="sore"] .sky {
+  fill: color-mix(in srgb, var(--art-mid) 45%, var(--surface));
+}
+.skySoreBand {
+  fill: color-mix(in srgb, var(--art-glow) 62%, var(--surface));
+}
+[data-hour="malam"] .sky {
+  fill: color-mix(in srgb, var(--art-main) 62%, var(--art-ink));
+}
+[data-hour="malam"] .roofs {
+  fill: color-mix(in srgb, var(--art-mid) 24%, var(--art-ink));
+}
+[data-hour="malam"] .tree {
+  fill: color-mix(in srgb, var(--art-main) 40%, var(--art-ink));
+}
+[data-hour="malam"] .treeLight {
+  fill: color-mix(in srgb, var(--art-main) 54%, var(--art-ink));
+}
+[data-hour="malam"] .walkway {
+  fill: color-mix(in srgb, var(--art-mid) 55%, var(--art-ink));
+}
+
+[data-hour="malam"] .handle {
+  fill: var(--art-mid);
+}
+
+/* Pendant lamp light cone: on in sore/malam and whenever data-on is set. */
+.lampCone {
+  pointer-events: none;
+  opacity: 0;
+}
+.lampBulb {
+  opacity: 0.92;
+}
+[data-hour="sore"] .lampCone {
+  opacity: 0.4;
+}
+[data-hour="malam"] .lampCone {
+  opacity: 0.55;
+}
+.svg:has([data-play="lamp"][data-on]) .lampCone {
+  opacity: 0.6;
+}
+[data-hour="sore"] .lampBulb,
+[data-hour="malam"] .lampBulb,
+[data-play="lamp"][data-on] .lampBulb {
+  fill: var(--art-glow);
+}
+
+/* Explicit transform boxes and origins for every moving SVG group. */
+.figure,
+.eyes,
+.browL,
+.browR {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.head {
+  transform-box: fill-box;
+  transform-origin: 50% 75%;
+}
+.lids {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  opacity: 0;
+}
+.armL {
+  transform-box: fill-box;
+  transform-origin: 15% 90%;
+  transform: translate(0, 118px);
+}
+.armR {
+  transform-box: fill-box;
+  transform-origin: 85% 90%;
+  transform: translate(0, 118px);
+}
+.doorL {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  transform: scaleX(1);
+}
+.doorR {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  transform: scaleX(1);
+}
+.doorLight {
+  pointer-events: none;
+  opacity: 0;
+}
+.bell,
+.plant {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.plantDepth,
+.lampDepth {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+.screenTilt {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: rotate(-3deg);
+}
+.screenWake {
+  opacity: 0;
+}
+.screenLines {
+  opacity: 1;
+}
+.screenWork {
+  display: none;
+}
+.screenWork :global(.work) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+
+.mouthSmile {
+  opacity: 1;
+}
+.mouthOops,
+.mouthOpen {
+  opacity: 0;
+}
+
+/* Pose: idle (follows pointer gaze --gx/--gy on fine hover desktop). */
+[data-pose="idle"] .eyes {
+  transform: translate(calc(var(--gx, 0) * 3px), calc(var(--gy, 0) * 2.5px));
+}
+[data-pose="idle"] .head {
+  transform: translate(calc(var(--gx, 0) * 2px), calc(var(--gy, 0) * 1.5px));
+}
+[data-pose="idle"] .plantDepth,
+[data-pose="idle"] .lampDepth {
+  transform: translate(calc(var(--gx, 0) * -1.6px), calc(var(--gy, 0) * -1px));
+}
+
+/* Pose: email (pupils toward the form via --fx/--fy, desk screen wakes, bell nods once). */
+[data-pose="email"] .eyes {
+  transform: translate(calc(var(--fx, 1) * 2.8px), calc(var(--fy, 0) * 2.4px));
+}
+[data-pose="email"] .head {
+  transform: translate(calc(var(--fx, 1) * 1.5px), calc(var(--fy, 0) * 1px)) rotate(calc(var(--fx, 1) * 2deg));
+}
+[data-pose="email"] .screenWake {
+  opacity: 1;
+}
+
+/* Pose: password (both hands up flat over the eyes, screen dim again, smile stays visible). */
+[data-pose="password"] .armL,
+[data-pose="password"] .armR {
+  transform: translate(0, 0);
+}
+[data-pose="password"] .eyes,
+[data-pose="password"] .head {
+  transform: translate(0, 0);
+}
+
+/* Pose: shown (right hand sinks ~26 units and turns slightly outward; right eye peeks, right brow lifts). */
+[data-pose="shown"] .armL {
+  transform: translate(0, 0);
+}
+[data-pose="shown"] .armR {
+  transform: translate(5px, 26px) rotate(9deg);
+}
+[data-pose="shown"] .browR {
+  transform: translateY(-3px) rotate(-6deg);
+}
+[data-pose="shown"] .eyes {
+  transform: translate(calc(var(--fx, 1) * 2px), calc(var(--fy, 0) * 1.6px));
+}
+
+/* Pose: sending (hands down, eyes on desk screen, turning ring via global .work). */
+[data-pose="sending"] .eyes {
+  transform: translate(2.6px, 2.2px);
+}
+[data-pose="sending"] .head {
+  transform: translate(1.5px, 1.5px) rotate(3deg);
+}
+[data-pose="sending"] .screenWake {
+  opacity: 1;
+}
+[data-pose="sending"] .screenLines {
+  opacity: 0;
+}
+[data-pose="sending"] .screenWork {
+  display: block;
+}
+
+/* Pose: refused (hands down, gentle shake, soft brows, friendly oops mouth, never angry or red). */
+[data-pose="refused"] .browL {
+  transform: translateY(1px) rotate(-6deg);
+}
+[data-pose="refused"] .browR {
+  transform: translateY(1px) rotate(6deg);
+}
+[data-pose="refused"] .lids {
+  opacity: 0.65;
+}
+[data-pose="refused"] .mouthSmile {
+  opacity: 0;
+}
+[data-pose="refused"] .mouthOops {
+  opacity: 1;
+}
+
+/* Pose: accepted (open smile, right hand waves beside head, glass doors open, light spills on floor). */
+[data-pose="accepted"] .armR {
+  transform: translate(3px, 2px) rotate(36deg);
+}
+[data-pose="accepted"] .head {
+  transform: translateY(-2px) rotate(-2deg);
+}
+[data-pose="accepted"] .browL,
+[data-pose="accepted"] .browR {
+  transform: translateY(-1.5px);
+}
+[data-pose="accepted"] .mouthSmile {
+  opacity: 0;
+}
+[data-pose="accepted"] .mouthOpen {
+  opacity: 1;
+}
+[data-pose="accepted"] .doorL,
+[data-pose="accepted"] .doorR {
+  transform: scaleX(0.1);
+}
+[data-pose="accepted"] .doorLight {
+  opacity: 0.68;
+}
+[data-pose="accepted"] .screenWake {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .armL,
+  .armR {
+    transition: transform var(--t-pose) var(--spring);
+  }
+  .head,
+  .eyes,
+  .browL,
+  .browR,
+  .plantDepth,
+  .lampDepth {
+    transition: transform var(--t-pose) var(--spring);
+  }
+  .doorL,
+  .doorR {
+    transition: transform var(--t-door) var(--spring);
+  }
+  .screenWake,
+  .screenLines,
+  .doorLight,
+  .lampCone,
+  .lids,
+  .mouthSmile,
+  .mouthOops,
+  .mouthOpen {
+    transition: opacity var(--t-pose) var(--spring);
+  }
+
+  [data-pose="email"] .bell {
+    animation: bell-nod 0.38s var(--spring-snap);
+  }
+  .bell[data-playing] {
+    animation: bell-play 0.38s var(--spring-snap);
+  }
+  .plant[data-playing] {
+    animation: plant-sway 0.45s var(--spring);
+  }
+  [data-pose="refused"] .head {
+    animation: head-shake var(--t-door) var(--spring);
+  }
+}
+
+@keyframes bell-nod {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-9deg) translateY(-2px); }
+  60% { transform: rotate(6deg) translateY(0); }
+  82% { transform: rotate(-3deg) translateY(0); }
+}
+
+@keyframes bell-play {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-9deg) translateY(-2px); }
+  60% { transform: rotate(6deg) translateY(0); }
+  82% { transform: rotate(-3deg) translateY(0); }
+}
+
+@keyframes plant-sway {
+  0%, 100% { transform: rotate(0deg); }
+  28% { transform: rotate(-4deg); }
+  62% { transform: rotate(2.6deg); }
+  84% { transform: rotate(-1.2deg); }
+}
+
+@keyframes head-shake {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg); }
+  52% { transform: rotate(6deg); }
+  80% { transform: rotate(-4deg); }
+}

@@ -60,6 +60,10 @@ export async function checkLife({ admin, summary, started, now }: Seeded): Promi
   expect(await n(`visits where tenant_id = $1 and closed_at is null`)).toBeGreaterThanOrEqual(15);
   expect(await n(`examinations where tenant_id = $1 and state = 'draft'`)).toBeGreaterThanOrEqual(2);
   expect(await n(`treatment_executions where tenant_id = $1 and state = 'started'`)).toBe(3); // two of today.ts, the running drip of every-state.ts
+  // ENG-03, ENG-05: the laser on the table at Kemang told the doctor about the sun, has no settings yet, and had this laser on this machine before.
+  expect(await n(`treatment_executions e join examinations x on x.tenant_id = e.tenant_id and x.visit_id = e.visit_id join visits v on v.id = e.visit_id where e.tenant_id = $1 and e.state = 'started' and x.safety_answers #>> '{sunburn,a}' = 'yes'
+    and not exists (select 1 from treatment_device_lines l where l.execution_id = e.id)
+    and exists (select 1 from treatment_device_lines l join treatment_executions o on o.id = l.execution_id join visits ov on ov.id = o.visit_id where ov.patient_id = v.patient_id and l.fields ? 'energi')`)).toBe(1);
   expect(await n(`appointments where tenant_id = $1 and ${local("starts_at")} > ${today}`)).toBeGreaterThanOrEqual(30);
   expect(await states("appointments")).toEqual(expect.arrayContaining(["arrived", "booked", "cancelled", "confirmed", "no_show", "rescheduled"]));
   expect(await n(`appointments where tenant_id = $1 and channel = 'online'`)).toBeGreaterThanOrEqual(1);

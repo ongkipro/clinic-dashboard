@@ -46,7 +46,7 @@ import { hasAuthenticator } from "../step-up";
 import { batchText, openVialLine, withChoice } from "../record-text";
 import { MinorNote } from "../../persetujuan-tindakan/minor-note";
 import { EarlyReason, IntervalNotes, loadIntervals } from "../intervals";
-import { Advice, Confirmed, DeviceDue, DeviceLines, FillerRescue, lettersOf, loadNotes, SameVisitOrder } from "../room-notes";
+import { Advice, Confirmed, DeviceDue, DeviceLines, FillerRescue, lettersOf, loadNotes, SameVisitOrder, ToldDoctor } from "../room-notes";
 import { loadPoints, TreatmentPoints } from "../points";
 import { DoctorOrder, LastTreatments, loadLast, loadSessionPhotos } from "../last-sessions";
 import { laterStage, mayBeAdded } from "../order";
@@ -327,6 +327,8 @@ async function Body({ params }: { params: Promise<{ visitId: string }> }) {
           )} />
         {!v.visit.closed && <Suspense fallback={<MedicinesLoading />}><CurrentMedicines visit={v.visit.id} patient={v.patient.id} /></Suspense>}
         </div>
+        {/* ENG-05: once for the visit and above the cards, so it is read before the machine is set, on the first screen of a tablet. */}
+        {!v.visit.closed && <ToldDoctor notes={notes} items={treatments.filter((i) => i.execution ? i.execution.state !== "finished" : !skipped(i) && !refused(i))} role={d.role} running={running.length > 0} />}
         {!v.visit.closed && <Suspense fallback={null}><PrevisitAnswersBox role={d.role} visit={v.visit.id} /></Suspense>}
         {!v.visit.closed && <MinorNote visit={v.visit.id} />}
         {!v.visit.closed && <Suspense fallback={null}><AboutPatient patient={v.patient.id} /></Suspense>}

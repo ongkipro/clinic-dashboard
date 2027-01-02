@@ -281,7 +281,7 @@ describe("written delegation (CLINICAL-31)", () => {
 
 describe("the device line (CLINICAL-22)", () => {
   it("one line per treatment with area and settings; the previous line only for the same device, treatment and patient; a correction is a new line", async () => {
-    const dev = async (label: string, branch = A.b1) => (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'laser', $3) returning id`, [A.tenantId, branch, label])).rows[0].id as string;
+    const dev = async (label: string, branch = A.b1) => (await h.admin.query(`insert into branch_devices (tenant_id, branch_id, device_type, label) values ($1, $2, 'facial_machine', $3) returning id`, [A.tenantId, branch, label])).rows[0].id as string;
     const d1 = await dev("Laser Kamar 1"); const d2 = await dev("Laser Kamar 2"); const far = await dev("Laser Cabang Lain", A.b2);
     await h.admin.query(`insert into device_schedules (tenant_id, branch_id, device_id, kind, interval_days, next_due_on, set_by) values ($1, $2, $3, 'calibration', 365, $4, $5)`, [A.tenantId, A.b1, d2, plus(today(), -3), MGR.staffId]);
     const s = await ready([laser]);

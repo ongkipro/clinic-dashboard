@@ -6,7 +6,7 @@
 import { cn } from "cn";
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useLayoutEffect, useRef, useState } from "react";
 import { ContextFields } from "../../../components/context-fields";
 import { PersonCell } from "../../../components/templates/person";
 import {
@@ -23,6 +23,7 @@ import { FREE, kindText, ShiftChips } from "./chips";
 import { Conflicts } from "./conflicts";
 import { CopyWeek } from "./copy-button";
 import { type Cover, coverOf, thin } from "./cover";
+import { pickDay, useShownDay } from "./picked-day";
 import { RepeatSheet } from "./repeat-sheet";
 import { dayLabel, firstRole, LEAVE_LABEL, ROLE_LABEL, rosterRows, SUDDEN, weekLabel } from "./labels";
 import { FormSelect, FormCombobox } from "../../../components/ui/form-select";
@@ -32,6 +33,7 @@ import { FormTimePicker } from "../../../components/ui/form-time";
 import { FormNotice } from "../../../components/ui/form-notice";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/popover";
 import { ABOVE_SAVE_BAR, SaveBar } from "../../../components/ui/save-bar";
+import { SearchInput } from "../../../components/ui/search-input";
 import { useUnsavedWhile } from "../../../components/ui/unsaved";
 import { affectedHref } from "../jadwal/janji-text";
 import { ConfirmSubmit } from "../kasir/confirm";
@@ -111,7 +113,7 @@ function Cell({ staff, date, v, was, changed, past, onLeave, brush, onChange }: 
           </div>
           {refused && <p role="alert" className="m-0 text-sm text-[var(--danger)]">{refused}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {!same(v, NONE) && <Button type="button" size="sm" variant="ghost" onClick={() => { setRefused(null); onChange(NONE); }}>Kosongkan</Button>}
+            {!same(v, NONE) && <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); onChange(NONE); }}>Kosongkan</Button>}
             <Button type="button" size="sm" onClick={take}>Pakai Jam Ini</Button>
           </div>
         </PopoverContent>
@@ -126,11 +128,13 @@ function Cell({ staff, date, v, was, changed, past, onLeave, brush, onChange }: 
 type Grid = {
   week: string; days: string[]; today: string; staff: Staff[]; all: Staff[]; shifts: ShiftRow[]; previous: ShiftRow[]; closures: Shut[]; leave: Leave[]; hours: Interval[];
   before: { leave: { staffId: string; from: string; to: string }[]; closures: Shut[]; planned: string[] }; title: React.ReactNode; print: React.ReactNode;
+  scope: string; // the branch and week a picked day belongs to (picked-day.tsx)
 };
+
 // all: everybody in the branch's roster, also while one role is shown (the count under the grid is of the branch); before: who was away and when it was closed the week before.
-export function WeekForm(p: Grid & { ctx: RenderedContext; branch: string }) {
+export function WeekForm(p: Grid & { ctx: RenderedContext; branch: string; start: string }) {
   const [state, act, pending] = useActionState<JadwalState, FormData>(saveWeekAction, {});
-  const [day, setDay] = useState(p.days.find((d) => d >= p.today) ?? p.days[0]); // here, so an answer (the key below) keeps the day shown on a phone
+  const day = useShownDay(p.scope, p.start);
   const [repeat, setRepeat] = useState(false);
   const ids = p.staff.map((s) => s.id);
   // What is repeated is a saved week: the one shown, or the one before it when this one is still empty (the way in from "terisi sampai").
@@ -142,7 +146,7 @@ export function WeekForm(p: Grid & { ctx: RenderedContext; branch: string }) {
         <input type="hidden" name="branch" value={p.branch} />
         <input type="hidden" name="week" value={p.week} />
         {p.staff.map((s) => <input key={s.id} type="hidden" name="staff" value={s.id} />)}
-        <Week {...p} state={state} pending={pending} day={day} setDay={setDay} repeat={source ? () => setRepeat(true) : undefined} />
+        <Week {...p} state={state} pending={pending} day={day} repeat={source ? () => setRepeat(true) : undefined} />
       </form>
       {source && p.days[6] >= p.today && <RepeatSheet ctx={p.ctx} branch={p.branch} week={source} before={source === p.week ? p.previous.some((r) => ids.includes(r.staffId)) : p.before.planned.some((id) => ids.includes(id))} staff={ids} open={repeat} onOpenChange={setRepeat} />}
     </>
@@ -154,24 +158,36 @@ const roleOf = (s: Staff) => s.roles.map((r) => ROLE_LABEL[r]).join(", ");
 const bracket = (s: Staff) => [...s.roles.map((r) => ROLE_LABEL[r]), "Beauty Consultant"].find((r) => s.name.toLowerCase().includes(`(${r.toLowerCase()}`));
 const at = (r: number, c: number) => ({ "--r": r, "--c": c }) as React.CSSProperties;
 const place = "@[52rem]:[grid-row:var(--r)] @[52rem]:[grid-column:var(--c)]";
-// JDW-09. A branch of a few people reads its grid at a glance, so the count starts above that.
+const COLUMNS = "@[52rem]:grid-cols-[minmax(9.5rem,1.9fr)_repeat(7,minmax(5.6rem,1fr))]";
+// The hours and the days stay in reach while a long list scrolls, where they leave room for it: not in a low window and not with large text (the widths are
+// in rem, so they grow with the text).
+const STAYS = "[@media(min-height:40rem)]:max-[699px]:@min-[20rem]:sticky [@media(min-height:40rem)]:min-[700px]:@min-[38rem]:sticky top-[calc(56px+var(--notice,0px))] z-[5] bg-background";
+// JDW-09. A branch of a few people reads its grid at a glance, so the count, the search and the numbers beside the roles start above that.
 const SMALL = 8;
+// Salin and Ulangi are for everybody in the grid, so never while a search hides one of them.
+const SEARCHING = "Hapus pencarian nama dulu. Salin dan Ulangi berlaku untuk semua staf di jadwal ini, bukan hanya nama yang dicari.";
 const PERFORM = ["doctor", "nurse", "therapist"];
 const COVER_HEAD = "Paling sedikit bertugas (siang · malam)";
 const half = (n: number | null) => (n === null ? "tutup" : String(n));
-function CoverCell({ label, now, before, className, style }: { label: string; now: Cover | null; before: Cover | null; className: string; style: React.CSSProperties }) {
-  const low = now && ([["siang", now.early, before?.early], ["malam", now.late, before?.late]] as const).filter(([, n, b]) => thin(n, b));
+type Count = { now: Cover | null; before: Cover | null };
+const low = ({ now, before }: Count) => [thin(now?.early ?? null, before?.early), thin(now?.late ?? null, before?.late)];
+const Halves = ({ c, warn = [] }: { c: Cover; warn?: boolean[] }) => <><span className="sr-only">siang </span><span className={cn(warn[0] && "text-warning")}>{half(c.early)}</span><span aria-hidden="true"> · </span><span className="sr-only">, malam </span><span className={cn(warn[1] && "text-warning")}>{half(c.late)}</span></>;
+// Under half of last week: its two numbers stand under those of this week. In the grid the words "minggu lalu" stand once, at the head of the row.
+function CoverCell({ label, count, className, style }: { label: string; count: Count; className: string; style: React.CSSProperties }) {
+  const weak = low(count);
   return (
-    <p data-slot="cover" data-low={low && low.length > 0 ? "" : undefined} className={cn("m-0 grid min-h-9 min-w-0 content-center border-t border-border px-2 py-1.5 text-sm tabular-nums @max-[52rem]:grid-cols-2 @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:text-center", className)} style={style}>
+    <p data-slot="cover" data-low={weak.includes(true) ? "" : undefined} className={cn("m-0 grid min-h-9 min-w-0 content-center border-t border-border px-2 py-1.5 text-sm tabular-nums @max-[52rem]:grid-cols-2 @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:text-center", className)} style={style}>
       <span className="@[52rem]:sr-only">{`${label}: `}</span>
-      <span className={cn("font-medium", low && low.length > 0 && "text-warning")}>{now ? <><span className="sr-only">siang </span>{half(now.early)}<span aria-hidden="true"> · </span><span className="sr-only">, malam </span>{half(now.late)}</> : <span className="text-xs font-normal text-muted-foreground">Tutup</span>}</span>
-      {low && low.map(([w, , b]) => <span key={w} className="text-xs text-warning @max-[52rem]:col-start-2 [overflow-wrap:anywhere]">{`${w} minggu lalu ${b}`}</span>)}
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 @[52rem]:grid @[52rem]:justify-items-center">
+        {count.now ? <span className="font-medium whitespace-nowrap"><Halves c={count.now} warn={weak} /></span> : <span className="text-xs text-muted-foreground">Tutup</span>}
+        {weak.includes(true) && <span className="text-xs text-warning whitespace-nowrap"><span className="sr-only">{`. Kurang ${["siang", "malam"].filter((_, i) => weak[i]).join(" dan ")}, `}</span><span className="@[52rem]:sr-only">minggu lalu </span><Halves c={count.before!} /></span>}
+      </span>
     </p>
   );
 }
 // The edited hours live here, so a new answer (the form's key) starts from the posted values after a refusal, else from the database.
-function Week({ week, days, today, staff, all, shifts, previous, closures, leave, hours, before, title, print, state, pending, day, setDay, repeat }: Grid & {
-  state: JadwalState; pending: boolean; day: string; setDay: (d: string) => void; repeat?: () => void;
+function Week({ scope, week, days, today, staff, all, shifts, previous, closures, leave, hours, before, title, print, state, pending, day, repeat }: Grid & {
+  state: JadwalState; pending: boolean; day: string; repeat?: () => void;
 }) {
   const posted = state.error ? state.values ?? {} : null;
   const [edits, setEdits] = useState<Record<string, CellValues>>(() => {
@@ -191,12 +207,31 @@ function Week({ week, days, today, staff, all, shifts, previous, closures, leave
   const editable = days[6] >= today;
   const lines = rosterRows(staff);
   const held = (id: string, d: string) => edits[`${id}|${d}`] ?? cellFrom(shifts, id, d);
+  // Searching hides rows and nothing else: every box stays in the form, and one that cannot be saved stays in sight.
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const shown = (s: Staff) => !wanted || s.name.toLowerCase().includes(wanted) || days.some((d) => changed(s, d) && cellError(held(s.id, d)));
+  const hiding = staff.some((s) => !shown(s));
+  const large = staff.length > SMALL;
+  const inRole = (head: string) => staff.filter((s) => ROLE_LABEL[firstRole(s.roles) ?? ""] === head && shown(s)).length;
+  const headText = (head: string) => (large ? `${head} (${inRole(head)})` : head);
   // Into the form only: the same edits a press on each box would make, saved by Simpan Jadwal.
   const copy = (rows: ShiftRow[], from: string) => {
+    if (hiding) return SEARCHING;
     const r = copyWeek({ staff: staff.map((s) => s.id), until: Object.fromEntries(staff.map((s) => [s.id, s.until ?? null])), days, today, previous: rows, back: (Date.parse(week) - Date.parse(from)) / 86_400_000, leave, closures, filled: (s, d) => !same(held(s, d), NONE) });
     setEdits((e) => ({ ...e, ...r.cells }));
     return copyMessage(r, from === addDays(week, -7) ? undefined : `minggu ${weekLabel(from)}`);
   };
+  // How high the bar is while it stays in view: a box that gets the focus stops under it (`--bar`).
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const e = bar.current!;
+    const measure = () => e.parentElement!.style.setProperty("--bar", getComputedStyle(e).position === "sticky" ? `${e.offsetHeight}px` : "0px");
+    const seen = new ResizeObserver(measure);
+    seen.observe(e);
+    window.addEventListener("resize", measure); // a low window lets go of the bar without changing its height
+    return () => { seen.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
   const [brush, setBrush] = useState<CellValues | null>(null);
   const [said, setSaid] = useState("");
   const stored = (rows: ShiftRow[]) => rows.filter((r) => r.kind === "work").map((r) => cellFrom(rows, r.staffId, r.date));
@@ -222,61 +257,74 @@ function Week({ week, days, today, staff, all, shifts, previous, closures, leave
   });
   const cover = (r: string, d: string) => count(r, d, asRows(d), (s) => off(s, d), closures);
   const coverBefore = (r: string, d: string) => { const b = addDays(d, -7); return count(r, b, previous.filter((x) => x.date === b), (s) => before.leave.some((l) => l.staffId === s.id && l.from <= b && b <= l.to), before.closures); };
+  const counts = counted.map((r) => ({ r, days: days.map((d): Count => ({ now: cover(r, d), before: coverBefore(r, d) })) }));
   const name = (s: Staff) => {
     const who = <PersonCell name={s.name} staffId={s.id} role={bracket(s)} detail={roleOf(s)} />;
     if (!brush || !editable) return who;
-    return <button type="button" aria-label={`Isi seminggu ${s.name}: ${kindText(brush)}`} onClick={() => fillRow(s, brush)} className="-mx-1 min-h-[44px] min-w-0 cursor-pointer rounded-lg px-1 text-left transition-colors hover:bg-accent active:bg-pressed focus-visible:outline-2 focus-visible:outline-ring">{who}</button>;
+    return <button type="button" aria-label={`Isi seminggu ${s.name}: ${kindText(brush)}`} onClick={() => fillRow(s, brush)} className="-mx-[5px] min-h-[44px] w-[calc(100%+10px)] min-w-0 cursor-pointer rounded-lg border border-border bg-background px-1 text-left shadow-xs transition-colors hover:bg-accent active:bg-pressed focus-visible:outline-2 focus-visible:outline-ring">{who}</button>;
   };
   return (
     <>
       <CopyWeek week={week} previous={previous} copy={editable ? copy : undefined} title={title} print={print}
-        repeat={editable && repeat ? () => { if (dirty > 0) return "Simpan Jadwal dulu, lalu ulangi. Yang diulang adalah jadwal yang sudah tersimpan."; repeat(); return null; } : undefined} />
-      {editable && <ShiftChips kinds={kinds} brush={brush} setBrush={(v) => { setSaid(""); setBrush(v); }} said={said} />}
-      <div role="group" aria-label="Pilih hari" className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1 @[52rem]:hidden">
-        {days.map((d) => (
-          <button key={d} type="button" aria-pressed={d === day} aria-label={`${dayLabel(d)}${d === today ? ", hari ini" : ""}`} onClick={() => setDay(d)}
-            className={cn("grid min-h-[44px] min-w-0 content-center justify-items-center rounded-lg border py-1 text-xs leading-4 transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-              d === day ? "border-primary bg-tint-select font-semibold text-tint-ink" : "border-border bg-card text-muted-foreground hover:bg-accent active:bg-pressed")}>
-            <span>{dayLabel(d).split(",")[0]}</span><span className="text-sm font-semibold tabular-nums">{Number(d.slice(8))}</span>
-          </button>
-        ))}
-      </div>
-      <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} onKeyDown={(e) => { if (e.key === "Escape" && brush) setBrush(null); }}
-        className="grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:grid-cols-[minmax(9.5rem,1.9fr)_repeat(7,minmax(5.6rem,1fr))] @[52rem]:p-0">
-        {/* Regular widths only: the staff column (text, no inputs). */}
-        <span aria-hidden="true" className="hidden px-3 py-2.5 text-sm font-medium @[52rem]:block" style={at(1, 1)}>Staf</span>
-        {lines.map((l, j) => "head" in l ? (
-          <span key={l.head} aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(j + 2, 1)}>{l.head}</span>
-        ) : (
-          <div key={l.staff.id} aria-hidden={brush ? undefined : "true"} className={`hidden min-w-0 items-center border-t border-border px-3 py-2 @[52rem]:flex ${place}`} style={at(j + 2, 1)}>
-            {name(l.staff)}
+        search={large && <SearchInput aria-label="Cari staf di jadwal" placeholder="Cari staf…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+          wrapperClassName="flex-[1_1_11rem] @[60rem]:w-52 @[60rem]:flex-none" className="h-8 min-h-[calc(1lh+0.75rem)] max-md:h-[44px] pointer-coarse:h-[44px] md:text-sm" />}
+        repeat={editable && repeat ? () => { if (dirty > 0) return "Simpan Jadwal dulu, lalu ulangi. Yang diulang adalah jadwal yang sudah tersimpan."; if (hiding) return SEARCHING; repeat(); return null; } : undefined} />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+        <div ref={bar} data-slot="week-bar" className={cn("grid min-w-0 gap-2 py-2 @[52rem]:pb-0", STAYS)}>
+          {editable && <ShiftChips kinds={kinds} brush={brush} setBrush={(v) => { setSaid(""); setBrush(v); }} said={said} />}
+          <div role="group" aria-label="Pilih hari" className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-[2px] min-[375px]:gap-1 @[52rem]:hidden">
+            {days.map((d) => (
+              <button key={d} type="button" data-day={d} aria-pressed={d === day} aria-label={`${dayLabel(d)}${d === today ? ", hari ini" : ""}`} onClick={() => pickDay(scope, d)}
+                className={cn("grid min-h-[44px] min-w-0 content-center justify-items-center rounded-lg border py-1 text-xs leading-4 transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  d === day ? "border-primary bg-tint-select font-semibold text-tint-ink" : "border-border bg-card text-muted-foreground hover:bg-accent active:bg-pressed")}>
+                <span>{dayLabel(d).split(",")[0]}</span><span className="text-sm font-semibold tabular-nums">{Number(d.slice(8))}</span>
+              </button>
+            ))}
           </div>
-        ))}
-        {days.map((d, i) => (
-          <section key={d} aria-label={dayLabel(d)} className={cn("min-w-0 @[52rem]:contents", d === day ? "grid" : "hidden")}>
-            <h3 className={cn("m-0 flex min-w-0 items-center gap-1.5 pb-2 text-sm font-medium @[52rem]:justify-center @[52rem]:pb-0", place)} style={at(1, i + 2)}>
-              <span className="@[52rem]:font-normal @[52rem]:text-muted-foreground">{dayLabel(d).split(",")[0]}</span>
-              <span className={cn("tabular inline-grid min-h-[1.75rem] place-items-center", d === today && "min-w-[1.75rem] rounded-full bg-primary font-semibold text-primary-foreground")}>{Number(d.slice(8))}</span>
-              <span className="@[52rem]:sr-only">{dayLabel(d).split(" ").at(-1)}{d === today && " · Hari ini"}</span>
-            </h3>
-            {lines.map((l, j) => { if ("head" in l) return <h4 key={l.head} className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{l.head}</h4>; const s = l.staff; return (
-              <div key={s.id} className={`grid min-w-0 items-center gap-x-3 gap-y-1.5 border-t border-border py-2 @[18rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[52rem]:grid-cols-[minmax(0,1fr)] @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:[&>*]:w-full ${d < today ? "@[52rem]:text-center" : ""} ${place}`} style={at(j + 2, i + 2)}>
-                <div className="min-w-0 @[52rem]:hidden">{name(s)}</div>
-                <Cell staff={s} date={d} v={held(s.id, d)} brush={brush} was={cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
-                  onChange={(v) => { setSaid(brush ? `${s.name}, ${dayLabel(d)}: ${v.starts ? `diisi ${kindText(v)}` : "dikosongkan"}.` : ""); setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v })); }} />
-              </div>
-            ); })}
-            {counted.length > 0 && <h4 className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{COVER_HEAD}</h4>}
-            {counted.map((r, j) => <CoverCell key={r} label={ROLE_LABEL[r]} now={cover(r, d)} before={coverBefore(r, d)} className={place} style={at(lines.length + 3 + j, i + 2)} />)}
-          </section>
-        ))}
-        {counted.length > 0 && <span aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(lines.length + 2, 1)}>{COVER_HEAD}</span>}
-        {counted.map((r, j) => <span key={r} aria-hidden="true" className={`hidden items-center border-t border-border px-3 py-2 text-sm @[52rem]:flex ${place}`} style={at(lines.length + 3 + j, 1)}>{ROLE_LABEL[r]}</span>)}
+          {/* Regular widths: the head of the grid, in its columns. The day is named for a screen reader at each section. */}
+          <div aria-hidden="true" className={cn("hidden rounded-t-[var(--radius-group)] border border-border bg-card text-sm font-medium @[52rem]:grid", COLUMNS)}>
+            <span className="px-3 py-2.5">Staf</span>
+            {days.map((d) => (
+              <span key={d} className="flex min-w-0 items-center justify-center gap-1.5">
+                <span className="font-normal text-muted-foreground">{dayLabel(d).split(",")[0]}</span>
+                <span className={cn("tabular inline-grid min-h-[1.75rem] place-items-center", d === today && "min-w-[1.75rem] rounded-full bg-primary font-semibold text-primary-foreground")}>{Number(d.slice(8))}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+        <div role="region" aria-label={`Kisi jadwal, minggu mulai ${dayLabel(week)}`} onKeyDown={(e) => { if (e.key === "Escape" && brush) setBrush(null); }}
+          className={cn("grid min-w-0 rounded-[var(--radius-group)] border border-border bg-card p-3 @[52rem]:rounded-t-none @[52rem]:border-t-0 @[52rem]:p-0 [&_button]:scroll-mt-[calc(64px+var(--notice,0px)+var(--bar,0px))]", COLUMNS)}>
+          {/* Regular widths only: the staff column (text, no inputs). */}
+          {lines.map((l, j) => "head" in l ? inRole(l.head) > 0 && (
+            <span key={l.head} aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(j + 2, 1)}>{headText(l.head)}</span>
+          ) : shown(l.staff) && (
+            <div key={l.staff.id} aria-hidden={brush ? undefined : "true"} className={`hidden min-w-0 items-center border-t border-border px-3 py-2 @[52rem]:flex ${place}`} style={at(j + 2, 1)}>
+              {name(l.staff)}
+            </div>
+          ))}
+          <p role="status" data-slot="search-said" className="m-0 p-4 text-sm empty:hidden [overflow-wrap:anywhere] @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:2]">{wanted && !staff.some(shown) ? `Tidak ada staf bernama “${query.trim()}”.` : ""}</p>
+          {days.map((d, i) => (
+            <section key={d} aria-label={dayLabel(d)} className={cn("min-w-0 @[52rem]:contents", d === day ? "grid" : "hidden")}>
+              <h3 className="m-0 pb-2 text-sm font-medium @[52rem]:sr-only">{`${dayLabel(d)}${d === today ? " · Hari ini" : ""}`}</h3>
+              {lines.map((l, j) => { if ("head" in l) return inRole(l.head) > 0 && <h4 key={l.head} className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{headText(l.head)}</h4>; const s = l.staff; return (
+                <div key={s.id} className={!shown(s) ? "hidden" : `grid min-w-0 items-center gap-x-3 gap-y-1.5 border-t border-border py-2 @[18rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @[52rem]:grid-cols-[minmax(0,1fr)] @[52rem]:justify-items-center @[52rem]:px-1 @[52rem]:[&>*]:w-full ${d < today ? "@[52rem]:text-center" : ""} ${place}`} style={at(j + 2, i + 2)}>
+                  <div className="min-w-0 @[52rem]:hidden">{name(s)}</div>
+                  <Cell staff={s} date={d} v={held(s.id, d)} brush={brush} was={cellFrom(shifts, s.id, d)} changed={changed(s, d)} past={d < today} onLeave={off(s, d)}
+                    onChange={(v) => { setSaid(brush ? `${s.name}, ${dayLabel(d)}: ${v.starts ? `diisi ${kindText(v)}` : "dikosongkan"}.` : ""); setEdits((e) => ({ ...e, [`${s.id}|${d}`]: v })); }} />
+                </div>
+              ); })}
+              {counted.length > 0 && <h4 className="m-0 border-t border-border bg-muted/50 px-2 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:sr-only">{COVER_HEAD}</h4>}
+              {counts.map((c, j) => <CoverCell key={c.r} label={ROLE_LABEL[c.r]} count={c.days[i]} className={place} style={at(lines.length + 3 + j, i + 2)} />)}
+            </section>
+          ))}
+          {counted.length > 0 && <span aria-hidden="true" className="hidden border-t border-border bg-muted/50 px-3 py-1.5 text-xs font-semibold text-muted-foreground @[52rem]:block @[52rem]:[grid-column:1/-1] @[52rem]:[grid-row:var(--r)]" style={at(lines.length + 2, 1)}>{COVER_HEAD}</span>}
+          {counts.map((c, j) => <span key={c.r} aria-hidden="true" className={`hidden content-center border-t border-border px-3 py-1.5 text-sm @[52rem]:grid ${place}`} style={at(lines.length + 3 + j, 1)}>{ROLE_LABEL[c.r]}{c.days.some((x) => low(x).includes(true)) && <span className="text-xs text-warning">minggu lalu</span>}</span>)}
+        </div>
       </div>
       {editable ? (
         <>
           <p className={`${hintCls} m-0 max-w-[70ch]`}>Tekan kotak untuk mengisi jam kerja dan istirahat, kosongkan untuk libur. Pilih 24.00 untuk sampai tengah malam.{counted.length > 0 && " Baris bawah: petugas paling sedikit, tanpa yang cuti. Oranye: kurang dari setengah minggu lalu."}</p>
-          <SaveBar answer={state} details={<Conflicts s={state} />} note={dirty > 0 ? `${dirty} perubahan belum disimpan` : undefined} pending={pending}>Simpan Jadwal</SaveBar>
+          <SaveBar sticky={dirty > 0 || Boolean(state.error || state.ok)} answer={state} details={<Conflicts s={state} />} note={dirty > 0 ? `${dirty} perubahan belum disimpan` : undefined} pending={pending}>Simpan Jadwal</SaveBar>
         </>
       ) : <p className={`${hintCls} m-0`}>Minggu ini sudah lewat, jadi jadwalnya tidak dapat diubah.</p>}
     </>

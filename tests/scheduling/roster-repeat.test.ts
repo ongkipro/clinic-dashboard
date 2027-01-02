@@ -22,7 +22,7 @@ import { coverOf, thin } from "../../src/app/(app)/jadwal-staf/cover";
 import { dayLabel } from "../../src/app/(app)/jadwal-staf/labels";
 import { loadJadwal } from "../../src/app/(app)/jadwal-staf/data";
 import { endsText } from "../../src/app/(app)/jadwal-staf/ends";
-import { addDays, boxText, copyWeek, mondayOf, repeatWeeks, shiftChips } from "../../src/app/(app)/jadwal-staf/week-copy";
+import { addDays, boxText, copyWeek, mondayOf, repeatWeeks, shiftChips, willFill } from "../../src/app/(app)/jadwal-staf/week-copy";
 import { rosterEndsAt } from "../../src/app/(app)/ringkasan/cabang/today";
 import SayaPage from "../../src/app/(app)/saya/jadwal/page";
 import { APP_GROUP_ROLE, withTenantContext } from "../../src/db/rls/context";
@@ -175,29 +175,87 @@ describe("the count under the grid (JDW-09)", () => {
 describe("the roster runs out (JDW-15)", () => {
   const staff = [{ id: "d", roles: ["doctor"] }, { id: "n", roles: ["nurse"] }, { id: "f", roles: ["fo_cashier"] }];
   const T0 = "2026-12-28"; // Monday
-  const e = (staffId: string, last: string, recent = true) => ({ staffId, last, recent });
+  const dow = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
+  const span = (from: string, to: string) => { const all: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) all.push(d); return all; };
+  const on = (staffId: string, dates: string[]) => ({ staffId, dates });
+  /** Filled every day from `first` to `last`, or only on those weekdays. */
+  const e = (staffId: string, last: string, first = "2026-12-14", weekdays = [0, 1, 2, 3, 4, 5, 6]) => on(staffId, span(first, last).filter((d) => weekdays.includes(dow(d))));
   it("says until when, names the role that is short, and opens the first empty week", () => {
-    expect(endsText(staff, [e("d", "2027-01-03"), e("n", "2027-01-03")], T0)).toEqual({ text: "Jadwal Praktik terisi sampai Min 3 Jan. Setelah itu pasien belum bisa booking.", week: "2027-01-04" });
-    expect(endsText(staff, [e("d", "2027-01-31"), e("n", "2027-01-03"), e("f", "2027-01-05")], T0)).toEqual({ text: "Perawat baru terisi sampai Min 3 Jan, FO/Kasir sampai Sel 5 Jan.", week: "2027-01-04" });
+    expect(endsText(staff, [e("d", "2027-01-03"), e("n", "2027-01-03")], T0)).toEqual({ text: "Jadwal Praktik terisi sampai Min 3 Jan. Setelah itu pasien belum bisa booking.", week: "2027-01-04", day: "2027-01-04" });
+    expect(endsText(staff, [e("d", "2027-01-31"), e("n", "2027-01-03"), e("f", "2027-01-05")], T0)).toEqual({ text: "Perawat baru terisi sampai Min 3 Jan, FO/Kasir sampai Sel 5 Jan.", week: "2027-01-04", day: "2027-01-04" });
     expect(endsText(staff, [e("d", "2027-01-09"), e("n", "2027-01-03")], T0)?.text).toBe("Jadwal Praktik terisi sampai Sab 9 Jan. Setelah itu pasien belum bisa booking. Perawat baru terisi sampai Min 3 Jan.");
     expect(endsText(staff, [e("d", "2026-12-18")], T0)?.week).toBe(T0); // it ended already: this week
   });
   it("a role that is filled beyond the last day of the patients' roles does not run out sooner", () => {
     expect(endsText(staff, [e("d", "2027-01-03"), e("n", "2027-01-03"), e("f", "2027-01-08")], T0)?.text).toBe("Jadwal Praktik terisi sampai Min 3 Jan. Setelah itu pasien belum bisa booking.");
   });
+  it("the link opens the week of the first empty day, and a weekday on which the branch is never open is no empty day (A28-8)", () => {
+    const six = [1, 2, 3, 4, 5, 6]; // closed on Sunday
+    const sat = [e("d", "2027-01-03"), e("f", "2027-01-02")];
+    expect(endsText(staff, sat, T0)).toEqual({ text: "Jadwal Praktik terisi sampai Min 3 Jan. Setelah itu pasien belum bisa booking. FO/Kasir baru terisi sampai Sab 2 Jan.", week: T0, day: "2027-01-03" }); // Sunday of this week
+    expect(endsText(staff, [e("d", "2027-01-02")], T0, null, six)?.week).toBe("2027-01-04");
+    expect(endsText(staff, [e("d", "2027-01-07")], T0, null, six)?.week).toBe("2027-01-04"); // Friday
+    expect(endsText(staff, [e("d", "2027-01-09")], "2026-12-27", "2027-01-10", six)).toBeNull(); // the Sunday after it is no working day
+    expect(endsText(staff, [e("d", "2027-01-02")], "2027-01-03", null, six)?.week).toBe("2027-01-04"); // asked on that Sunday
+  });
+  it("names the first empty day itself, never a day gone by", () => {
+    expect(endsText(staff, [e("d", "2027-01-06")], T0)).toMatchObject({ week: "2027-01-04", day: "2027-01-07" });
+    expect(endsText(staff, [e("d", "2026-12-18")], "2026-12-30")).toMatchObject({ week: T0, day: "2026-12-30" });
+  });
+  it("a weekday on which a role never worked in its last filled weeks is no empty day for that role, and is one for a role that does", () => {
+    const days = [1, 2, 3, 4, 5, 6]; // never a Sunday
+    expect(endsText(staff, [e("f", "2027-01-02", "2026-12-21", days)], T0)).toMatchObject({ week: "2027-01-04", day: "2027-01-04" });
+    expect(endsText(staff, [e("f", "2027-01-02", "2026-12-21", days), e("d", "2027-01-02", "2026-12-21", [0, ...days])], T0)).toMatchObject({ week: T0, day: "2027-01-03" });
+    expect(endsText(staff, [e("f", "2027-01-06", "2027-01-04")], "2027-01-04")?.day).toBe("2027-01-07"); // three filled days tell nothing about the Thursday
+  });
   it("a closing branch: patients book until its last day, and the link never opens a week after it", () => {
     const closes = "2027-01-13"; // a Wednesday, more than 14 days ahead
     expect(endsText(staff, [e("d", "2027-01-03")], T0, closes)?.week).toBe("2027-01-04");
-    expect(endsText(staff, [e("d", "2027-01-08")], T0, closes)?.week).toBe("2027-01-11");
+    expect(endsText(staff, [e("d", "2027-01-08")], T0, closes)?.week).toBe("2027-01-04"); // filled until Friday: its Saturday is the first empty day
     expect(endsText(staff, [e("d", "2027-01-10")], T0, "2027-01-10")).toBeNull(); // filled up to the last day
-    expect(endsText([...staff], [e("d", "2027-01-09")], "2026-12-27", "2027-01-10")).toBeNull(); // its next empty week begins after the last day
+    expect(endsText([...staff], [e("d", "2027-01-08")], "2026-12-27", "2027-01-10")?.week).toBe("2027-01-04"); // its last two days are still empty
   });
   it("is silent while every role is planned past the 14 days, for a role without recent hours, a new branch and somebody of another branch", () => {
     expect(endsText(staff, [e("d", "2027-01-11")], T0)).toBeNull();
-    expect(endsText(staff, [e("d", "2027-01-10")], T0)).not.toBeNull();
-    expect(endsText(staff, [e("d", "2027-01-31"), e("n", "2027-01-03", false)], T0)).toBeNull();
+    expect(endsText(staff, [e("d", "2027-01-10")], T0)).toBeNull(); // 28 December to 10 January are the 14 days
+    expect(endsText(staff, [e("d", "2027-01-09")], T0)?.day).toBe("2027-01-10");
+    expect(endsText(staff, [e("d", "2027-01-31"), e("n", "2027-01-03", "2027-01-03")], T0)).toBeNull();
     expect(endsText(staff, [], T0)).toBeNull();
     expect(endsText(staff, [e("x", "2027-01-03")], T0)).toBeNull();
+  });
+  const week = [1, 2, 3, 4, 5]; // Monday to Friday
+  it("a role is short only when its first empty day is one of the 14: not for a closed weekend, nor for a role that works on Wednesdays", () => {
+    const doctor = e("d", "2027-01-15", "2026-12-28", week);
+    expect(endsText(staff, [doctor], "2027-01-03", null, week)).toBeNull();
+    expect(endsText(staff, [e("n", "2027-01-13", "2026-12-30", [3])], "2027-01-04")).toBeNull();
+    expect(endsText(staff, [doctor, e("n", "2027-01-06", "2026-12-28", week)], "2027-01-03", null, week)).toEqual({ text: "Perawat baru terisi sampai Rab 6 Jan.", week: "2027-01-04", day: "2027-01-07" }); // the doctor can be booked
+  });
+  it("one shift far ahead does not hide that the roster ran out, and the sentence says from when patients can book again", () => {
+    const two = [...staff, { id: "d2", roles: ["doctor"] }];
+    const ended = e("d", "2027-01-08", "2026-12-28", week);
+    const far = endsText(two, [ended, on("d2", ["2027-02-01"])], "2027-01-04", null, week);
+    expect(far).toEqual({ text: "Jadwal Praktik terisi sampai Jum 8 Jan. Setelah itu pasien baru bisa booking lagi mulai Sen 1 Feb.", week: "2027-01-11", day: "2027-01-11" });
+    expect(endsText(staff, [on("d", [...ended.dates, "2027-02-01"])], "2027-01-04", null, week)).toEqual(far); // the same person
+    // the nurse stops on the 6th and is back on the 14th, the doctor stops on the 12th: patients can go on booking
+    expect(endsText(staff, [e("d", "2027-01-12"), on("n", [...span("2026-12-28", "2027-01-06"), ...span("2027-01-14", "2027-02-10")])], "2027-01-04")?.text).toBe("Dokter baru terisi sampai Sel 12 Jan, perawat sampai Rab 6 Jan.");
+  });
+  it("no such stretch: a weekly day, a week the branch is closed, empty days that are over, six empty days", () => {
+    const shut = (from: string, to: string) => span(from, to).map((date) => ({ date, from: null }));
+    const wed = (...skip: string[]) => on("d", e("d", "2027-02-10", "2026-12-23", [3]).dates.filter((d) => !skip.includes(d)));
+    const ask = (x: ReturnType<typeof on>, closed: { date: string; from: string | null }[] = [], opens: number[] = []) => endsText(staff, [x], "2027-01-04", null, opens, closed)?.day;
+    expect(ask(wed())).toBeUndefined();
+    expect(ask(wed("2027-01-13"))).toBe("2027-01-13"); // one Wednesday forgotten
+    expect(ask(wed("2027-01-13"), shut("2027-01-11", "2027-01-15"))).toBeUndefined(); // the branch is closed then
+    expect(ask(wed("2027-01-13"), [{ date: "2027-01-13", from: "13:00" }])).toBe("2027-01-13"); // closed for the afternoon only
+    const holiday = on("d", [...span("2026-12-28", "2027-01-08"), ...span("2027-01-19", "2027-02-10")]); // empty 9 to 18 January
+    expect(ask(holiday)).toBe("2027-01-09");
+    expect(ask(holiday, shut("2027-01-09", "2027-01-18"))).toBeUndefined();
+    expect(ask(holiday, shut("2027-01-10", "2027-01-17"))).toBeUndefined(); // two open days are no stretch
+    expect(ask(e("d", "2027-01-08"), shut("2027-01-09", "2027-01-12"))).toBe("2027-01-13"); // really ended: the first open day
+    expect(ask(e("d", "2027-01-08"), shut("2027-01-09", "2027-01-20"))).toBeUndefined();
+    expect(ask(on("d", ["2026-12-22", ...span("2027-01-04", "2027-02-10")]))).toBeUndefined(); // the empty days are gone by
+    expect(ask(on("d", [...span("2026-12-28", "2027-01-08"), ...span("2027-01-15", "2027-02-10")]))).toBeUndefined(); // 9 to 14 January
+    expect(ask(e("d", "2027-01-03", "2026-12-20", [0]), [], week)).toBe("2027-01-04"); // worked on Sundays only and the branch no longer opens then
   });
 });
 
@@ -247,8 +305,9 @@ describe("Ulangi Sampai", () => {
     await as(OWN, (db) => setWeek(db, A.b2, at(2, 0), [d1.staffId], [work(d1.staffId, at(2, 0), "08:00", "12:00")]));
     const before = await stored(d1.staffId);
     const o = { to: at(2, 6), staff: [d1.staffId] };
+    expect((await look(MGR12, o)).weeks.map((w) => [w.copied, w.clash])).toEqual([[1, 0], [1, 1]]); // the clashing day is never filled, so the sheet takes it off
     expect((await look(MGR12, o)).clash).toEqual([expect.stringMatching(/: sudah bertugas di UL2 08\.00–12\.00$/)]);
-    expect((await save(MGR12, o)).error).toContain("Belum ada yang disimpan.");
+    expect((await save(MGR12, o)).error).toBe("Ada staf yang sudah bertugas di cabang lain. Belum ada yang disimpan. Centang “Biarkan hari yang bentrok kosong, isi yang lain” di bawah, lalu simpan lagi."); // names the box (A28-4)
     expect(await stored(d1.staffId)).toEqual(before);
     const shown = await look(MGR12, o);
     expect((await ask(MGR12, { ...o, save: true, skip: shown.left, seen: shown.seen })).ok).toMatch(/^1 hari kerja diisi/);
@@ -313,6 +372,7 @@ describe("Ulangi Sampai", () => {
       await as(OWN, (db) => setWeek(db, A.b2, at(1, 0), [d1.staffId], [work(d1.staffId, at(1, 0))]));
       const o = { to: at(1, 6), staff: [d1.staffId] };
       const r = await save(MGR, o);
+      expect([r.error, willFill(r.plan!)]).toEqual(["Semua hari yang masih kosong bentrok dengan cabang lain, jadi tidak ada yang bisa diisi.", 0]); // asks for no box and offers no save
       expect((await ask(MGR, { ...o, save: true, seen: r.plan!.seen, skip: r.plan!.left })).ok).toBe("Tidak ada yang diisi: 1 hari bentrok dengan cabang lain dan dibiarkan kosong.");
     });
   });
@@ -403,22 +463,23 @@ describe("who reads it", () => {
     t = await tenant();
     [own, mgr, doc, nur, other] = [await person(t, "owner", "Owner Baca"), await person(t, "manager", "Manajer Baca", t.b1), await person(t, "doctor", "dr. Baca", t.b1, t.b2), await person(t, "nurse", "Ners Baca", t.b1), await person(t, "nurse", "Ners Cabang Dua", t.b2)];
     const now = mondayOf(today);
-    for (const w of [0, 1]) await as(own, (db) => setWeek(db, t.b1, addDays(now, 7 * w), [doc.staffId, nur.staffId], [doc, nur].map((p) => work(p.staffId, addDays(now, 7 * w + 6)))));
+    for (const w of [0, 1]) await as(own, (db) => setWeek(db, t.b1, addDays(now, 7 * w), [doc.staffId, nur.staffId], [doc, nur].map((p) => work(p.staffId, addDays(now, 7 * w + 6 - w)))));
     await as(own, (db) => setWeek(db, t.b2, addDays(now, 21), [doc.staffId], [work(doc.staffId, addDays(now, 27))]));
     await as(own, (db) => setWeek(db, t.b2, now, [other.staffId], [work(other.staffId, addDays(now, 6))]));
-    await as(own, (db) => addLeave(db, { branchId: t.b1, staffId: nur.staffId, kind: "sick", from: addDays(now, 13), to: addDays(now, 13), reason: "Operasi kecil" }));
+    await as(own, (db) => addLeave(db, { branchId: t.b1, staffId: nur.staffId, kind: "sick", from: addDays(now, 12), to: addDays(now, 12), reason: "Operasi kecil" }));
   });
   it("the warning is the same on Jadwal Praktik and the manager's home, counts this branch only, and a closed branch has none", async () => {
-    // Only shifts of the coming Sundays exist, so they are recent once a Sunday has passed: move the clock of the question, not of the database.
+    // Planned are Sunday and the Saturday after it. The days worked before this week, on every weekday, are written past the guard.
     await h.admin.query(`alter table staff_shifts disable trigger staff_shifts_guard`);
-    await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) select $1, $2, s, $3, '09:00', '17:00', 'work', $4 from unnest($5::uuid[]) s`, [t.tenantId, t.b1, addDays(today, -3), own.staffId, [doc.staffId, nur.staffId]]);
+    await h.admin.query(`insert into staff_shifts (tenant_id, branch_id, staff_id, shift_date, starts, ends, kind, created_by) select $1, $2, s, d::date, '09:00', '17:00', 'work', $4 from unnest($5::uuid[]) s, generate_series($3::date - 14, $6::date - 1, interval '1 day') d`, [t.tenantId, t.b1, today, own.staffId, [doc.staffId, nur.staffId], mondayOf(today)]);
     await h.admin.query(`alter table staff_shifts enable always trigger staff_shifts_guard`);
     await signIn(mgr);
     const p = await loadJadwal({});
     if (p.kind !== "ok") throw new Error(p.kind);
-    expect(p.ends).toMatchObject({ text: expect.stringMatching(/^Jadwal Praktik terisi sampai Min .*\. Setelah itu pasien belum bisa booking\.$/), week: addDays(mondayOf(today), 14) });
+    expect(p.ends).toMatchObject({ text: expect.stringMatching(/^Jadwal Praktik terisi sampai Sab .*\. Setelah itu pasien belum bisa booking\.$/), week: addDays(mondayOf(today), 7), day: addDays(mondayOf(today), 13) });
     const home = await as(mgr, (db) => rosterEndsAt(db, t.b1, today));
-    expect(home).toEqual({ text: p.ends!.text, href: `/jadwal-staf?cabang=${t.b1}&minggu=${p.ends!.week}` });
+    expect(home).toEqual({ text: p.ends!.text, href: `/jadwal-staf?cabang=${t.b1}&minggu=${p.ends!.week}&hari=${p.ends!.day}` });
+    expect(p.ends!.day >= p.ends!.week && p.ends!.day <= addDays(p.ends!.week, 6)).toBe(true);
     expect(await as(BOWN, (db) => rosterEndsAt(db, t.b1, today))).toBeUndefined();
     for (const ahead of [13, 14, 30]) { // the page and the home decide the same
       await h.admin.query(`update branches set closes_on = $2 where id = $1`, [t.b1, addDays(today, ahead)]);
@@ -427,8 +488,13 @@ describe("who reads it", () => {
       const there = await as(mgr, (db) => rosterEndsAt(db, t.b1, today));
       expect(there?.text, String(ahead)).toBe(q.kind === "ok" ? q.ends?.text : "?");
       if (there) expect(there.href.slice(-10) <= addDays(today, ahead), there.href).toBe(true);
-      expect(Boolean(there), String(ahead)).toBe(ahead === 30 || (ahead === 14 && addDays(mondayOf(today), 14) <= addDays(today, 14)));
+      expect(Boolean(there), String(ahead)).toBe(ahead >= 14);
     }
+    await h.admin.query(`update branches set closes_on = null where id = $1`, [t.b1]);
+    for (let n = 13; n <= 20; n++) await as(own, (db) => addClosure(db, t.b1, { date: addDays(mondayOf(today), n), reason: "Libur bersama" })); // every day of the 14 that is empty
+    await signIn(mgr);
+    expect(await loadJadwal({})).toMatchObject({ kind: "ok", ends: null });
+    expect(await as(mgr, (db) => rosterEndsAt(db, t.b1, today))).toBeUndefined();
     await h.admin.query(`update branches set closes_on = $2, closed_at = now(), closed_by = $3 where id = $1`, [t.b1, today, own.staffId]);
     expect(await as(own, (db) => rosterEndsAt(db, t.b1, today))).toBeUndefined();
     await h.admin.query(`update branches set closed_at = null, closed_by = null, closes_on = null where id = $1`, [t.b1]);

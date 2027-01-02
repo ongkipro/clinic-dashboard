@@ -10,7 +10,7 @@ import { type RenderedContext, renderedContext } from "../../../../modules/org/c
 import { myWorkBranches } from "../../../../modules/scheduling/rosters/rosters";
 import { outagesMine } from "../../../../modules/scheduling/outages/outages";
 import { localDate, time } from "../../jadwal/labels";
-import { type MyDay, mySchedule } from "./model";
+import { type MyDay, mySchedule, wholeWeeks } from "./model";
 import { myAppointments, myLastShift, myLeave, myShifts } from "./queries";
 
 const PERFORMERS = ["doctor", "nurse", "therapist"];
@@ -37,14 +37,14 @@ export async function loadJadwalSaya(month = false): Promise<JadwalSaya> {
   const from = localDate(new Date(), tz);
   const to = plus(from, 13);
   return withTenantContext(await appPool(), c, async (db) => {
-    const shifts = await myShifts(db, from, to);
+    const shifts = await myShifts(db, ...wholeWeeks(from, to));
     const leave = await myLeave(db, from, to);
     const showAppts = PERFORMERS.includes(c.actingRole) && !!c.activeBranchId;
     const appointments = showAppts ? await myAppointments(db, c.staffId, rc.active.branches, from, to) : [];
-    const out = (await outagesMine(db, from, to)).map((o) => ({ date: localDate(o.from, o.timezone), text: `Dicatat tidak bisa bertugas ${time(o.from, o.timezone)} sampai ${localDate(o.until, o.timezone) === localDate(o.from, o.timezone) ? time(o.until, o.timezone) : "akhir hari"}, oleh ${o.by}` }));
+    const out = (await outagesMine(db, from, to)).map((o) => ({ date: localDate(o.from, o.timezone), text: `Dicatat tidak bisa bertugas ${time(o.from, o.timezone)} sampai ${localDate(o.until, o.timezone) === localDate(o.from, o.timezone) ? time(o.until, o.timezone) : "akhir hari"}`, branch: o.branch, by: o.by }));
     const asked = (await ownRequests(db, { state: "pending" })).rows.filter((r) => r.source === "leave_request");
     const [next, end] = [plus(to, 1), monthAfter(from)];
-    const later = month ? { days: mySchedule({ from: next, to: end, shifts: await myShifts(db, next, end), leave: await myLeave(db, next, end), appointments: [] }), last: await myLastShift(db, from) } : null;
+    const later = month ? { days: mySchedule({ from: next, to: end, shifts: await myShifts(db, ...wholeWeeks(next, end)), leave: await myLeave(db, next, end), appointments: [] }), last: await myLastShift(db, from) } : null;
     return { kind: "ok" as const, later, ctx: renderedContext(c), plans: c.actingRole === "owner" || c.actingRole === "admin_pusat", activeBranchId: c.activeBranchId ?? null, workAt: await myWorkBranches(db), asked, from, to, appointmentsShown: showAppts, tz, days: mySchedule({ from, to, shifts, leave, appointments, out }) };
   });
 }

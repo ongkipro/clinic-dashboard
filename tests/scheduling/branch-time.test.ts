@@ -92,7 +92,7 @@ describe.each([["Asia/Jakarta", "WIB", "+07:00"], ["Asia/Makassar", "WITA", "+08
     expect(html).toContain("08.00–12.00 · ");
     expect(html).toContain(`13.00–17.00 ${zone === "WIB" ? "WITA" : "WIB"} · `);
     const title = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day(tz, 3)}T00:00:00Z`));
-    expect(html.match(/<h2[^>]*>[^<]*<\/h2>/g)!.join()).toContain(title);
+    expect(html.match(/<h3[^>]*>[^<]*<\/h3>/g)!.join()).toContain(title);
     expect(html.match(/aria-label="Janji [^"]*"/g)).toEqual([`aria-label="Janji ${title}"`]);
   });
 });

@@ -112,11 +112,11 @@ export async function shiftsElsewhere(db: pg.ClientBase, branchId: string, rows:
       order by x.date, st.display_name, x."staffId", s.shift_date, s.starts`, [branchId, JSON.stringify(rows)])).rows;
 }
 
-export type RosterEnd = { staffId: string; last: string; recent: boolean };
-/** Per person the last day with work hours at a branch, for everybody who worked there in the 14 days before `today` or is planned after it. `recent`: had hours in those days or has them today. */
+export type RosterEnd = { staffId: string; dates: string[] };
+/** Per person the days with work hours at a branch, oldest first, from 14 days before `today` on. */
 export async function rosterEnds(db: pg.ClientBase, branchId: string, today: string): Promise<RosterEnd[]> {
   return (await db.query<RosterEnd>(
-    `select staff_id as "staffId", to_char(max(shift_date), 'YYYY-MM-DD') as last, bool_or(shift_date <= $2::date) as recent
+    `select staff_id as "staffId", array_agg(distinct to_char(shift_date, 'YYYY-MM-DD') order by to_char(shift_date, 'YYYY-MM-DD')) as dates
        from staff_shifts where branch_id = $1 and kind = 'work' and shift_date >= $2::date - 14 group by staff_id`, [branchId, today])).rows;
 }
 

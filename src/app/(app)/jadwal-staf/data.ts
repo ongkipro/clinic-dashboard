@@ -23,7 +23,7 @@ export type JadwalData =
   | { kind: "choose"; branches: Branch[] }
   | {
       kind: "ok"; ctx: RenderedContext; branches: Branch[]; branch: Branch; week: string; today: string; days: string[];
-      staff: RosterStaff[]; ends: { text: string; week: string } | null; // ends: the roster runs out soon (JDW-15)
+      staff: RosterStaff[]; ends: { text: string; week: string; day: string } | null; // ends: the roster runs out soon (JDW-15)
       before: { leave: { staffId: string; from: string; to: string }[]; closures: Closure[]; planned: string[] }; // of the week before, for the count under the grid; planned: who had hours in the week before that
       shifts: ShiftRow[]; previous: ShiftRow[]; leave: Leave[]; requests: LeaveRequest[]; names: Record<string, string>; hours: Interval[]; closures: Closure[];
     };
@@ -54,13 +54,14 @@ export async function loadJadwal(q: { cabang?: string; minggu?: string }): Promi
     const everyone = await listStaff(db);
     const staff = rosterStaff(everyone, branch);
     const last = addDays(week, -7);
+    const hours = await weeklyHours(db, branch.id);
     return {
       kind: "ok" as const, ctx: renderedContext(c), branches, branch, week, today, days, staff,
-      ends: branch.closedAt ? null : endsText(staff, await rosterEnds(db, branch.id, today), today, branch.closesOn),
+      ends: branch.closedAt ? null : endsText(staff, await rosterEnds(db, branch.id, today), today, branch.closesOn, hours.map((x) => x.weekday), await closures(db, branch.id, today)),
       before: { leave: (await branchLeave(db, branch.id, last, addDays(last, 6))).filter((l) => !l.cancelledAt).map(({ staffId, from, to }) => ({ staffId, from, to })), closures: await closures(db, branch.id, last, addDays(last, 6)), planned: [...new Set((await weekShifts(db, branch.id, addDays(last, -7))).map((r) => r.staffId))] },
       shifts: await weekShifts(db, branch.id, week), previous: await weekShifts(db, branch.id, last), leave: await branchLeave(db, branch.id, week, days[6]),
       requests: await openLeaveRequests(db, branch.id), names: Object.fromEntries(everyone.map((s) => [s.staffId, s.name])), // a leave can be of someone outside the grid
-      hours: await weeklyHours(db, branch.id), closures: await closures(db, branch.id, week, days[6]),
+      hours, closures: await closures(db, branch.id, week, days[6]),
     };
   });
 }
