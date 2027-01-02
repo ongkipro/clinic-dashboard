@@ -71,8 +71,18 @@ describe("models", () => {
     expect(d.map((x) => x.date)).toEqual(["2026-11-20", "2026-11-21", "2026-11-22"]);
     expect(d[0].shifts).toHaveLength(1);
     expect(d[0].appointments.map((a) => a.patient)).toEqual(["P1", "P2"]);
-    expect(d[1].leave).toEqual({ kind: "sick", branch: "A" });
+    expect(d[1].leave).toEqual([{ kind: "sick", branch: "A" }]);
     expect(d[2].appointments.map((a) => a.patient)).toEqual(["P4", "P3"]);
+  });
+  it("Jadwal Saya model: a day without hours is Libur only in a week in which this person has hours, also when those days are gone or come after the window (A28-15)", async () => {
+    const { mySchedule, weeksOf } = await import("../../src/app/(app)/saya/jadwal/model");
+    const work = (date: string) => ({ date, starts: "09:00", ends: "17:00", kind: "work", branch: "A", timezone: "Asia/Jakarta" });
+    const d = mySchedule({ from: "2027-01-03", to: "2027-01-16", leave: [{ from: "2027-01-12", to: "2027-01-12", kind: "leave", branch: "A" }], appointments: [],
+      shifts: [work("2026-12-30"), { ...work("2027-01-05"), kind: "break" }, work("2027-01-17")] });
+    const planned = Object.fromEntries(d.map((x) => [x.date, x.planned]));
+    expect([planned["2027-01-03"], planned["2027-01-04"], planned["2027-01-10"], planned["2027-01-11"]]).toEqual([true, false, false, true]); // worked last Wednesday · only a break · nothing · works on the Sunday after the window
+    expect(d).toHaveLength(14);
+    expect(weeksOf(d).map((w) => [w[0].date, w.length])).toEqual([["2027-01-03", 1], ["2027-01-04", 7], ["2027-01-11", 6]]);
   });
   it("Notifikasi: subject links only for a role the page admits, never for a malformed id (that each page exists: tests/notifications/links.test.ts)", async () => {
     const { subjectLink } = await import("../../src/app/(app)/saya/notifikasi/links");
@@ -318,10 +328,76 @@ describe("pages (server-rendered with fake context and database)", () => {
     const pop = text(await render(await import("../../src/app/(app)/saya/jadwal/page")));
     expect(pop).toContain("Pasien Sendiri");
     expect(pop).not.toContain("Pasien Dokter Lain");
+    expect(pop).toContain("Belum dijadwalkan"); // the other days: nobody planned this week yet
+    expect(pop).not.toContain("Libur");
+    const soon = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    io.rows = (s) => (s.includes("from staff_shifts") ? [{ date: soon, starts: "09:00", ends: "17:00", kind: "work", branch: "Cabang Satu", timezone: "Asia/Jakarta" }] : s.includes("appointments_window") ? [{ w: { appointments: [], performers: [] } }] : s.includes("outages_mine") ? [{ r: [] }] : []);
+    const mine = text(await render(await import("../../src/app/(app)/saya/jadwal/page")));
+    expect(mine).toContain("Hari ini");
+    expect(mine).toContain("09.00–17.00");
+    expect(mine).not.toContain("Jam praktik");
+    expect(mine.match(/Cabang Satu/g)).toHaveLength(1); // one branch: said once, above the days
     io.sql = [];
     io.ctx = ctx("finance");
     await render(await import("../../src/app/(app)/saya/jadwal/page"));
     expect(io.sql.some((s) => s.includes("appointments_window"))).toBe(false);
+  });
+});
+
+describe("Jadwal Saya names a branch once when there is one and everywhere when there are more", () => {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  const on = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const shift = (n: number, branch: string) => ({ date: on(n), starts: "09:00", ends: "17:00", kind: "work", branch, timezone: "Asia/Jakarta" });
+  const away = (n: number, branch: string) => ({ from: on(n), to: on(n), kind: "leave", branch });
+  const out = (n: number, branch: string) => ({ id: `o${n}`, branch, timezone: "Asia/Jakarta", from: `${on(n)}T06:00:00Z`, until: `${on(n)}T08:00:00Z`, by: "Manajer Satu" });
+  const page = async (shifts: object[], leave: object[], q?: Record<string, string>, more: { works?: string[]; out?: object[] } = {}) => {
+    io.rows = (s) => (s.includes("max(shift_date)") ? [{ d: (shifts.at(-1) as { date: string } | undefined)?.date ?? null }] : s.includes("from staff_shifts") ? shifts : s.includes("from staff_leave") ? leave : s.includes("from staff_branches") ? (more.works ?? []).map((name) => ({ id: name, name })) : s.includes("outages_mine") ? [{ r: more.out ?? [] }] : []);
+    return render(await import("../../src/app/(app)/saya/jadwal/page"), q ? sp(q) : {});
+  };
+  const times = (html: string, name: string) => text(html).split(name).length - 1;
+  it("the next 14 days empty, hours after them: the branch stands under the title", async () => {
+    const html = await page([shift(15, "Cabang Satu")], [], { sampai: "bulan-depan" });
+    expect(text(html)).toContain("Belum ada jadwal untuk 14 hari ke depan.");
+    expect(text(html)).toContain("09.00–17.00");
+    expect(times(html, "Cabang Satu")).toBe(1);
+  });
+  it("leave counts as a place: once with one branch, also when there is only leave", async () => {
+    expect(times(await page([shift(1, "Cabang Satu")], [away(2, "Cabang Satu"), away(3, "Cabang Satu")]), "Cabang Satu")).toBe(1);
+    expect(times(await page([], [away(2, "Cabang Satu")]), "Cabang Satu")).toBe(1);
+  });
+  it("leave at another branch: both are named where they are, and the title claims neither", async () => {
+    const html = await page([shift(1, "Cabang Satu")], [away(2, "Cabang Dua")]);
+    expect(text(html)).toContain("09.00–17.00 · Cabang Satu");
+    expect(text(html)).toContain("Cuti · Cabang Dua");
+    expect(text(html)).not.toContain("14 hari ke depan di");
+  });
+  const title = (html: string) => /14 hari ke depan[^(]*\(WIB\)/.exec(text(html))?.[0];
+  it("nothing in the days shown: the one branch where the person works, and none alone for somebody who works at several", async () => {
+    expect(title(await page([], [], undefined, { works: ["Klinik Menteng"] }))).toBe("14 hari ke depan di Klinik Menteng (WIB)");
+    expect(title(await page([], [], undefined, { works: ["Cabang Satu", "Cabang Dua"] }))).toBe("14 hari ke depan (WIB)");
+    const html = await page([shift(15, "Cabang Satu")], [], { sampai: "bulan-depan" }, { works: ["Cabang Satu", "Cabang Dua"] });
+    expect(title(html)).toBe("14 hari ke depan (WIB)");
+    expect(text(html)).toContain("09.00–17.00 · Cabang Satu");
+  });
+  it("leave at two branches on one day: both, in the 14 days and after them", async () => {
+    for (const n of [2, 15]) {
+      const html = text(await page([], [away(n, "Cabang Satu"), away(n, "Cabang Dua")], { sampai: "bulan-depan" }));
+      expect(html, String(n)).toContain("Cuti · Cabang Satu");
+      expect(html, String(n)).toContain("Cuti · Cabang Dua");
+    }
+  });
+  it("what was recorded as unable to work names its branch as the hours do", async () => {
+    const two = await page([shift(1, "Cabang Satu")], [], undefined, { out: [out(2, "Cabang Dua")] });
+    expect(title(two)).toBe("14 hari ke depan (WIB)");
+    expect(text(two)).toContain("Dicatat tidak bisa bertugas 13.00 sampai 15.00 di Cabang Dua, oleh Manajer Satu");
+    const one = await page([], [], undefined, { out: [out(2, "Cabang Dua")] });
+    expect(title(one)).toBe("14 hari ke depan di Cabang Dua (WIB)");
+    expect(times(one, "Cabang Dua")).toBe(1);
+  });
+  it("a day with leave only leaves no empty row, and the button says how far it reaches", async () => {
+    const html = await page([shift(1, "Cabang Satu")], [away(2, "Cabang Satu")]);
+    expect(html.match(/<li [^>]*>(?:(?!<\/li>).)*<div class="[^"]*"><\/div><\/li>/g) ?? []).toEqual([]); // nothing empty at the end of a day
+    expect(text(html)).toContain("Sampai Bulan Depan");
   });
 });
 

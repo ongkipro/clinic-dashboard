@@ -3,7 +3,7 @@
 // Jadwal Praktik from the menu, sees the branch hours, saves next week (a shift with a break for two
 // doctors), gets the overlap refusal with the posted values kept, records and cancels a leave, filters by
 // role (filtered-empty for therapists). In a branch of 69 people a manager is told that the roster ends, fills a week with the chips, sees the count under the
-// grid and repeats it (JDW-02, 09, 14, 15); a nurse reads her own month. The Owner switches branch; the FO has no access. No console error.
+// grid and repeats it (JDW-02, 09, 14, 15; second round A28: search, one bar that stays, the day on a phone); a nurse reads her own month. The Owner switches branch; the FO has no access. No console error.
 // Seed: tests/ui/seeds/jadwal-staf.seed.ts — run: pnpm ui:run tests/ui/jadwal-staf.spec.ts (scripts/ui-run.sh; docs/ui-runs.md).
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -40,7 +40,7 @@ function totp(secret: string): string {
 }
 type Locator = {
   first(): Locator; filter(o: object): Locator; locator(s: string): Locator; getByRole(r: string, o?: object): Locator; getByLabel(t: string | RegExp, o?: { exact?: boolean }): Locator; getAttribute(n: string): Promise<string | null>; evaluate<T>(f: (e: Element) => T): Promise<T>;
-  waitFor(): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
+  waitFor(o?: { state?: "hidden"; timeout?: number }): Promise<void>; click(): Promise<void>; fill(v: string): Promise<void>; innerText(): Promise<string>; textContent(): Promise<string | null>; count(): Promise<number>;
   check(): Promise<void>; inputValue(): Promise<string>; selectOption(v: string | object): Promise<unknown>; evaluateAll<T>(f: (e: Element[]) => T): Promise<T>; allInnerTexts(): Promise<string[]>; getByText(t: string | RegExp, o?: { exact?: boolean }): Locator;
   evaluate<T>(f: (e: Element) => T): Promise<T>; focus(): Promise<void>; isVisible(): Promise<boolean>;
 };
@@ -104,6 +104,10 @@ async function layouts(page: Page, path: string, name: string) {
 }
 const onConsole = (m: { type(): string; text(): string }) =>
   m.type() === "error" && !m.text().includes("caret-color") && !m.text().includes("status of 404") && (report.console as string[]).push(m.text().slice(0, 200));
+
+// A check that stands alone: what throws is a failure of this check, not of the ones after it.
+const check = async (name: string, f: () => Promise<boolean>) => { flow.push([name, await f().catch((e) => { (report.threw as string[]).push(`${name}: ${String(e).split("\n")[0]}`); return false; })]); };
+report.threw = [];
 
 const browser = await chromium.launch();
 let current: Page | null = null;
@@ -279,17 +283,181 @@ try {
   await layouts(b, "/ringkasan/cabang", "home");
   await b.goto(`${BASE}/ringkasan/cabang`);
   await ends.getByRole("link", { name: "Isi Jadwal" }).click();
-  await b.waitForURL(new RegExp(`minggu=${next}`));
+  await b.waitForURL(/jadwal-staf\?.*minggu=/);
+  const opened = b.url(); // the pharmacists stop on Saturday and never work on a Sunday: the first empty day is the Monday after it (A28-8)
+  flow.push(["the home opens the first empty day, not a weekday on which that role never works", opened.includes(`minggu=${next}&hari=${next}`)]);
+  await b.goto(`${BASE}/jadwal-staf?minggu=${next}`);
   const nurse1 = "Ners Rina", nurse2 = "Ners Dewi";
   const grid = () => form(b, "Jadwal minggu ini");
   const boxOf = (n: string, d: string) => grid().getByRole("button", { name: new RegExp(`^Jam kerja ${n.replace(".", "\\.")} .*${label(d)}:`) });
   const hold = async (n: string, d: string) => ((await boxOf(n, d).getAttribute("aria-label")) ?? "").split(": ")[1];
   await boxOf(nurse1, next).waitFor();
-  flow.push(["the manager's home says until when the roster is filled and opens the first empty week, which says so too", (await main(b)).includes("Setelah itu pasien belum bisa booking.") && (await hold(nurse1, next)) === "belum dijadwalkan"]);
+  flow.push(["the manager's home says until when the roster is filled and opens the week of the first empty day, which says so too", (await main(b)).includes("Setelah itu pasien belum bisa booking.") && (await hold(nurse1, next)) === "belum dijadwalkan"]);
+  await check("the link names a day, a phone opens that day, and it stays when a role is chosen", async () => {
+    await b.setViewportSize({ width: 390, height: 844 });
+    await b.goto(`${BASE}/jadwal-staf?minggu=${next}&hari=${addDays(next, 3)}`);
+    await boxOf(nurse1, addDays(next, 3)).waitFor();
+    const on = async () => ((await grid().getByRole("group", { name: "Pilih hari" }).getByRole("button", { pressed: true }).getAttribute("aria-label")) ?? "").startsWith(label(addDays(next, 3)));
+    const first = await on();
+    await b.locator("main:visible").getByRole("button", { name: /^Peran:/ }).click();
+    await b.getByRole("menuitem", { name: "Terapis", exact: true }).click();
+    await b.waitForURL(/peran=therapist/);
+    await grid().locator("section:visible").getByText(/^Terapis /).first().waitFor();
+    await grid().locator("section:visible").getByText(/^Ners /).first().waitFor({ state: "hidden" });
+    return first && (await on());
+  });
+  await check("in the week itself a phone goes to the first empty day; a wide screen, where every day is in sight, has no such button", async () => {
+    await b.goto(`${BASE}/jadwal-staf?minggu=${next}`);
+    await boxOf(nurse1, next).waitFor();
+    const days = grid().getByRole("group", { name: "Pilih hari" });
+    await days.getByRole("button", { name: label(addDays(next, 4)) }).click();
+    const go = b.locator("main:visible").getByRole("button", { name: "Buka hari kosong pertama" });
+    await go.click();
+    const there = ((await days.getByRole("button", { pressed: true }).getAttribute("aria-label")) ?? "").startsWith(label(next));
+    await days.getByRole("button", { name: label(addDays(next, 4)) }).click(); // offered again: gone on a wide screen is then no accident
+    await go.waitFor();
+    await b.setViewportSize({ width: 1440, height: 900 });
+    return there && !(await go.isVisible());
+  });
+  await check("a phone that shows the first empty day offers no way to it: after the link and after the button, which leaves the focus on that day", async () => {
+    await b.setViewportSize({ width: 390, height: 844 });
+    await b.goto(`${BASE}/jadwal-staf?minggu=${next}&hari=${next}`);
+    await boxOf(nurse1, next).waitFor();
+    const days = grid().getByRole("group", { name: "Pilih hari" });
+    const go = b.locator("main:visible").getByRole("button", { name: "Buka hari kosong pertama" });
+    const said = await b.locator("main:visible [data-slot=notice]").filter({ hasText: "Jadwal Praktik terisi sampai" }).count();
+    const arrived = await go.count();
+    await days.getByRole("button", { name: label(addDays(next, 2)) }).click();
+    await go.click();
+    const focused = await b.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+    return said === 1 && arrived === 0 && (await go.count()) === 0 && focused.startsWith(label(next));
+  });
+  await check("a search that hides nobody refuses neither Salin nor Ulangi", async () => {
+    await b.goto(`${BASE}/jadwal-staf?minggu=${next}&peran=doctor`);
+    const find = grid().getByLabel("Cari staf di jadwal");
+    await find.fill("dr.");
+    await b.getByRole("button", { name: "Ulangi Sampai…" }).click();
+    const opens = await b.getByRole("dialog").waitFor({ timeout: 5000 }).then(() => true, () => false);
+    if (opens) await b.keyboard.press("Escape");
+    await b.getByRole("button", { name: "Salin dari Minggu…" }).click();
+    await b.getByRole("button", { name: /^Minggu lalu/ }).click();
+    await b.waitForTimeout(300);
+    const copied = (await grid().getByText(/perubahan belum disimpan/).count()) > 0;
+    await b.evaluate(() => window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), { capture: true })); // nothing here is kept
+    return opens && copied;
+  });
+  await b.setViewportSize({ width: 1440, height: 900 });
   await layouts(b, `/jadwal-staf?minggu=${next}`, "busy");
   await b.goto(`${BASE}/jadwal-staf?minggu=${next}`);
   await boxOf(nurse1, next).waitFor();
   const chips = grid().getByRole("group", { name: "Isi cepat" });
+  // A28-3: nothing to save, nothing in the way; the first change brings the bar back into view.
+  const atFoot = () => grid().locator("[data-slot=save-bar]").evaluate((e: Element) => ({ position: getComputedStyle(e).position, seen: e.getBoundingClientRect().top < innerHeight }));
+  const dayButtons = b.locator("main:visible").getByRole("group", { name: "Pilih hari" });
+  const shownDay = async () => (await dayButtons.getByRole("button", { pressed: true }).getAttribute("aria-label")) ?? "";
+  await b.setViewportSize({ width: 390, height: 844 });
+  const clean = await atFoot();
+  await dayButtons.getByRole("button", { name: label(addDays(next, 3)) }).click();
+  const pick = async (name: string) => { await b.locator("main:visible").getByRole("button", { name: /^Peran:/ }).click(); await b.getByRole("menuitem", { name, exact: true }).click(); };
+  await pick("Terapis");
+  await b.waitForURL(/peran=therapist/);
+  await grid().locator("section:visible").getByText(/^Terapis /).first().waitFor();
+  await grid().locator("section:visible").getByText(/^Ners /).first().waitFor({ state: "hidden" });
+  const kept3 = await shownDay();
+  await chips.getByRole("button").first().click();
+  const first3 = grid().locator("section:visible").getByRole("button", { name: /^Jam kerja/ }).first();
+  const filledDay = (await first3.getAttribute("aria-label")) ?? "";
+  await first3.click();
+  flow.push(["on a phone the chosen day stays when a role is chosen, and the box that is filled is of that day (A28-2)", kept3.startsWith(label(addDays(next, 3))) && filledDay.includes(label(addDays(next, 3)))]);
+  const changedFoot = await atFoot();
+  flow.push(["on a phone the save bar stays in view only when there is something to save (A28-3)", clean.position === "static" && changedFoot.position === "sticky" && changedFoot.seen]);
+  // A28-5, 6: hours and days in one bar that stays, small, and not with large text or in a low window.
+  const bars: Record<string, unknown> = report.bars = {};
+  const bar = async (w: number, h: number, zoom = false) => {
+    await b.setViewportSize({ width: w, height: h });
+    await b.evaluate(zoom ? () => { document.documentElement.style.fontSize = "200%"; } : () => { document.documentElement.style.fontSize = ""; });
+    await b.evaluate(() => scrollTo(0, 1500));
+    await b.waitForTimeout(200);
+    const x = await grid().locator("[data-slot=week-bar]").evaluate((e: Element) => { const q = e.getBoundingClientRect(); return { stays: getComputedStyle(e).position === "sticky", inView: q.top >= 50 && q.bottom < innerHeight / 2, share: q.height / innerHeight }; });
+    bars[`${w}x${h}${zoom ? "@200%" : ""}`] = x;
+    return x;
+  };
+  const fixed = [await bar(1440, 900), await bar(1366, 640), await bar(820, 1180), await bar(390, 844), await bar(390, 640)];
+  await b.screenshot({ path: `${OUT}/bar-390.png` });
+  const moves = [await bar(1440, 900, true), await bar(820, 1180, true), await bar(390, 844, true), await bar(844, 390), await bar(1366, 600)];
+  await bar(1440, 900);
+  flow.push(["hours and days stay in view while the list scrolls, in at most a third of the window; not with text at 200% nor in a low window (A28-5, 6)", fixed.every((x) => x.stays && x.inView && x.share <= 1 / 3) && moves.every((x) => !x.stays)]);
+  // Going back with Shift+Tab, what has the focus stands under the bar, also when the bar is high: a notice above it, a narrow phone, hours chosen.
+  const hiddenFocus: Record<string, number> = report.hiddenFocus = {} as Record<string, number>;
+  await check("with Shift+Tab nothing that has the focus is under the bar", async () => {
+    for (const [w, h] of [[375, 740], [820, 1180], [1180, 700]]) { // 375 with the scroll bar of this browser: the width a 360 px phone has for the page
+      await b.setViewportSize({ width: w, height: h });
+      await b.evaluate(() => { document.documentElement.style.setProperty("--notice", "48px"); });
+      if ((await chips.getByRole("button", { pressed: true }).count()) === 0) await chips.getByRole("button").first().click();
+      // a box in the middle of the list, 10 px under the edge of the bar, and the focus on the one after it
+      await b.evaluate(() => {
+        const all = [...document.querySelectorAll<HTMLElement>("main [role=region] button")].filter((x) => x.offsetParent);
+        const [box, next] = all.slice(Math.floor(all.length / 2));
+        const edge = () => box.closest("form")!.querySelector("[data-slot=week-bar]")!.getBoundingClientRect().bottom;
+        box.scrollIntoView({ block: "center" });
+        scrollBy({ top: box.getBoundingClientRect().top - (edge() - 10), behavior: "instant" });
+        next.focus({ preventScroll: true });
+      });
+      await b.waitForTimeout(200);
+      await b.keyboard.press("Shift+Tab");
+      await b.waitForTimeout(400);
+      const worst = await b.evaluate(() => {
+        const a = document.activeElement as HTMLElement, bar = a.closest("form")!.querySelector("[data-slot=week-bar]")!;
+        if (!a.closest("[role=region]") || getComputedStyle(bar).position !== "sticky") throw new Error(`no sticky bar, or the focus is elsewhere: ${getComputedStyle(bar).position}, ${a.ariaLabel}`);
+        return bar.getBoundingClientRect().bottom - a.getBoundingClientRect().top;
+      });
+      hiddenFocus[`${w}x${h}`] = Math.round(worst);
+    }
+    await b.evaluate(() => { document.documentElement.style.removeProperty("--notice"); });
+    return Object.values(hiddenFocus).every((x) => x <= 0);
+  });
+  await bar(1440, 900);
+  // A28-13: the search hides rows, and the form still holds every box.
+  b.once("dialog", (d: Dialog) => { void d.accept(); });
+  await b.goto(`${BASE}/jadwal-staf?minggu=${next}`);
+  await boxOf(nurse1, next).waitFor();
+  const inputs = () => grid().locator('input[type="hidden"][name^="s_"]').count();
+  const all = await inputs();
+  const search = grid().getByLabel("Cari staf di jadwal");
+  await search.fill("ners dewi");
+  await b.keyboard.press("Enter"); // no save
+  const rowsLeft = await grid().locator("section").first().getByRole("button", { name: /^Jam kerja/ }).count();
+  const found = rowsLeft === 1 && (await boxOf(nurse2, next).isVisible()) && (await inputs()) === all && (await grid().locator("p[role=alert], [data-slot=form-ok]").count()) === 0;
+  await search.fill("zzz");
+  const nobody = await grid().getByText("Tidak ada staf bernama “zzz”.").isVisible();
+  await search.fill("");
+  flow.push(["a name is found without losing a box of the form, and a role says how many it has (A28-13)", found && nobody && (await grid().innerText()).includes("Perawat (18)")]);
+  await check("the place of the answer of the search is there before there is an answer", async () => (await grid().locator("p[role=status][data-slot=search-said]").count()) === 1);
+  await check("while a name is searched, Ulangi and Salin fill nobody and say why", async () => {
+    await search.fill("ners dewi");
+    await b.getByRole("button", { name: "Ulangi Sampai…" }).click();
+    await b.waitForTimeout(400);
+    const sheets = await b.getByRole("dialog").count();
+    if (sheets) { await b.keyboard.press("Escape"); return false; }
+    const why = (await grid().locator("[data-slot=copy-week]").innerText()).includes("Hapus pencarian nama dulu");
+    await b.getByRole("button", { name: "Salin dari Minggu…" }).click();
+    await b.getByRole("button", { name: /^Minggu lalu/ }).click();
+    await b.waitForTimeout(300);
+    const empty = (await hold(nurse2, next)) === "belum dijadwalkan" && (await grid().getByText(/perubahan belum disimpan/).count()) === 0;
+    return why && empty && (await search.inputValue()) === "ners dewi" && (await grid().locator("[data-slot=copy-week]").innerText()).includes("Hapus pencarian nama dulu");
+  });
+  await search.fill("");
+  await check("the count is read with its pauses and names the half that is short", async () =>
+    /^Dokter: siang 0 · , malam 0\. Kurang siang dan malam, minggu lalu siang \d+ · , malam \d+$/.test(((await grid().locator("[data-slot=cover]").filter({ hasText: "Dokter" }).first().textContent()) ?? "").trim()));
+  // A28-12: this week and last week each on one line.
+  const lines: number[] = [];
+  for (const w of [1440, 1180, 820, 390]) {
+    await b.setViewportSize({ width: w, height: 900 });
+    lines.push(await grid().locator("[data-slot=cover][data-low]:visible").evaluateAll((e: Element[]) => Math.max(0, ...e.map((x) => x.getBoundingClientRect().height))));
+  }
+  await b.setViewportSize({ width: 1440, height: 900 });
+  report.coverHeights = lines;
+  flow.push(["the count under the grid needs two lines at most (A28-12)", lines.every((x) => x > 0 && x <= 52)]);
   const late = chips.getByRole("button", { name: /^13\.00–21\.00/ });
   await late.focus();
   await b.keyboard.press("Enter");
@@ -311,6 +479,7 @@ try {
   await boxOf(nurse1, addDays(next, 6)).focus();
   await b.keyboard.press("Escape");
   const calm = (await chips.getByRole("button", { pressed: true }).count()) === 0 && (await boxOf(nurse1, addDays(next, 6)).evaluate((e: Element) => e === document.activeElement));
+  flow.push(["the line of the chips keeps telling about the names after the first box (A28-9)", heard.includes("Nama staf mengisi seminggu.")]);
   flow.push(["with a chip on: a box is no popup, what it took is said, and Escape in the grid ends it with the focus where it was",
     plain && heard.includes(nurse2) && heard.includes("13.00–21.00") && emptied.includes(nurse1) && emptied.includes("dikosongkan") && calm]);
   if (!calm) await chips.getByRole("button", { pressed: true }).click();
@@ -319,7 +488,12 @@ try {
   await b.getByRole("dialog").waitFor();
   await b.keyboard.press("Escape");
   await b.getByRole("dialog").waitFor({ state: "hidden" });
-  flow.push(["Escape in an open box closes only the box", (await b.getByRole("dialog").count()) === 0 && (await hold(nurse1, next)) === "13.00–21.00, belum disimpan"]);
+  const escaped = (await b.getByRole("dialog").count()) === 0 && (await hold(nurse1, next)) === "13.00–21.00, belum disimpan";
+  await boxOf(nurse1, addDays(next, 1)).click();
+  await b.getByRole("dialog").getByRole("button", { name: "Kosongkan" }).click();
+  await b.getByRole("dialog").waitFor({ state: "hidden" });
+  flow.push(["Kosongkan empties the box, closes it and gives the focus back to it (A28-10)", (await hold(nurse1, addDays(next, 1))) === "belum dijadwalkan" && (await boxOf(nurse1, addDays(next, 1)).evaluate((e: Element) => e === document.activeElement))]);
+  flow.push(["Escape in an open box closes only the box", escaped]);
   flow.push(["a chip fills a box by keyboard without opening it, a name takes the week, Libur empties a box, and the chips stay in view", byKey === "13.00–21.00, belum disimpan" && shut && row.every((x) => x === "13.00–21.00, belum disimpan") && freed === "belum dijadwalkan" && inReach]);
   await b.getByRole("button", { name: "Ulangi Sampai…" }).click();
   await b.getByText("Simpan Jadwal dulu, lalu ulangi.").waitFor();
@@ -384,12 +558,36 @@ try {
   await sheet.getByRole("button", { name: "Simpan Semua Minggu" }).click();
   await sheet.getByText("1 hari bentrok dengan cabang lain").waitFor();
   const clash = await sheet.innerText();
+  const firstTick = await sheet.locator("[data-slot=clash-first]").isVisible();
   await b.screenshot({ path: `${OUT}/sheet-clash-1440.png` });
   await sheet.getByRole("checkbox", { name: "Biarkan hari yang bentrok kosong, isi yang lain" }).check();
+  const ticked = !(await sheet.locator("[data-slot=clash-first]").isVisible());
   await b.waitForTimeout(1700);
   await sheet.getByRole("button", { name: "Simpan Semua Minggu" }).click();
   await sheet.getByText(/hari kerja diisi sampai/).waitFor();
   const done = await sheet.innerText();
+  const num = (t: string) => Number(t.replaceAll(".", ""));
+  const promised = num(/([\d.]+) hari kerja akan diisi/.exec(clash)?.[1] ?? "0");
+  const weekly = [...clash.matchAll(/([\d.]+) akan diisi/g)].map((x) => num(x[1]));
+  flow.push(["beside the save button a line says what to do with the clash until the box is ticked; the refusal names the box; the clash is not counted (A28-4, 11)",
+    firstTick && ticked && clash.includes("Centang “Biarkan hari yang bentrok kosong, isi yang lain”") && clash.includes("1 bentrok") && promised === weekly.reduce((n, x) => n + x, 0) && done.includes(`${new Intl.NumberFormat("id-ID").format(promised)} hari kerja diisi`)]);
+  await b.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  await check("only clashing days are left: no box to tick and no save button, and the sheet says that nothing can be filled", async () => {
+    await b.getByRole("button", { name: "Ulangi Sampai…" }).click();
+    await sheet.getByLabel("Sampai tanggal", { exact: true }).fill(addDays(next, 27));
+    await b.keyboard.press("Tab");
+    await b.waitForTimeout(1700);
+    await sheet.getByRole("button", { name: "Lihat Hasilnya" }).click();
+    await sheet.getByRole("button", { name: "Simpan Semua Minggu" }).waitFor();
+    await b.waitForTimeout(1700);
+    await sheet.getByRole("button", { name: "Simpan Semua Minggu" }).click();
+    await sheet.getByText("1 hari bentrok dengan cabang lain").waitFor();
+    await b.screenshot({ path: `${OUT}/sheet-all-clash-1440.png` });
+    const t = await sheet.innerText();
+    const inside = await b.evaluate(() => Boolean(document.activeElement?.closest("[data-slot=repeat-plan], [data-slot=repeat-answer]")));
+    return t.includes("tidak ada yang bisa diisi") && !t.includes("Centang") && inside && (await sheet.getByRole("checkbox").count()) === 0 && (await savable()) === 0;
+  });
   await b.keyboard.press("Escape");
   await sheet.waitFor({ state: "hidden" });
   await b.goto(`${BASE}/jadwal-staf?minggu=${addDays(next, 21)}`);
@@ -399,6 +597,15 @@ try {
     perWeek === 3 && clash.includes("dr. Rina") && clash.includes("sudah bertugas di cabang lain") && clash.includes("Belum ada yang disimpan.") && done.includes("1 hari yang bentrok dibiarkan kosong") && end3 === "13.00–21.00" && ends3 === 0]);
   await layouts(b, `/jadwal-staf?minggu=${addDays(next, 21)}`, "month");
   await layouts(b, `/jadwal-staf/cetak?minggu=${next}&peran=nurse`, "print-nurse");
+  await b.goto(`${BASE}/jadwal-staf/cetak?minggu=${next}&peran=nurse`); // drawn anew: without the 200% text of the last layout
+  const sheetBox = b.getByRole("region", { name: "Tabel jadwal kerja perawat" });
+  await sheetBox.waitFor();
+  const fits: boolean[] = [];
+  for (const w of [1180, 1440]) { await b.setViewportSize({ width: w, height: 900 }); fits.push(await sheetBox.evaluate((e: Element) => e.scrollWidth <= e.clientWidth)); }
+  await b.setViewportSize({ width: 820, height: 900 });
+  const told = (await sheetBox.evaluate((e: Element) => e.scrollWidth > e.clientWidth)) === (await b.locator("main:visible").getByText("Geser tabel ke samping untuk melihat hari lain.").isVisible());
+  await b.setViewportSize({ width: 1440, height: 900 });
+  flow.push(["the sheet shows all seven days on a laptop, and a narrower one says that it scrolls (A28-1)", fits.every(Boolean) && told]);
   await b.pdf({ path: `${OUT}/print-nurse.pdf`, preferCSSPageSize: true });
   const ward = await b.locator("main:visible [data-print=a4]").innerText();
   flow.push(["the nurses' paper holds the nurses only", ward.includes(nurse1) && !ward.includes("dr. ") && ward.includes("Tidak bertugas")]);
@@ -412,8 +619,19 @@ try {
   await signIn(nu, seed.people.b_nurse.email, false);
   await nu.goto(`${BASE}/saya/jadwal`);
   await nu.getByRole("link", { name: "Lihat Sampai Akhir Bulan Depan" }).click();
-  await nu.getByRole("list", { name: "Jadwal sampai akhir bulan depan" }).waitFor();
+  await nu.getByRole("heading", { name: "Setelah 14 hari ini" }).waitFor();
   flow.push(["a nurse reads her own shifts to the end of next month, and until when they are filled", /Jadwal Anda terisi sampai/.test(await main(nu)) && !(await main(nu)).includes(nurse2)]);
+  // A28-14, 15: the way to the month stands at the top too and leads there; every one of the 14 days has its line.
+  await nu.setViewportSize({ width: 390, height: 844 });
+  await nu.goto(`${BASE}/saya/jadwal`);
+  const days14 = nu.locator("main:visible ol[aria-label^='Jadwal Minggu'] > li, main:visible ol[aria-label^='Jadwal '] > li");
+  await nu.getByText("Hari ini", { exact: true }).first().waitFor();
+  const [n14, words] = [await days14.count(), await main(nu)];
+  await nu.getByRole("link", { name: /^(Sampai )?Bulan Depan$/ }).click();
+  await nu.getByRole("heading", { name: "Setelah 14 hari ini" }).waitFor();
+  await nu.waitForTimeout(800);
+  const arrived = await nu.locator("#bulan-depan").evaluate((e: Element) => { const y = e.getBoundingClientRect().top; return y >= 50 && y < 300; });
+  flow.push(["Jadwal Saya: 14 days with their days off, the branch once, and Bulan Depan leads to the days after them (A28-14, 15)", n14 === 14 && words.includes("Libur") && !words.includes("Jam praktik") && arrived]);
   await layouts(nu, "/saya/jadwal?sampai=bulan-depan", "mine");
   await nCtx.close();
 
@@ -433,6 +651,51 @@ try {
   await cell(doc2, tue).waitFor();
   const ownerSees = await held(doc2, tue);
   flow.push(["the Owner sees the week the Manager saved", ownerSees === "13.00–24.00"]);
+  // The picked day belongs to this branch and this visit.
+  const oDays = o.locator("main:visible").getByRole("group", { name: "Pilih hari" });
+  const oDay = async () => ((await oDays.getByRole("button", { pressed: true }).getAttribute("aria-label")) ?? "");
+  const thursday = label(addDays(next, 3));
+  const swap = async (name: string, id: string) => {
+    await o.getByRole("menu").waitFor({ state: "detached" }); // a press while the last menu still fades out is lost
+    await o.locator("main:visible [data-slot=branch-select]").click();
+    await o.getByRole("menuitem", { name, exact: true }).click();
+    await o.waitForURL(new RegExp(`cabang=${id}`));
+    await o.getByText(`Jam buka & libur ${name}`).waitFor();
+  };
+  await o.setViewportSize({ width: 820, height: 1180 });
+  await check("another branch starts at its first day, and so does the first one on the way back", async () => {
+    await o.goto(`${BASE}/jadwal-staf?cabang=${seed.kemang}&minggu=${next}`);
+    await oDays.getByRole("button", { name: thursday }).click();
+    const chosen = (await oDay()).startsWith(thursday);
+    await swap("Cabang Bintaro", seed.bintaro);
+    const there = (await oDay()).startsWith(label(next));
+    await swap("Cabang Kemang", seed.kemang);
+    return chosen && there && (await oDay()).startsWith(label(next));
+  });
+  await check("a phone forgets the day also when the other branch, or the other week, has nobody in that role", async () => {
+    await o.setViewportSize({ width: 390, height: 844 });
+    const open = async () => { await o.goto(`${BASE}/jadwal-staf?cabang=${seed.bintaro}&minggu=${next}&peran=therapist`); await oDays.getByRole("button", { name: thursday }).click(); return (await oDay()).startsWith(thursday); };
+    const nobody = () => o.locator("main:visible").getByText("Tidak ada staf dengan peran Terapis di cabang ini.").waitFor();
+    const one = await open();
+    await swap("Cabang Kemang", seed.kemang);
+    await nobody();
+    await swap("Cabang Bintaro", seed.bintaro);
+    const back = (await oDay()).startsWith(label(next));
+    await o.setViewportSize({ width: 820, height: 1180 });
+    return one && back;
+  });
+  await check("who leaves the page and comes back starts at the first day", async () => {
+    await o.goto(`${BASE}/jadwal-staf?cabang=${seed.kemang}&minggu=${next}`);
+    await oDays.getByRole("button", { name: thursday }).click();
+    await o.locator("main:visible").getByRole("link", { name: "Cetak Jadwal" }).click();
+    await o.waitForURL(/jadwal-staf\/cetak/);
+    await o.getByRole("region", { name: "Tabel jadwal praktik dokter" }).waitFor();
+    await o.locator("main:visible").getByRole("link", { name: "Jadwal Praktik" }).first().click();
+    await o.waitForURL(/jadwal-staf\?/);
+    await o.waitForTimeout(500);
+    return (await oDay()).startsWith(label(next));
+  });
+  await o.setViewportSize({ width: 1440, height: 900 });
   await oCtx.close();
 
   // The FO has no Jadwal Staf.

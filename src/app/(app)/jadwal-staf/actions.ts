@@ -16,9 +16,9 @@ import { type Conflict, conflictsOf, type Scope } from "../../../modules/schedul
 import { addLeave, cancelLeave, decideLeaveRequest, type LeaveKind, openLeaveRequests, otherBranches, returnFromLeave, type ShiftRow, setWeek, shiftsElsewhere, weekShifts } from "../../../modules/scheduling/rosters/rosters";
 import { affectedHref, isDate } from "../jadwal/janji-text";
 import { branchToday, plannedBranch } from "./data";
-import { dayLabel, SUDDEN } from "./labels";
+import { dayLabel, nf, SUDDEN } from "./labels";
 import { MAX_CLASH, planRepeat, RepeatClash, type RepeatPlan, saveRepeat, shownPlan } from "./repeat";
-import { addDays, boxText, cellError, mergeWeek, mondayOf, REPEAT_WEEKS } from "./week-copy";
+import { addDays, boxText, cellError, mergeWeek, mondayOf, REPEAT_WEEKS, willFill } from "./week-copy";
 
 // `conflicts`: on appointment_conflict, the live appointments of the staff and days in the form (UX-33 "list the affected appointments").
 // `affected`: a leave recorded over them (0472), the address of Janji Terdampak where they are moved one by one.
@@ -201,9 +201,11 @@ async function repeated(prev: RepeatState, f: FormData): Promise<RepeatState> {
       } catch (e) {
         if (!(e instanceof RepeatClash)) throw e;
         if (e.hits.length > MAX_CLASH) throw new Shown(undefined, TOO_MANY);
-        throw new Shown(shownPlan(p, e.hits), str(f, "lewati") ? "Hari yang bentrok lain dari yang Anda lihat. Belum ada yang disimpan. Periksa lagi daftar ini." : "Ada staf yang sudah bertugas di cabang lain. Belum ada yang disimpan.");
+        const now = shownPlan(p, e.hits);
+        if (willFill(now) === 0) throw new Shown(now, "Semua hari yang masih kosong bentrok dengan cabang lain, jadi tidak ada yang bisa diisi."); // no box to tick, nothing to save
+        throw new Shown(now, str(f, "lewati") ? "Hari yang bentrok lain dari yang Anda lihat. Belum ada yang disimpan. Periksa lagi daftar ini, lalu centang kotaknya lagi." : "Ada staf yang sudah bertugas di cabang lain. Belum ada yang disimpan. Centang “Biarkan hari yang bentrok kosong, isi yang lain” di bawah, lalu simpan lagi.");
       }
-    }, (r) => r.filled === 0 ? r.skipped > 0 ? `Tidak ada yang diisi: ${r.skipped} hari bentrok dengan cabang lain dan dibiarkan kosong.` : "Tidak ada hari kosong yang perlu diisi." : `${r.filled} hari kerja diisi sampai ${dayLabel(r.to)}.${r.skipped > 0 ? ` ${r.skipped} hari yang bentrok dibiarkan kosong.` : ""}`, () => scope);
+    }, (r) => r.filled === 0 ? r.skipped > 0 ? `Tidak ada yang diisi: ${r.skipped} hari bentrok dengan cabang lain dan dibiarkan kosong.` : "Tidak ada hari kosong yang perlu diisi." : `${nf(r.filled)} hari kerja diisi sampai ${dayLabel(r.to)}.${r.skipped > 0 ? ` ${r.skipped} hari yang bentrok dibiarkan kosong.` : ""}`, () => scope);
   } catch (e) {
     if (!(e instanceof Shown)) throw e;
     return done(prev, { ...(e.message ? { error: e.message } : {}), plan: e.plan } as RepeatState);

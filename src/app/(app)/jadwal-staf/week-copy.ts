@@ -115,6 +115,8 @@ export function shiftChips(stored: readonly CellValues[], typed: readonly CellVa
 
 /** "Ulangi Sampai": how many weeks after the last source week it can fill. */
 export const REPEAT_WEEKS = 8;
+/** The days a repeat really fills: a day that clashes with another branch never is. */
+export const willFill = (p: { total: number; weeks: readonly { clash: number }[] }) => p.total - p.weeks.reduce((n, w) => n + w.clash, 0);
 export type RepeatedWeek = CopiedWeek & { week: string };
 /**
  * The weeks after `week` up to and including the day `to`, each filled as Salin does. `pair`: two weeks in turn, the one before `week` and `week` itself

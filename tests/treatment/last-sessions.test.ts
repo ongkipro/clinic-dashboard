@@ -11,7 +11,7 @@ afterAll(async () => { await w?.close(); });
 
 describe("the last sessions", () => {
   it("a nurse sees the session of the other branch with settings of all areas and the signed note, and the doctor's instruction", async () => {
-    const dev = await w.device("laser", "Laser B2", w.A.b2);
+    const dev = await w.device("facial_machine", "Laser B2", w.A.b2);
     const old = await w.ready([w.laser], { at2: true, exam: { template_key: "kulit_umum", template_values: { fitzpatrick: "IV" } } });
     const e = await w.start(w.NUR2, old.visit, old.items[0]);
     for (const area of ["Pipi kanan", "Pipi kiri"]) await w.as(w.NUR2, (db) => recordDeviceLine(db, key(), e, { deviceId: dev, area, settings: `1064 nm, ${area === "Pipi kanan" ? "1,6" : "1,4"} J/cm2` }));

@@ -11,6 +11,7 @@ import type { BranchTargets } from "../../../../modules/commission/targets/targe
 import { followupList } from "../../../../modules/crm/followups/followups";
 import { leadList } from "../../../../modules/crm/leads/leads";
 import { unansweredChats } from "../../../../modules/messaging/inbox/inbox";
+import { closures, weeklyHours } from "../../../../modules/org/branches/branches";
 import { branchLeftWork } from "../../../../modules/org/staff/leaving";
 import { listStaff } from "../../../../modules/org/staff/staff";
 import { type Calendar, calendar, resourcesDown } from "../../../../modules/scheduling/appointments/appointments";
@@ -103,8 +104,8 @@ export async function leftWorkAt(db: pg.ClientBase, branchId: string) {
 // The sentence of Jadwal Praktik (JDW-15), with the first empty week; undefined while the roster is filled far enough or the branch is closed or closes within those days.
 export async function rosterEndsAt(db: pg.ClientBase, branchId: string, today: string): Promise<BranchToday["rosterEnds"]> {
   const b = (await db.query<{ id: string; timezone: string; closes: string | null }>(`select id, timezone, closes_on::text as closes from branches where id = $1 and closed_at is null`, [branchId])).rows[0];
-  const r = b && endsText(rosterStaff(await listStaff(db), b), await rosterEnds(db, branchId, today), today, b.closes);
-  return r ? { text: r.text, href: `/jadwal-staf?${new URLSearchParams({ cabang: branchId, minggu: r.week })}` } : undefined;
+  const r = b && endsText(rosterStaff(await listStaff(db), b), await rosterEnds(db, branchId, today), today, b.closes, (await weeklyHours(db, branchId)).map((x) => x.weekday), await closures(db, branchId, today));
+  return r ? { text: r.text, href: `/jadwal-staf?${new URLSearchParams({ cabang: branchId, minggu: r.week, hari: r.day })}` } : undefined;
 }
 
 // Janji Terdampak as the front office sees it: what still has to be moved, and who cannot go on today although the roster says so.

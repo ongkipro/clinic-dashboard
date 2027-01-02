@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { FormInput } from "../../../components/ui/form-input";
 import { callAuth, recoveryCode } from "../client";
 import { EntryHead } from "../entry-frame";
+import { useFormMood } from "../masuk/mood";
 import { goOn, type NextStep } from "../masuk/way";
 import s from "../auth.module.css";
 
@@ -19,6 +20,7 @@ export function VerifyForm({ base, home = "/", signIn = "/masuk", renew = "/masu
   const [busy, setBusy] = useState(false);
   const [backup, setBackup] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const { tell, watch } = useFormMood(form);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,14 +28,17 @@ export function VerifyForm({ base, home = "/", signIn = "/masuk", renew = "/masu
     const typed = String(new FormData(event.currentTarget).get("code") ?? "");
     setBusy(true);
     setError(undefined);
+    tell({ phase: "sending" });
     const r = await callAuth(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp", { code: backup ? recoveryCode(typed) : typed.replace(/\s/g, "") }, base, headers);
     if (!r.ok) {
       setBusy(false);
       setError({ text: r.message, over: OVER.has(r.code ?? "") });
+      tell({ phase: "refused" });
       form.current?.reset();
       form.current?.querySelector<HTMLInputElement>("[name=code]")?.focus();
       return;
     }
+    tell({ phase: "accepted" });
     if (onDone) return onDone();
     // The session just changed: a full load, so no page cached by the client router under
     // the previous session (e.g. a redirect to enrolment) is reused.
@@ -44,7 +49,7 @@ export function VerifyForm({ base, home = "/", signIn = "/masuk", renew = "/masu
   return (
     <>
       {!onDone && <EntryHead title="Verifikasi" lead={backup ? "Masukkan salah satu kode cadangan yang Anda simpan." : "Masukkan kode dari aplikasi autentikator untuk melanjutkan."} />}
-      <form ref={form} method="post" className={s.group} onSubmit={onSubmit}>
+      <form ref={form} method="post" className={s.group} onSubmit={onSubmit} onFocus={watch.onFocus} onBlur={watch.onBlur} onInput={watch.onInput}>
         {error && (
           <div className={s.error} role="alert">
             <p className={s.errorText}>{error.text}</p>
@@ -112,6 +117,7 @@ export function VerifyForm({ base, home = "/", signIn = "/masuk", renew = "/masu
             onClick={() => {
               setBackup(!backup);
               setError(undefined);
+              if (!busy) tell({ phase: "ready" });
             }}
           >
             {backup ? "Pakai kode autentikator" : "Ponsel tidak ada? Pakai kode cadangan"}

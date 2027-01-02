@@ -120,7 +120,7 @@ export type CopyData = {
   }[];
 };
 const SECTIONS: ["subjective" | "objective" | "assessment" | "plan_note", string][] = [["subjective", "Subjektif"], ["objective", "Hasil pemeriksaan (objektif)"], ["assessment", "Asesmen"], ["plan_note", "Rencana"]];
-const SAFETY: Record<SafetyQuestion, string> = { allergy: "Alergi", medication: "Obat yang dipakai", pregnancy: "Hamil atau menyusui", isotretinoin: "Isotretinoin", blood_thinner: "Pengencer darah",
+export const SAFETY: Record<SafetyQuestion, string> = { allergy: "Alergi", medication: "Obat yang dipakai", pregnancy: "Hamil atau menyusui", isotretinoin: "Isotretinoin", blood_thinner: "Pengencer darah",
   thick_scar: "Bekas luka menebal", cold_sore: "Herpes bibir", infection: "Infeksi di area tindakan",
   other_clinic: "Perawatan di klinik lain dalam 4 minggu terakhir", sunburn: "Kulit terbakar matahari atau baru berjemur", nerve_muscle: "Penyakit saraf atau otot", implant: "Alat atau logam yang ditanam di tubuh" };
 const ANSWER = { yes: "ya", no: "tidak", unknown: "tidak tahu" };

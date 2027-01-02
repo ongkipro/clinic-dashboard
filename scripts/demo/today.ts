@@ -169,7 +169,9 @@ export function planToday(w: World, t: ReturnType<typeof timeline>, steps: Retur
       await as(g.team.nurse, (db) => setVisitRoom(db, key(), id, w.rooms[branch].treat[0], g.team.nurse.staffId), o);
     }, b1);
     // on the table
-    const h = plan(branch, b1 ? "SVC-LASER-PICO" : "SVC-RF-LIFT", { room: 1 });
+    // At Kemang somebody who had this laser before, and who told the doctor about the sun: the room shows the last settings and the answer.
+    const again = (i: number) => planned.some((p) => p.plan.patient === i && p.plan.branch === branch && p.plan.service === "SVC-LASER-PICO");
+    const h = plan(branch, b1 ? "SVC-LASER-PICO" : "SVC-RF-LIFT", { room: 1, ...(b1 ? { patient: next(branch, again), told: { sunburn: { a: "yes" as const, note: "akhir pekan lalu di pantai" }, infection: { a: "no" as const } } } : {}) });
     scene(205 - k * 3, h, async (id, o) => {
       const { items, planId } = await paid(h, id);
       t.plan(at(272 - k * 2), async () => {

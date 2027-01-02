@@ -1633,6 +1633,7 @@ describe("functions (TEN-16)", () => {
     "test_spot_add(uuid,jsonb)", "test_spot_result(uuid,jsonb)", "test_spots_read(uuid)", // 0543: made and read by doctor and nurse, seen by the room roles
     "treatment_observation_record(uuid,jsonb)", "treatment_reaction_follow(uuid,text)", // 0492: the room actor at the active branch
     "device_lines_record(uuid,jsonb)", // 0487: several areas in one save, each through device_line_record
+    "device_counts_record(uuid,jsonb)", // 0678: the counts of areas written down without them, one new row each
     "treatment_room_notes(uuid)",
     "treatment_last_sessions(uuid)", // 0484: the room actor with the open visit at the active branch
 

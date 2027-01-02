@@ -5,11 +5,16 @@ import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import s from "./auth.module.css";
 
-export function PasswordInput({ placeholder, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "className"> & { ref?: React.Ref<HTMLInputElement> }) {
+export function PasswordInput({ placeholder, onShow, ...rest }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "className"> & { ref?: React.Ref<HTMLInputElement>; onShow?: (shown: boolean) => void }) {
   const [show, setShow] = useState(false);
   // Follows the keys only, not the focus: a line that went away as the button is pressed would move the button from under the pointer.
   const [caps, setCaps] = useState(false);
   const look = (e: React.KeyboardEvent) => setCaps(e.getModifierState("CapsLock"));
+  const toggle = () => {
+    const next = !show;
+    setShow(next);
+    onShow?.(next);
+  };
   return (
     <>
       <div className={s.inputWrap}>
@@ -17,7 +22,11 @@ export function PasswordInput({ placeholder, ...rest }: Omit<React.InputHTMLAttr
         <button
           type="button"
           className={s.eyeBtn}
-          onClick={() => setShow((v) => !v)}
+          onClick={toggle}
+          // Safari takes the focus from the field and gives it to nobody: where a drawing listens, a field in use keeps it, and a phone its keyboard.
+          onMouseDown={onShow && ((e) => {
+            if (e.currentTarget.parentElement?.querySelector("input") === document.activeElement) e.preventDefault();
+          })}
           aria-label={show ? "Sembunyikan karakter" : "Tampilkan karakter"}
           aria-pressed={show}
         >

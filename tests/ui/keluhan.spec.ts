@@ -248,7 +248,7 @@ try {
   flow.push(["manager: layanan with content, no klinis", ml.includes("Menunggu 90 menit") && !ml.includes("Rina Gatal") && !ml.includes("Sari Bengkak")]);
   await mgr.p.setViewportSize({ width: 390, height: 900 });
   await mgr.p.goto(`${BASE}/keluhan/${seed.tasks.dewi}`);
-  await mgr.p.getByRole("heading", { name: "Dewi Tunggu", level: 1 }).waitFor();
+  await mgr.p.getByRole("heading", { name: "Dewi Tunggu", level: 1 }).waitFor(); await loaded(mgr.p);
   await pickOption(mgr.p.getByLabel("Hasil penanganan"), "penjelasan");
   await mgr.p.getByRole("radio", { name: "Sudah selesai" }).check(); // the patient's own answer (0494)
   await mgr.p.getByLabel("Catatan penyelesaian").fill("Penjelasan antrean dan permintaan maaf");

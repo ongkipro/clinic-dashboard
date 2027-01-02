@@ -8,12 +8,12 @@ import { listStaff } from "../../../modules/org/staff/staff";
 import { branchLeave, branchShifts, RosterError, setWeek, type ShiftRow, shiftsElsewhere } from "../../../modules/scheduling/rosters/rosters";
 import { dayLabel } from "./labels";
 import { rosterStaff } from "./roster-staff";
-import { addDays, type CellValues, mergeWeek, type RepeatedWeek, repeatWeeks } from "./week-copy";
+import { addDays, type CellValues, mergeWeek, mondayOf, type RepeatedWeek, repeatWeeks } from "./week-copy";
 
 const EMPTY = "|||";
 /** What the screen shows before anything is saved. `seen` names this very outcome: a save that would do something else is shown first. `left` names these very
- *  clashes: agreeing to leave their days empty holds for them and no others. */
-export type RepeatPlan = { weeks: Omit<RepeatedWeek, "cells">[]; clash: string[]; total: number; seen: string; left: string };
+ *  clashes: agreeing to leave their days empty holds for them and no others. `copied` and `total` count the clashing days too; `clash` of a week says how many. */
+export type RepeatPlan = { weeks: (Omit<RepeatedWeek, "cells"> & { clash: number })[]; clash: string[]; total: number; seen: string; left: string };
 type Hit = { staffId: string; date: string; text: string };
 type Plan = { weeks: RepeatedWeek[]; hits: Hit[]; now: ShiftRow[]; names: Map<string, string>; today: string; to: string };
 
@@ -34,7 +34,7 @@ export async function planRepeat(db: Db, i: { branch: Branch; today: string; wee
 const mark = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const clashMark = (hits: readonly Hit[]) => mark(hits.map((h) => [h.staffId, h.date, h.text].join("|")).sort());
 export const shownPlan = (p: Plan, hits: readonly Hit[] = p.hits): RepeatPlan => ({
-  weeks: p.weeks.map(({ week, copied, kept, leave, closed, gone }) => ({ week, copied, kept, leave, closed, gone })), clash: hits.map((h) => h.text), total: p.weeks.reduce((n, w) => n + w.copied, 0),
+  weeks: p.weeks.map(({ week, copied, kept, leave, closed, gone }) => ({ week, copied, kept, leave, closed, gone, clash: new Set(hits.filter((h) => mondayOf(h.date) === week).map((h) => `${h.staffId}|${h.date}`)).size })), clash: hits.map((h) => h.text), total: p.weeks.reduce((n, w) => n + w.copied, 0),
   seen: mark([p.weeks, p.hits.map((h) => h.text)]), left: clashMark(hits),
 });
 

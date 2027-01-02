@@ -102,6 +102,52 @@ describe("notes of Ceklis Tindakan", () => {
     expect(of(notes, "2027-01-24T04:00:00Z")).not.toMatch(/Koreksi|Catat Alat/);
     expect(of(null, `${T}T04:00:00Z`)).toContain("belum dapat ditampilkan");
   });
+  it("before the first shot the sheet says so, afterwards one button asks for the empty counts (ENG-03)", async () => {
+    const { DeviceLines } = await import("../../src/app/(app)/ruang/room-notes");
+    const line = { ...notes.items[0].lines[0], type: "laser", fields: { energi: "41" } as Record<string, string>, settings: "41 J/cm2", checked: { key: "energi", line: "p", was: "14", now: "41" } };
+    const of = (lines: RoomNotes["items"][number]["lines"], state = "running") => text(renderToStaticMarkup(createElement(DeviceLines, { notes: { ...notes, items: [{ ...notes.items[0], lines }] }, item: "i", execution: { ...(e as object), state } as never, name: "Laser Wajah", ctx: ctx as never, now: `${T}T04:00:00Z`, tz: "Asia/Jakarta" })));
+    expect(of([])).toContain("Catat Setelan Dulu");
+    expect(of([], "finished")).toContain("Catat Alat dan Setelan");
+    expect(of([line])).toMatch(/dicatat Lina, energi 41 J\/cm² sudah dicek, sesi lalu 14 J\/cm².*Isi Tembakan.*Catat Alat dan Setelan/);
+    expect(of([{ ...line, checked_by: "Rudi" }])).toContain("dicatat Lina, energi 41 J/cm² sudah dicek Rudi, sesi lalu 14 J/cm²"); // another person confirmed it
+    expect(of([{ ...line, type: "hifu" }])).toContain("41 sudah dicek, sesi lalu 14)"); // filed as another type since: no unit is invented
+    expect(of([{ ...line, type: "hifu", settings: "41 J" }])).toContain("Isi Garis");
+    expect(of([{ ...line, type: "hifu" }])).not.toMatch(/Isi (Tembakan|Garis)/); // filed as another type since: the count would be refused
+    for (const x of [{ fields: { energi: "41", tembakan: "9" } }, { type: "rf", fields: { daya: "30" } }, { fields: null }] as Partial<typeof line>[]) expect(of([{ ...line, ...x }])).not.toMatch(/Isi (Tembakan|Garis)/);
+    expect(of([line], "running")).not.toContain("Catat Setelan Dulu");
+  });
+  it("tells the room what the patient told the doctor, and sends a doctor to nobody (ENG-05)", async () => {
+    const { ToldDoctor } = await import("../../src/app/(app)/ruang/room-notes");
+    const of = (role: string, said: RoomNotes["said"], running = false) => text(renderToStaticMarkup(createElement(ToldDoctor, { notes: { ...notes, said }, items: [{ plan_item_id: "i", name: "Laser" }], role, running })));
+    const sun = { sunburn: { a: "yes" as const, note: "Kamis, di pantai" } };
+    expect(of("nurse", sun)).toMatch(/Kata pasien ke dokter hari ini:.*baru berjemur \(Kamis, di pantai\).*Pastikan dengan dokter sebelum mulai\./);
+    expect(of("therapist", sun, true)).toContain("sebelum melanjutkan");
+    expect(of("doctor", sun)).not.toContain("Pastikan dengan dokter");
+    expect(of("nurse", {}).trim()).toBe("");
+    // one box for the visit: with several open treatments each answer names its own, without any there is nothing
+    const many = (items: { plan_item_id: string; name: string }[]) => text(renderToStaticMarkup(createElement(ToldDoctor, { notes: { ...notes, said: sun, items: [...notes.items, { ...notes.items[0], plan_item_id: "x", category: "facial", device_types: ["hifu"] }] }, items, role: "nurse" })));
+    expect(many([{ plan_item_id: "i", name: "Laser" }, { plan_item_id: "x", name: "HIFU" }])).toMatch(/pantai\), untuk Laser\s/);
+    expect(many([{ plan_item_id: "x", name: "HIFU" }]).trim()).toBe("");
+    expect(many([]).trim()).toBe("");
+    expect(text(renderToStaticMarkup(createElement(ToldDoctor, { notes: null, items: [{ plan_item_id: "i", name: "Laser" }], role: "nurse" })))).toContain("belum dapat ditampilkan"); // never silence
+  });
+  it("shows an answer only where the question belongs to the treatment", async () => {
+    const { toldLines } = await import("../../src/app/(app)/ruang/room-notes");
+    const of = (category: string, device_types: string[] = [], said: RoomNotes["said"] = { sunburn: { a: "yes", note: "Kamis" }, implant: { a: "yes" }, thick_scar: { a: "yes" } }) =>
+      toldLines({ said, items: [{ plan_item_id: "i", category, device_types }] } as unknown as RoomNotes, "i").join("; ");
+    const [sun, metal, scar] = ["Kulit terbakar matahari atau baru berjemur (Kamis)", "Alat atau logam yang ditanam di tubuh", "Bekas luka menebal"];
+    expect(of("laser_non_ablative", ["laser"])).toBe([scar, sun].join("; "));
+    expect(of("peeling_chemical")).toBe([scar, sun].join("; "));
+    expect(of("microneedling")).toContain(metal); // none named: it may be RF microneedling
+    expect(of("facial", ["ipl"])).toBe(sun);
+    expect(of("facial", ["rf"])).toBe(metal);
+    expect(of("facial", ["hifu"])).toBe(metal);
+    expect(of("facial")).toBe("");
+    expect(of("laser_non_ablative")).toContain(metal); // no machine named: it may be RF or HIFU
+    expect(of("microneedling", ["microneedling_device"])).toBe(scar);
+    expect(of("laser_non_ablative", ["laser"], {})).toBe("");
+    expect(toldLines(null, "i")).toEqual([]);
+  });
   it("shows who confirmed a delegated treatment and what was written", async () => {
     const { Confirmed } = await import("../../src/app/(app)/ruang/room-notes");
     const of = (confirmed: RoomNotes["items"][number]["confirmed"]) => text(renderToStaticMarkup(createElement(Confirmed, { notes: { ...notes, items: [{ ...notes.items[0], confirmed }] }, item: "i" })));

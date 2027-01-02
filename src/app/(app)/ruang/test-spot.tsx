@@ -23,14 +23,14 @@ const resultOf = (s: TestSpot, today: string) => (s.result ? RESULT[s.result] : 
 const local = (iso: string, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-/** "Tes spot 18 Des 2026, aman, 1,2 J/cm²" */
+/** "Tes spot 18 Des 2026, aman, Diode 1, lengan, 1,2 J/cm²": a test on another machine or place is seen as such (ENG-05). */
 export function SpotLine({ spots, item }: { spots: TestSpots | null; item: string }) {
   const x = spotFor(spots, item);
   if (!x || !spots) return null;
   if ("quiet" in x) return <p className={muted}>{`Belum ada tes spot untuk layanan ini. Jenis kulit pasien Fitzpatrick ${x.quiet}.`}</p>;
   const { spot: s } = x;
   const r = resultOf(s, spots.today);
-  return <p className={`m-0 text-sm [overflow-wrap:anywhere] ${s.result && s.result !== "safe" ? "font-semibold text-warning" : ""}`}>{[`Tes spot ${day(local(s.done_at, s.timezone))}`, r.label.toLowerCase(), unitText(s.settings), s.note].filter(Boolean).join(", ")}</p>;
+  return <p className={`m-0 text-sm [overflow-wrap:anywhere] ${s.result && s.result !== "safe" ? "font-semibold text-warning" : ""}`}>{[`Tes spot ${day(local(s.done_at, s.timezone))}`, r.label.toLowerCase(), s.device, s.area, unitText(s.settings), s.note].filter(Boolean).join(", ")}</p>;
 }
 
 const photosOf = (t: TestSpots, tz: string) => t.photos.map((p) => ({ id: p.id, label: `${AREA_LABEL[p.area as keyof typeof AREA_LABEL] ?? "Foto"}, ${clockAt(p.taken_at, tz)}` }));

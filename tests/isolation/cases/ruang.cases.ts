@@ -16,7 +16,7 @@ import { receiveStock, saveItem } from "../../../src/modules/inventory/stock";
 import { cancelRequest, requestMaterials } from "../../../src/modules/inventory/materials/materials";
 import { correctPerformer, performerTasks } from "../../../src/modules/commission/commission";
 import { assignBranch, assignRole, createMembership } from "../../../src/modules/org/identity";
-import { competenceOverview, delegationOverview, recordCompetence, recordDelegation, recordDeviceLine, recordDeviceLines, revokeDelegation, roomNotes, setDelegationHold, setPracticePlaces } from "../../../src/modules/safety/delegation";
+import { competenceOverview, delegationOverview, recordCompetence, recordDelegation, recordDeviceCounts, recordDeviceLine, recordDeviceLines, revokeDelegation, roomNotes, setDelegationHold, setPracticePlaces } from "../../../src/modules/safety/delegation";
 import { read as readOne } from "../../../src/modules/safety/safety";
 import { askControl, closeControl, controlRequests, keepNote, lastSessions, notesDue, patientTreatments, recordObservation, followReaction, setVisitRoom, signNote, takeVisit, visitRecord } from "../../../src/modules/treatment/record";
 import { marksFromSession, pointSessions, savePoints, treatmentPoints } from "../../../src/modules/treatment/points";
@@ -318,8 +318,12 @@ export default defineCases(
     async run(env) {
       const p = await paper(env);
       const v = await victim(env);
-      const attempts = { line: await outcome(asMine(env, (db) => recordDeviceLine(db as never, crypto.randomUUID(), v.execution, { deviceId: p.device, area: "Coba", settings: "Coba lintas" }))),
-        lines: await outcome(asMine(env, (db) => recordDeviceLines(db as never, crypto.randomUUID(), v.execution, p.device, [{ area: "Coba satu", settings: "Coba lintas" }, { area: "Coba dua", settings: "Coba lintas" }]))) };
+      // an area of B without its count, for Isi Tembakan
+      const { lineId: uncounted } = await as(env, env.victim.tenantId, env.victim.branchId, "doctor", (db) => recordDeviceLine(db, crypto.randomUUID(), v.execution, { deviceId: p.device, area: "Dahi", fields: { energi: "5" } }));
+      env.victimSecret(uncounted);
+      const attempts = { line: await outcome(asMine(env, (db) => recordDeviceLine(db as never, crypto.randomUUID(), v.execution, { deviceId: p.device, area: "Coba", fields: { lain: "Coba lintas" } }))),
+        lines: await outcome(asMine(env, (db) => recordDeviceLines(db as never, crypto.randomUUID(), v.execution, p.device, [{ area: "Coba satu", fields: { lain: "Coba lintas" } }, { area: "Coba dua", fields: { lain: "Coba lintas" } }]))),
+        counts: await outcome(asMine(env, (db) => recordDeviceCounts(db as never, crypto.randomUUID(), v.execution, [{ line: uncounted, count: "10" }]))) };
       const read = await asMine(env, (db) => roomNotes(db as never, v.visit).then((x) => x.devices.map((d) => d.label), () => null));
       return { attempts, body: { ...attempts, read } };
     },

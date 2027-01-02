@@ -18,7 +18,8 @@ describe("motion", () => {
   it("no time is longer than .2 s, save the receipt, the hold and the marks of work that runs", () => {
     const tokens = [...src("styles/tokens.css").matchAll(/(--t-[\w-]+): ([\d.]+)(m?s);/g)].map(([, n, v, u]) => [n, Number(v) * (u === "ms" ? 1 : 1000)] as const);
     expect(tokens.length).toBeGreaterThan(8);
-    expect(tokens.filter(([n, ms]) => ms > 200 && !["--t-wash", "--t-hold"].includes(n))).toEqual([]);
+    // --t-pose and --t-door belong to the decorative sign-in reception drawing; redirects never wait for them.
+    expect(tokens.filter(([n, ms]) => ms > 200 && !["--t-wash", "--t-hold", "--t-pose", "--t-door"].includes(n))).toEqual([]);
     for (const f of ["styles/layer.css", "styles/art.css", "styles/figures.css", "app/globals.css", "components/shell/shell.module.css"]) {
       const long = src(f).split(/[;{}]/).filter((d) => /^\s*(animation|transition)/.test(d) && !/layer-(turn|line)/.test(d) && [...d.matchAll(/([\d.]+)(m?s)\b/g)].some(([, v, u]) => Number(v) * (u === "ms" ? 1 : 1000) > 200));
       expect(long, f).toEqual([]);

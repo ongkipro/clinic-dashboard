@@ -152,6 +152,7 @@ export const CAPABILITY_LABEL: Record<string, string> = {
   "Clinical requests decide": "Keputusan permintaan klinis",
   "Complaint tasks": "Tugas keluhan",
   "Treatment checklist": "Checklist tindakan",
+  "Yes answers of this visit's examination that matter for the treatment (read, open visit; 0678)": "Jawaban \"ya\" pasien di pemeriksaan kunjungan ini yang penting untuk tindakan (selama kunjungan terbuka)",
   "Incident report (own reports; facility head, owner and auditor read the register)": "Laporan insiden (laporan sendiri; Penanggung Jawab Klinik, Owner dan Auditor membaca semuanya)",
   "Prescribe / dispense": "Resep / penyerahan obat",
   "Stock & purchasing": "Stok & pembelian",

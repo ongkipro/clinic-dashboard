@@ -256,6 +256,7 @@ const ACTIONS: [string, Act, Record<string, string>, Record<string, string>][] =
   ["foto Hapus Foto", foto.removeAction as Act, { path: `/pemeriksaan/${U(140)}`, media: U(142), reason: "Foto buram" }, { reason: "x" }],
   ["pasien Simpan Segmen", segmen.saveSegmentAction as Act, { name: "Segmen uji", visiting_now: "on" }, { name: "x" }],
   ["ruang Catat Alat dan Setelan", alat.deviceLineAction as Act, { execution: U(127), device: U(128), type: "", areas: JSON.stringify([{ area: "Pipi", other: "12 J/cm2" }]) }, { areas: JSON.stringify([{ area: "", other: "12 J/cm2" }]) }],
+  ["ruang Isi Tembakan", alat.deviceCountsAction as Act, { execution: U(127), [`count:${U(129)}`]: "1200" }, { [`count:${U(129)}`]: "0" }],
   // review A1: a refusal before the database after a lost answer. Second rows in the real database: privacy/second-record.test.ts
   ["hari ini Pasien Datang", hariIni.checkInAction as Act, { id: U(150) }, { id: "x" }],
   ["hari ini Tutup Kunjungan", hariIni.closeVisitAction as Act, { id: U(151) }, { id: "x" }],

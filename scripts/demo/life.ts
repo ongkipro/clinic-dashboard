@@ -10,7 +10,8 @@ import { countPettyCash, handOver as divideCash, recordMove } from "../../src/mo
 import { openShift, submitShiftCount } from "../../src/modules/cashier/shifts/shifts.ts";
 import { issueKasirInvoice, type KasirLine, openKasirInvoice, receivePayment, type Tender } from "../../src/modules/cashier/kasir/kasir.ts";
 import { captureConsent, consentText } from "../../src/modules/clinical/consent/consent.ts";
-import { addPlanItem, closePlan, createPlan, decideAllergy, examSheet, saveExam, startExam } from "../../src/modules/clinical/exam/exam.ts";
+import { addPlanItem, closePlan, createPlan, decideAllergy, examSheet, type SafetyAnswers, saveAnswers, saveExam, startExam } from "../../src/modules/clinical/exam/exam.ts";
+import { recordDeviceLines } from "../../src/modules/safety/delegation.ts";
 import { type FactInput, NO_ALLERGY, openIntake, saveIntake, sendIntake, type SkinChip } from "../../src/modules/clinical/intake/intake.ts";
 import { correctRecord, signRecord } from "../../src/modules/clinical/records/records.ts";
 import { receiveDeposit } from "../../src/modules/cashier/deposits/deposits.ts";
@@ -190,6 +191,8 @@ export type VisitPlan = {
   promo?: string;
   /** A medicine the doctor prescribes after the treatment. */
   rx?: string;
+  /** What the patient answers the doctor before the treatment (ENG-05). */
+  told?: SafetyAnswers;
   /** An allergy the doctor corrected during the examination. */
   allergy?: { said: string; corrected: string };
   /** Who gives a treatment that several people may give; otherwise the patient number decides. */
@@ -256,6 +259,7 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
     const o = { branchId: v.branch };
     const doc = v.team.doc;
     await as(doc, (db) => saveExam(db, key(), examId, { subjective: c.subjective, objective: c.objective, assessment: c.assessment, plan_note: "Perawatan bertahap, evaluasi pada kunjungan berikutnya." }), o);
+    if (v.told) await as(doc, (db) => saveAnswers(db, key(), examId, v.told!), o);
     const before = carePlan.get(v.patient);
     if (before) await as(doc, (db) => closePlan(db, key(), examId, before, "completed"), o);
     const { planId } = await as(doc, (db) => createPlan(db, key(), examId, "Rencana Perawatan", c.assessment), o);
@@ -302,7 +306,14 @@ export function visitSteps(w: World, r: ReturnType<typeof series>) {
     }
     return (await as(by, (db) => startTreatment(db, key(), visitId, { planItemId, performerId: by.staffId, ...(service === "SVC-INF-VIT" && by !== v.team.doc ? { supervisorId: v.team.doc.staffId } : {}), roomId: w.rooms[v.branch].treat[v.room], materialRequestId, identityConfirmed: true }), o)).executionId;
   };
-  const finish = (v: VisitPlan, executionId: string) => as(performer(v), (db) => finishTreatment(db, key(), executionId, { outcome: "completed" }), { branchId: v.branch });
+  const finish = async (v: VisitPlan, executionId: string) => {
+    // Alat dan setelan of every finished laser at Kemang, so the next session has a last one to compare with (ENG-03).
+    if (v.branch === w.b1 && v.service.startsWith("SVC-LASER")) {
+      const fields = { panjang_gelombang: "1064", energi: "1.6", spot: "7", frekuensi: "5", tembakan: String(1000 + (v.patient % 5) * 100) };
+      await as(performer(v), (db) => recordDeviceLines(db, key(), executionId, w.laser, [{ area: "Seluruh wajah", fields }]), { branchId: v.branch });
+    }
+    return as(performer(v), (db) => finishTreatment(db, key(), executionId, { outcome: "completed" }), { branchId: v.branch });
+  };
   const dispensing = (v: VisitPlan, visitId: string) =>
     as(w.staff.PH, async (db) => (await db.query<{ id: string }>(`select id from dispensings where visit_id = $1 and state in ('queued','prepared') order by queued_at, id`, [visitId])).rows.map((x) => x.id), { branchId: v.branch });
   const prepare = (v: VisitPlan, id: string) => as(w.staff.PH, (db) => prepareDispensing(db, key(), id, w.mainDepot[v.branch]), { branchId: v.branch });

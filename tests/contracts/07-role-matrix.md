@@ -19,6 +19,7 @@
 | Clinical requests decide | – | – | – | ● | – | – | – | – | ● | ◐ (delegated) | – | – | – | – | – | – |
 | Complaint tasks | ◐ (reads service complaints only) | – | ◐ (service complaints only, no clinical content) | ● | – | ◐ (flag, status only) | ◐ (flag, status only) | ◐ (flag) | ● | ● | – | ● | – | – | – | – |
 | Treatment checklist | – | – | – | – | – | – | – | – | ● | ● | ● (non-invasive) | – | – | – | – | – |
+| Yes answers of this visit's examination that matter for the treatment (read, open visit; 0678) | – | – | – | – | – | – | – | – | ● | ● | ● | – | – | – | – | – |
 | Incident report (own reports; facility head, owner and auditor read the register) | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ◐ |
 | Prescribe / dispense | – | – | – | – | – | – | – | – | ◐ (prescribe) | – | – | ● | – | – | – | – |
 | Stock & purchasing | ◐ | ◐ | ● | – | – | – | – | – | – | ◐ | ◐ | ● | ◐ | – | ● | ◐ (read) |

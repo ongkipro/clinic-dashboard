@@ -4,7 +4,8 @@
 import type pg from "pg";
 import type { Json } from "../../lib/command";
 import type { Category } from "../catalog/service/floor";
-import type { Said } from "../treatment/advice";
+import type { SaidAnswer, Said } from "../treatment/advice";
+import type { StrengthAsk, StrengthRef } from "../treatment/device-fields";
 import type { Rescue } from "../treatment/starting-values";
 import type { Outcome } from "../treatment/treatment";
 import { command, read } from "./safety";
@@ -42,16 +43,18 @@ export async function confirmTreatment(db: pg.ClientBase, key: string, execution
 }
 
 // ── The device line of a treatment ───────────────────────────────────────────────────────────────────────────────
-/** `fields`: the settings in fields (0487); null on a line written as text. `settings` is always readable. */
-export type DeviceLine = { id: string; device_id: string; device: string; area: string; settings: string; fields?: Record<string, string> | null; by: string; at: string };
+/** `fields`: the settings in fields (0487); null on a line written as text. `settings` is always readable. `checked`: the unusual strength the person confirmed (0678). */
+export type DeviceLine = { id: string; device_id: string; device: string; type?: string; area: string; settings: string; fields?: Record<string, string> | null; checked?: StrengthAsk | null; /** who confirmed it, when that is not `by` */ checked_by?: string | null; by: string; at: string };
+/** The questions of the examination whose "ya" the room reads (0678). */
+export type ToldQuestion = "sunburn" | "infection" | "cold_sore" | "thick_scar" | "implant";
 /** 0344: `rescue` is what happens when filler blocks a vessel; `advice` is what the patient said, null until the branch confirmed Angka Awal Klinis. */
-export type RoomNotes = { rescue: Rescue | null; advice: Said | null; hold: boolean; away: string[]; devices: { id: string; label: string; overdue: boolean; down?: boolean; type?: string; due?: { kind: "calibration" | "maintenance"; on: string }[] | null }[]; // 0238: `due`, the checks past their date
+export type RoomNotes = { rescue: Rescue | null; advice: Said | null; /** 0678: the "ya" answers of this visit's examination. */ said?: Partial<Record<ToldQuestion, SaidAnswer>>; hold: boolean; away: string[]; devices: { id: string; label: string; overdue: boolean; down?: boolean; type?: string; due?: { kind: "calibration" | "maintenance"; on: string }[] | null }[]; // 0238: `due`, the checks past their date
   items: { plan_item_id: string; category: Category | null; uses_device: boolean; device_types?: string[]; delegations: { staff_id: string; name: string; state: "valid" | "expired" | "missing" }[];
-    confirmed: { by: string; at: string; note: string | null } | null; lines: DeviceLine[]; observations?: import("../treatment/record").Observation[] | null; previous: { id: string; device_id: string; area: string; settings: string; fields?: Record<string, string> | null; at: string; outcome: Outcome | null; stop_reason: string | null }[] }[] };
+    confirmed: { by: string; at: string; note: string | null } | null; lines: DeviceLine[]; observations?: import("../treatment/record").Observation[] | null; /** 0678 */ strength?: StrengthRef[]; previous: { id: string; device_id: string; area: string; settings: string; fields?: Record<string, string> | null; at: string; outcome: Outcome | null; stop_reason: string | null }[] }[] };
 export const roomNotes = (db: pg.ClientBase, visitId: string) => read<RoomNotes>(db, `select treatment_room_notes($1) as r`, [visitId]);
 /** One area: its settings in fields or, for a device without fields, as text. `copiedFrom`: an earlier line of this patient on this device, `confirmed` by whoever used it today. */
-export type DeviceArea = { area: string; settings?: string; fields?: Record<string, string>; copiedFrom?: string; confirmed?: boolean };
-const areaJson = (x: DeviceArea): Record<string, Json> => ({ area: x.area, ...(x.fields ? { fields: x.fields } : { settings: x.settings ?? "" }), ...(x.copiedFrom ? { copied_from: x.copiedFrom, confirmed: x.confirmed === true } : {}) });
+export type DeviceArea = { area: string; settings?: string; fields?: Record<string, string>; copiedFrom?: string; confirmed?: boolean; /** "Angka ini benar": exactly what was shown */ checked?: StrengthAsk };
+const areaJson = (x: DeviceArea): Record<string, Json> => ({ area: x.area, ...(x.fields ? { fields: x.fields } : { settings: x.settings ?? "" }), ...(x.copiedFrom ? { copied_from: x.copiedFrom, confirmed: x.confirmed === true } : {}), ...(x.checked ? { checked: x.checked } : {}) });
 export async function recordDeviceLine(db: pg.ClientBase, key: string, executionId: string, l: DeviceArea & { deviceId: string; corrects?: string }) {
   const p: Record<string, Json> = { device_id: l.deviceId, ...areaJson(l), ...(l.corrects ? { corrects: l.corrects } : {}) };
   const out = await command<string>(db, "device_line_record", key, { execution_id: executionId, line: p }, `select device_line_record($1, $2::jsonb) as r`, [executionId, JSON.stringify(p)]);
@@ -61,6 +64,12 @@ export async function recordDeviceLine(db: pg.ClientBase, key: string, execution
 export async function recordDeviceLines(db: pg.ClientBase, key: string, executionId: string, deviceId: string, areas: DeviceArea[]) {
   const p: Record<string, Json> = { device_id: deviceId, areas: areas.map(areaJson) };
   const out = await command<string[]>(db, "device_lines_record", key, { execution_id: executionId, lines: p }, `select device_lines_record($1, $2::jsonb) as r`, [executionId, JSON.stringify(p)]);
+  return { lineIds: out.result, replayed: out.replayed };
+}
+/** Isi Tembakan: the shots or lines of areas that were written down without them; the settings stay and no reason is asked (0678). */
+export async function recordDeviceCounts(db: pg.ClientBase, key: string, executionId: string, counts: { line: string; count: string }[]) {
+  const p = counts.map(({ line, count }) => ({ line, count }));
+  const out = await command<string[]>(db, "device_counts_record", key, { execution_id: executionId, counts: p }, `select device_counts_record($1, $2::jsonb) as r`, [executionId, JSON.stringify(p)]);
   return { lineIds: out.result, replayed: out.replayed };
 }
 

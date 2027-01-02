@@ -72,11 +72,11 @@ describe("recording", () => {
     expect(await why(w.as(w.NUR, (db) => recordDeviceLine(db, key(), e3, { deviceId: dev, area: "Dahi", fields: { energi: "1.6" }, copiedFrom: prev[0].id, confirmed: true })))).toMatch(/^ERR_NOT_FOUND/);
   }, 60_000);
 
-  it("text stays text, a correction may bring it into fields, and the old line stays", async () => {
+  it("an old line in words stays, a correction brings it into fields, and the old line stays", async () => {
     const dev = await w.device("ipl", "IPL A");
     const s = await w.ready([w.laser]);
     const e = await w.start(w.NUR, s.visit, s.items[0]);
-    const { lineId } = await w.as(w.NUR, (db) => recordDeviceLine(db, key(), e, { deviceId: dev, area: "Dahi", settings: "560 nm, 16 J" }));
+    const lineId = (await w.h.admin.query(`insert into treatment_device_lines (tenant_id, branch_id, execution_id, device_id, area, settings, recorded_by, recorded_as) values ($1, $2, $3, $4, 'Dahi', $5, $6, 'nurse') returning id`, [w.A.tenantId, w.A.b1, e, dev, "560 nm, 16 J", w.NUR.staffId])).rows[0].id as string; // from before the fields (0487)
     await w.as(w.NUR, (db) => recordDeviceLine(db, key(), e, { deviceId: dev, area: "Dahi", fields: { filter: "560", energi: "16" }, corrects: lineId }));
     const now = (await w.as(w.NUR, (db) => roomNotes(db, s.visit))).items.find((i) => i.plan_item_id === s.items[0])!.lines;
     expect(now).toMatchObject([{ settings: "filter 560 nm, 16 J/cm2", fields: { filter: "560" } }]);

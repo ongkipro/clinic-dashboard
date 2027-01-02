@@ -336,3 +336,247 @@
   display: block;
   font-weight: 600;
 }
+
+/* Interactive clinic reception room (/masuk and /verifikasi): the tinted half is the room itself. */
+.room {
+  --fx: 0;
+  --fy: 1;
+}
+.room .side {
+  --band: clamp(196px, 27svh, 236px);
+  position: relative;
+  overflow: hidden;
+  height: calc(var(--band) + env(safe-area-inset-top));
+  padding: calc(14px + env(safe-area-inset-top)) 16px 0;
+  display: block;
+  background: var(--glow);
+}
+.room .mark {
+  position: relative;
+  z-index: 1;
+  max-width: 50%; /* a long name wraps beside the face, never over it */
+  font-size: min(1rem, 20px);
+  line-height: 1.25;
+}
+.room .mark:has(small) {
+  max-width: 55%;
+  font-size: min(0.875rem, 18px);
+}
+.room .mark small {
+  font-size: min(0.75rem, 15px);
+}
+.room .words {
+  display: none;
+  position: relative;
+  z-index: 1;
+}
+.room .scene {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  align-self: auto;
+  display: block;
+}
+.room .scene > div {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.room .scene svg {
+  position: absolute;
+  left: 50%;
+  bottom: -20px;
+  transform: translateX(-50%);
+  width: min(100%, calc(var(--band) * 1.95));
+  height: auto;
+  margin-bottom: 0;
+}
+
+@media (min-width: 700px) and (max-width: 1023px) {
+  .room {
+    padding: 0;
+  }
+  .room .side {
+    --band: max(360px, 50svh);
+    height: var(--band);
+    padding: 24px 28px 0;
+    background: none;
+  }
+  .room .mark {
+    max-width: min(22rem, 46%);
+  }
+  .room .mark,
+  .room .mark:has(small) {
+    font-size: min(1.125rem, 28px);
+  }
+  .room .words {
+    display: grid;
+    gap: 6px;
+    margin-top: 20px;
+    max-width: min(17rem, 46%);
+    text-align: left;
+  }
+  .room .words p {
+    margin: 0;
+    color: var(--label-2);
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
+  }
+  .room .words .line {
+    color: var(--label);
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .room .scene svg {
+    width: min(100%, calc(var(--band) * 1.55));
+    bottom: -16px;
+  }
+  .room .panel {
+    margin: 0 8px 8px;
+    align-content: center;
+    padding: 32px 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .room {
+    --fx: 1;
+    --fy: 0.15;
+    padding: 0;
+  }
+  /* The floor goes on under the white card: its strip below the card and beside it has the height of the floor in the drawing (60 of 600 units). */
+  .room {
+    background:
+      linear-gradient(color-mix(in srgb, var(--tint-done) 52%, var(--surface)) 0 0) 0 100% / 100% 4.2vw no-repeat,
+      linear-gradient(var(--rail), var(--frame-2));
+  }
+  .room .side {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    padding: 28px 32px 0;
+    display: block;
+    background: none;
+  }
+  .room .mark,
+  .room .mark:has(small) {
+    max-width: 62%; /* left of the lamp */
+    font-size: min(1.125rem, 28px);
+  }
+  .room .words {
+    display: grid;
+    gap: 6px;
+    margin: clamp(32px, 9svh, 96px) 0 0;
+    max-width: min(20rem, 62%);
+    justify-self: start;
+    text-align: left;
+  }
+  .room .words .line {
+    font-size: clamp(1.5rem, 2.1vw, 1.875rem);
+    line-height: 1.25;
+  }
+  .room .scene svg {
+    left: 0;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    height: auto;
+  }
+  .room .panel {
+    margin: 8px 8px 8px 0;
+  }
+}
+
+/* Folded band over an open keyboard or a short narrow window: head, hands and desk edge fill 72 px at the right. */
+@media (max-width: 1023px) and (max-height: 559px), (min-width: 700px) and (max-width: 1023px) and (max-height: 699px) {
+  .room .side {
+    height: calc(72px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 16px 0;
+    display: flex;
+    align-items: center;
+    background: var(--glow);
+  }
+  .room .mark {
+    max-width: 48%;
+  }
+  .room .words {
+    display: none;
+  }
+  .room .scene {
+    display: block;
+    inset: env(safe-area-inset-top) 0 0;
+  }
+  .room .scene svg {
+    width: 300px;
+    left: auto;
+    right: 0;
+    top: -126px;
+    bottom: auto;
+    transform: none;
+  }
+  .room .panel {
+    align-content: start;
+    padding-top: 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .room .column {
+    gap: 14px;
+  }
+  .room .column form {
+    --target: 44px;
+  }
+}
+
+.room:has([data-low]) .side {
+  height: calc(72px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0;
+  display: flex;
+  align-items: center;
+  background: var(--glow);
+}
+.room:has([data-low]) .mark {
+  max-width: 48%;
+}
+.room:has([data-low]) .words {
+  display: none;
+}
+.room:has([data-low]) .scene {
+  display: block;
+  inset: env(safe-area-inset-top) 0 0;
+}
+.room:has([data-low]) .scene svg {
+  width: 300px;
+  left: auto;
+  right: 0;
+  top: -126px;
+  bottom: auto;
+  transform: none;
+}
+.room:has([data-low]) .panel {
+  align-content: start;
+  padding-top: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.room:has([data-low]) .column {
+  gap: 14px;
+}
+.room:has([data-low]) .column form {
+  --target: 44px;
+}
+
+/* Art leaves in print and forced colours (DESIGN.md); the mark and the greeting stay, in the height they need. */
+@media print, (forced-colors: active) {
+  .room .scene svg {
+    display: none;
+  }
+}
+@media print and (max-width: 1023px), (forced-colors: active) and (max-width: 1023px) {
+  /* Twice: stronger than the folded band of [data-low] above. */
+  .room .side.side {
+    height: auto;
+    padding-block: calc(14px + env(safe-area-inset-top)) 14px;
+  }
+}

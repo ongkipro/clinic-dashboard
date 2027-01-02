@@ -12,9 +12,9 @@ export const kindText = (v: CellValues) => (v.starts ? `${dot(v.starts)}–${dot
 export function ShiftChips({ kinds, brush, setBrush, said }: { kinds: CellValues[]; brush: CellValues | null; setBrush: (v: CellValues | null) => void; said: string }) {
   if (kinds.length === 0) return null;
   return (
-    // The full grid of a large branch is many screens long: the hours stay in reach under the header.
-    <div className="grid min-w-0 gap-1.5 bg-background @[52rem]:sticky @[52rem]:top-[calc(56px+var(--notice,0px))] @[52rem]:z-[5] @[52rem]:py-2">
-      <div role="group" aria-label="Isi cepat" className="flex min-w-0 flex-wrap items-center gap-2" onKeyDown={(e) => { if (e.key === "Escape") setBrush(null); }}>
+    <div className="grid min-w-0 gap-1.5">
+      {/* On a phone one row that scrolls: it stays in view with the days, and two rows of hours would take the room of the staff. */}
+      <div role="group" aria-label="Isi cepat" className="flex min-w-0 flex-wrap items-center gap-2 max-[699px]:@min-[20rem]:-mx-1 max-[699px]:@min-[20rem]:flex-nowrap max-[699px]:@min-[20rem]:overflow-x-auto max-[699px]:@min-[20rem]:p-1 max-[699px]:@min-[20rem]:[scrollbar-width:none] max-[699px]:@min-[20rem]:*:shrink-0" onKeyDown={(e) => { if (e.key === "Escape") setBrush(null); }}>
         <span aria-hidden="true" className="text-sm text-muted-foreground">Isi cepat</span>
         {[...kinds, FREE].map((v) => {
           const on = brush !== null && boxText(brush) === boxText(v);
@@ -28,7 +28,7 @@ export function ShiftChips({ kinds, brush, setBrush, said }: { kinds: CellValues
           );
         })}
       </div>
-      <p role="status" data-slot="chips-said" className="m-0 text-sm empty:hidden [overflow-wrap:anywhere]">{brush ? said || `Tekan kotak untuk ${brush.starts ? `mengisi ${kindText(brush)}` : "mengosongkannya"}, atau nama staf untuk seminggu. Tekan lagi ${brush.starts ? "jam itu" : "Libur"} bila selesai.` : ""}</p>
+      <p role="status" data-slot="chips-said" className="m-0 text-sm empty:hidden [overflow-wrap:anywhere]">{brush ? said ? <>{said}<span aria-hidden="true" className="text-muted-foreground"> Nama staf mengisi seminggu.</span></> : `Tekan kotak untuk ${brush.starts ? `mengisi ${kindText(brush)}` : "mengosongkannya"}, atau nama staf untuk seminggu. Tekan lagi ${brush.starts ? "jam itu" : "Libur"} bila selesai.` : ""}</p>
     </div>
   );
 }
