@@ -194,6 +194,7 @@ try {
   await ph.p.locator(`main:visible a[href='/pembelian/po/${seed.po}']`).first().click();
   await ph.p.waitForURL(`${BASE}/pembelian/po/${seed.po}`);
   await ph.p.locator("main:visible").getByText("Diterima sebagian", { exact: true }).filter({ visible: true }).first().waitFor();
+  await loaded(ph.p); // the list beside it says the same words, and may come before the PO itself
   flow.push(["partial receipt against the PO: partially received", /Serum Hialuronat\s+10 \S+\s+4 /.test(await main(ph.p))]);
   await ph.p.goto(`${BASE}/pembelian/utang`);
   await ph.p.getByText("Anda tidak memiliki akses ke halaman Utang Pemasok.").waitFor();
